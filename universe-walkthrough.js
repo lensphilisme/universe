@@ -2,6 +2,11 @@
 (function (root) {
   'use strict';
   var $ = function (id) { return typeof document === 'undefined' ? null : document.getElementById(id); };
+  /* deep-local-159 spine: constants + tiny-i evidence single-sourced. */
+  var SPINE = root.UniverseSpine || (typeof require === 'function' ? require('./universe-spine.js') : null);
+  var C = SPINE.CONSTANTS;
+  /* deep-local-163 evidence validator + guided predict-fly-compare. */
+  var EV = root.UniverseEvidence || (typeof require === 'function' ? require('./universe-evidence.js') : null);
   /* deep-local-88: finite-but-absurd field values (1e308 kg)
    * must never throw or print a 309-digit wall / NaN. */
   var fmt = function (n) { return !isFinite(n) ? '—'
@@ -29,7 +34,7 @@
     /* deep-local-54: physics module may be absent in card-only contexts */
     var shield=root.UniversePhysics?.heatShield(val('lcHeatShield')||'leo');
     if(!shield||typeof shield!=='object'||!shield.id)shield=(val('lcHeatShield')==='lunar'?{id:'lunar',ablativeKg:850,extraDryKg:530,capacityJm2:850*1e7/(Math.PI*1.85*1.85)}:{id:'leo',ablativeKg:320,extraDryKg:0,capacityJm2:320*1e7/(Math.PI*1.85*1.85)});
-    var capsule=num('lcPayload',12519),dest=val('lcMissionDestination')||'earth';
+    var capsule=num('lcPayload',C.dragonPresetMassKg),dest=val('lcMissionDestination')||'earth';
     var plan=(root.UniverseVehicles&&root.UniverseVehicles.plan?
       root.UniverseVehicles.plan(num('lcDragonFuel',0),capsule,dest,shield.id,id):null)||{};
     return {craft:craft,shield:shield,capsule:plan.capsuleKg!=null?plan.capsuleKg:capsule,
@@ -51,7 +56,53 @@
       guidance:val('lcGuidance')||'autopilot'};
   }
   function orbitSpeed(altKm) { var a = isFinite(altKm) ? Math.max(0, Math.min(1e7, altKm)) : 200;
-    var mu = 3.986004418e14, r = 6371000 + a * 1000; return Math.sqrt(mu / r); } /* deep-local-88: alt<=-6371 km gave NaN cards */
+    var mu = C.earthMuM3S2, r = C.earthRadiusM + a * 1000; return Math.sqrt(mu / r); } /* deep-local-88: alt<=-6371 km gave NaN cards */
+
+  /*163*/
+  function evidenceLiveValues() {
+    var p = fuelPlan(), vals = [];
+    var add = function (v, u) { if (isFinite(v)) vals.push({ value: v, unit: u || null, tol: Math.abs(v) * 0.001 + 0.6 }); };
+    add(p.fuel, 'kg'); add(p.onboard, 'kg'); add(p.kit, 'kg');
+    add(p.dry, 'kg'); add(p.flown, 'kg'); add(p.capsule, 'kg');
+    add(p.capsuleInput, 'kg'); add(p.dv, 'm/s'); add(p.req, 'm/s');
+    add(p.reqKg, 'kg'); add(p.reserveT, 't/core');
+    add(p.targetAltKm, 'km'); add(p.lunarOrbitKm, 'km');
+    add(p.targetIncDeg, 'deg'); add(p.craft.thrustN, 'N');
+    add(p.craft.thrustN / 1000, 'kN'); add(p.craft.ispS, 's');
+    add(p.craft.dryFloorKg, 'kg'); add(p.dryFloorKg, 'kg');
+    add(p.capsuleFloorKg, 'kg'); add(p.capacityKg, 'kg');
+    add(p.capacityExceededKg, 'kg'); add(p.kitTankDryKg, 'kg');
+    add(orbitSpeed(p.targetAltKm), 'm/s'); add(orbitSpeed(200), 'm/s');
+    add(6371 + p.targetAltKm, 'km');
+    add(2 * Math.PI * (6371 + p.targetAltKm) / (orbitSpeed(p.targetAltKm) / 1000) / 60, 'min');
+    var mdot = p.craft.thrustN / (p.craft.ispS * C.g0Mps2);
+    add(mdot, 'kg/s');
+    if (p.fuel > 0 && isFinite(mdot) && mdot > 0) {
+      add(p.fuel / mdot, 's'); add(p.craft.thrustN / p.flown, 'm/s2');
+    }
+    add(num('lcThrottle', 100), '%'); add(num('lcPitch', 0), 'deg');
+    add(parseFloat(val('lcWind')), 'm/s');
+    if (p.shield) { add(p.shield.ablativeKg, 'kg'); add(p.shield.extraDryKg, 'kg'); }
+    add(2 * orbitSpeed(p.targetAltKm) *
+      Math.sin(Math.max(0, 28.6084 - p.targetIncDeg) * Math.PI / 360), 'm/s');
+    return vals;
+  }
+  /* Validated science text: taught != spine/claims never shows. */
+  function validatedScience(id) {
+    var text = INFO[id][1]();
+    if (!EV) return text;
+    var r = EV.validateCopy(INFO[id][0] + ' ' + text,
+      { liveValues: evidenceLiveValues() });
+    return r.ok ? text
+      : 'Unknown — failed validation, no number shown.';
+  }
+  function evidenceMeta(id) {
+    var it = EV && EV.itemById(id);
+    if (!it) return '';
+    return (it.formula ? it.formula + ' · ' : '') +
+      'Assumes: ' + it.assumptions + ' Limits: ' + it.limits +
+      ' · ' + it.claimKind;
+  }
 
   /* Teaching copy: first line child-simple, then the real science
    * with live numbers. Assumptions stated where the model assumes. */
@@ -61,7 +112,7 @@
         ? 'Falcon Heavy = 3 Falcon 9 cores, 27 Merlin engines. The two side boosters land back at LZ-1/LZ-2, the centre core on a droneship. It can lift the heavy fuel load a Crew Dragon Moon trip needs at Reserve 30 t/core (proven for Crew Dragon: 27,000 kg declared one-way, 27,500 kg + lunar shield round trip, all cores land) — at the 37,987 kg flown round-trip mass, 33 t/core reaches only an 88 km periapsis and 34+ t/core misses parking orbit, physics decides. It is the only vehicle here that even approaches a Mars declaration.'
         : 'Falcon 9 = 1 core, 9 Merlin engines, booster lands back for reuse. Enough for Earth orbit; a Moon- or Mars-orbit ship with honest fuel is too heavy for it in this model (the 36,500 kg flown Crew Dragon Moon ship never reaches orbit on Falcon 9) — physics will show you.'; }],
     lcSpacecraft: ['Pick your spacecraft from the dropdown.',
-      function () { var p = fuelPlan(); var mdot = p.craft.thrustN / (p.craft.ispS * 9.80665);
+      function () { var p = fuelPlan(); var mdot = p.craft.thrustN / (p.craft.ispS * C.g0Mps2);
         /* Tranche C: mdot/flown NaN or 0 printed NaN/Infinity via
          * raw toFixed (fmt guards elsewhere, toFixed does not). */
         var burn = p.fuel > 0 && isFinite(mdot) && mdot > 0 && isFinite(p.flown) && p.flown > 0 ? ' Burning all ' + fmt(p.fuel) + ' kg of fuel aboard at full thrust: mass flow ṁ = F/(Isp·g₀) = ' + mdot.toFixed(3) + ' kg/s, so burn time t = (m₀−m_f)/ṁ = ' + fmt(p.fuel / mdot) + ' s (the ship gets lighter as it burns, so Δv/a with the starting acceleration would overstate it). Starting acceleration a = F/m = ' + (p.craft.thrustN / p.flown).toFixed(3) + ' m/s².' : p.fuel > 0 ? ' No priced burn time to compute yet (thrust or flown mass missing).' : ' No fuel aboard yet, so no burn time to compute.';
@@ -116,7 +167,7 @@
     lcStageBtn: ['Drop the empty booster now, by hand.',
       function () { return 'Staging sheds dead mass so the second stage pushes only what matters (rocket equation again). Too early and you throw away speed; too late and you carry empties. Physics decides.'; }],
     lcAbortBtn: ['In an emergency, Dragon fires its big side engines to get away from the rocket.',
-      function(){return val('lcSpacecraft')==='crew-dragon'?'8 × 71 kN = 568 kN before cant. The angled jets push mostly upward. Flow ≈ 247 kg/s at the model’s 235 s Isp. The smaller jets share this fuel.':'This vehicle uses the ordinary thrust cutoff. The Dragon escape model is for Crew Dragon.';}],
+      function(){if(val('lcSpacecraft')!=='crew-dragon')return 'This vehicle uses the ordinary thrust cutoff. The Dragon escape model is for Crew Dragon.';var totalN=C.superDracoCount*C.superDracoN;var flow=totalN/(C.superDracoIspS*C.g0Mps2);return C.superDracoCount+' × '+(C.superDracoN/1000)+' kN = '+(totalN/1000)+' kN before cant. The angled jets push mostly upward. Flow ≈ '+Math.round(flow)+' kg/s at the model’s '+C.superDracoIspS+' s Isp (estimated). The smaller jets share this fuel.';}], /* deep-local-159 taught numbers derived from spine constants */
     lcClip: ['Inspect a moving part on the pad.',function(){return 'Choose Mission mode to return to the live flight.';}],
     lcChuteRequest: ['Ask for the parachutes to slow you down.',function(){return 'One press queues the full sequence — drogues then mains fire when speed/pressure enter the envelope, even if you press early. Drag ≈ ½ρv²CdA. Doubling speed gives four times the drag at the same air density.';}],
     lcBenchmark: ['Measure how smoothly your device draws the flight.',function(){return 'FPS = frames ÷ seconds. At 30 FPS each frame has about 33 milliseconds.';}],
@@ -536,7 +587,7 @@
     card.id = 'wtInfo'; card.hidden = true; card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', 'Explanation');
     card.innerHTML = '<button id="wtInfoClose" type="button" aria-label="Close explanation">✕</button>' +
-      '<p id="wtInfoSimple"></p><p id="wtInfoScience"></p>';
+      '<p id="wtInfoSimple"></p><p id="wtInfoScience"></p><p id="wtInfoMeta"></p>';
     document.body.appendChild(card);
 
     var stepEls = STEPS.map(function (step, i) {
@@ -617,11 +668,40 @@
       wrap.appendChild(b);
     }
     var infoReturnFocus = null, infoId = null;
+    /*163*/
+    function topicRecord(id) {
+      if (!EV) return null;
+      var live = null;
+      try { live = root.__universeGuidedLive && root.__universeGuidedLive(); } catch (e) {}
+      var snap = live && live.snap ? live.snap : SPINE.snapshot({});
+      var extra = (live && live.extra) || { targetAltKm: num('lcTargetAlt', 200) };
+      var topic = id === 'lcDvRem' ? 'fuel-dv' : id === 'lcAlt' ? 'altitude'
+        : id === 'trajectory-map' ? 'plane-window' : id;
+      var rec = EV.teaching(snap, topic, extra);
+      var item = EV.itemById(id);
+      return { simple: (item && item.simple) || rec.simple,
+        science: EV.validateRecord(rec, snap, extra).ok ? rec.text
+          : 'Unknown — failed validation, no number shown.',
+        meta: (rec.formula ? rec.formula + ' · ' : '') +
+          'Assumes: ' + rec.assumptions + ' Limits: ' + rec.limits +
+          ' · ' + rec.claimKind };
+    }
+    function renderInfo(id) {
+      if (Object.prototype.hasOwnProperty.call(INFO, id)) {
+        $('wtInfoSimple').textContent = INFO[id][0];
+        $('wtInfoScience').textContent = validatedScience(id);
+        $('wtInfoMeta').textContent = evidenceMeta(id);
+        return true;
+      }
+      var rec = topicRecord(id); if (!rec) return false;
+      $('wtInfoSimple').textContent = rec.simple;
+      $('wtInfoScience').textContent = rec.science;
+      $('wtInfoMeta').textContent = rec.meta;
+      return true;
+    }
     function openInfo(id, fromBtn) {
-      var info = Object.prototype.hasOwnProperty.call(INFO, id) ? INFO[id] : null; if (!info) return;
+      if (!renderInfo(id)) return;
       infoId = id;
-      $('wtInfoSimple').textContent = info[0];
-      $('wtInfoScience').textContent = info[1]();
       card.hidden = false; document.body.classList.add('wt-info-open');
       infoReturnFocus = fromBtn || null;
       var closeBtn = $('wtInfoClose');
@@ -631,9 +711,8 @@
      * destination/vehicle/settings change under the open card
      * (preset, chooser, restore) left stale numbers on screen. */
     function refreshInfo() {
-      if (card.hidden || !infoId || !Object.prototype.hasOwnProperty.call(INFO, infoId)) return;
-      $('wtInfoSimple').textContent = INFO[infoId][0];
-      $('wtInfoScience').textContent = INFO[infoId][1]();
+      if (card.hidden || !infoId) return;
+      renderInfo(infoId);
     }
     function closeInfo() {
       if (card.hidden) return;
@@ -645,7 +724,7 @@
     }
     $('wtInfoClose').onclick = closeInfo;
     document.addEventListener('pointerdown', function (e) {
-      if (!card.hidden && !card.contains(e.target) && !e.target.classList.contains('wt-i')) closeInfo();
+      if (!card.hidden && !card.contains(e.target) && !(e.target.classList && e.target.classList.contains('wt-i'))) closeInfo();
     }, true);
 
     var cur = 0;
@@ -697,8 +776,23 @@
      * change, Simulation re-entry (via open) and API call — so
      * programmatic destination/vehicle/settings rewrites (Moon
      * preset, settings restore, chooser) never show stale. */
+    /* deep-local-163: tiny italic i beside every HUD item. */
+    function attachHudInfo() {
+      document.querySelectorAll('#launchTel > div').forEach(function (row) {
+        var dd = row.querySelector('dd'), dt = row.querySelector('dt');
+        if (!dd || !dt || dt.querySelector('.wt-i')) return;
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'wt-i wt-hud-i'; b.textContent = 'i';
+        b.setAttribute('aria-label', 'What does this mean? — ' + dt.textContent.trim());
+        b.addEventListener('click', function (e) {
+          e.preventDefault(); e.stopPropagation(); openInfo(dd.id, b);
+        });
+        dt.appendChild(b);
+      });
+    }
     function refresh(step) {
       adoptControls();
+      attachHudInfo();
       attachLab();
       attachEye();
       show(typeof step === 'number' ? step : cur);
@@ -791,7 +885,9 @@
     function launchingTick(){
       var launching = document.body.classList.contains('launching');
       if (launching && !wasLaunching && !dismissedForFlight) { syncRadios(); open(0); } /* batch67 Done survives launching edges */
-      if (!launching && wasLaunching) { close(); dismissedForFlight = false; } /* fresh setup next entry only */
+      if (!launching && wasLaunching) { close(); dismissedForFlight = false;
+        if (guided) { guided.resetForNewFlight(); guideIdx = 0; guideStrip.hidden = true; } } /* fresh setup next entry only */
+      if (typeof renderGuide === 'function') renderGuide();
       wasLaunching = launching;
       if (root.__syncEyeDots) root.__syncEyeDots(); /* batch128 SECO/return resync */
     }
@@ -811,12 +907,101 @@
       }
     });
 
+    /*163*/
+    var guided = EV ? EV.createGuided() : null;
+    var guideIdx = 0;
+    var guideBubble = document.createElement('button');
+    guideBubble.id = 'wtGuideBubble'; guideBubble.type = 'button';
+    guideBubble.textContent = '🎓';
+    guideBubble.setAttribute('aria-label', 'Guided predict-fly-compare');
+    guideBubble.setAttribute('aria-expanded', 'false');
+    var guideStrip = document.createElement('section');
+    guideStrip.id = 'wtGuide'; guideStrip.hidden = true;
+    guideStrip.setAttribute('aria-label', 'Guided predict-fly-compare');
+    guideStrip.innerHTML =
+      '<div class="wt-guide-head"><b id="wtGuideQ"></b>' +
+      '<button type="button" class="wt-i wt-guide-i" id="wtGuideInfo" aria-label="What does this mean?">i</button></div>' +
+      '<div id="wtGuideOpts" role="radiogroup" aria-label="Your prediction"></div>' +
+      '<div id="wtGuideCompare" role="status"></div>' +
+      '<div class="wt-guide-nav"><button type="button" id="wtGuideNext">Next ›</button>' +
+      '<button type="button" id="wtGuideDone">Done ✓</button></div>';
+    document.body.appendChild(guideBubble);
+    document.body.appendChild(guideStrip);
+    function renderGuide() {
+      if (!guided) { guideBubble.hidden = true; guideStrip.hidden = true; return; }
+      var st = guided.state();
+      guideBubble.hidden = st.dismissed ||
+        !document.body.classList.contains('launching');
+      if (st.dismissed) guideStrip.hidden = true;
+      var ch = EV.CHALLENGES[guideIdx % EV.CHALLENGES.length];
+      $('wtGuideQ').textContent = 'Predict: ' + ch.question;
+      var opts = $('wtGuideOpts'); opts.innerHTML = '';
+      ch.options.forEach(function (o) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'wt-radio wt-guide-opt';
+        b.setAttribute('role', 'radio');
+        var on = st.predictions[ch.id] === o.id;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.disabled = !!st.outcomes[ch.id];
+        b.innerHTML = '<span class="wt-radio-dot" aria-hidden="true"></span><span></span>';
+        b.lastChild.textContent = o.label;
+        b.addEventListener('click', function () {
+          guided.predict(ch.id, o.id); renderGuide();
+        });
+        opts.appendChild(b);
+      });
+      var out = st.outcomes[ch.id];
+      $('wtGuideCompare').textContent = out
+        ? (out.correct === true ? '✓ ' : out.correct === false ? '✕ ' : '') +
+          out.compareText
+        : st.predictions[ch.id] ? 'Flying… watch physics answer.'
+        : 'Pick one, then fly. Nothing pauses.';
+      $('wtGuideNext').textContent = guideIdx >= EV.CHALLENGES.length - 1
+        ? 'Score ' + st.score.correct + '/' + st.score.total + ' ↺' : 'Next ›';
+    }
+    guideBubble.addEventListener('click', function () {
+      if (!guided || guided.isDismissed()) return;
+      guideStrip.hidden = !guideStrip.hidden;
+      guideBubble.setAttribute('aria-expanded', String(!guideStrip.hidden));
+      renderGuide();
+    });
+    $('wtGuideNext').addEventListener('click', function () {
+      guideIdx = (guideIdx + 1) % EV.CHALLENGES.length; renderGuide();
+    });
+    $('wtGuideDone').addEventListener('click', function () {
+      if (guided) guided.dismiss();
+      guideStrip.hidden = true; renderGuide();
+    });
+    $('wtGuideInfo').addEventListener('click', function (e) {
+      openInfo(EV.CHALLENGES[guideIdx % EV.CHALLENGES.length].topic, e.currentTarget);
+    });
+    document.addEventListener('universe-evidence', function (e) {
+      if (e.detail && e.detail.topic) openInfo(e.detail.topic, null);
+    });
+    /* Live binding: poll the app provider, observe only. */
+    var guideTimer = setInterval(function () {
+      if (!guided || guided.isDismissed() ||
+          !document.body.classList.contains('launching')) return;
+      var live = null;
+      try { live = root.__universeGuidedLive && root.__universeGuidedLive(); } catch (e) {}
+      if (live) { guided.observe(live); if (!guideStrip.hidden) renderGuide(); }
+    }, 1000);
+    if (guideTimer && guideTimer.unref) guideTimer.unref();
+    renderGuide();
+
     root.UniverseWalkthrough = {
       open: open, close: close, show: show, summary: summary, refresh: refresh, build: build,
       step: function () { return cur; }, steps: STEPS.length,
       infoIds: Object.keys(INFO), fuelPlan: fuelPlan, stepTitle: stepTitle,
       destination: function () { return destination().name; },
       dismissedForFlight: function () { return dismissedForFlight; },
+      guidedState: function () { return guided ? guided.state() : null; },
+      guidedRecorder: function () { return guided ? guided.recorder() : null; },
+      guidedPredict: function (id, opt) { var r = guided ? guided.predict(id, opt) : false; renderGuide(); return r; },
+      guidedObserve: function (live) { var r = guided ? guided.observe(live) : null; renderGuide(); return r; },
+      guidedDismiss: function () { if (guided) guided.dismiss(); guideStrip.hidden = true; renderGuide(); },
+      openInfo: openInfo,
       isOpen: function () { return !sheet.hidden; },
       syncRadios: syncRadios,
       radioGroups: function () {
@@ -843,6 +1028,14 @@
   Object.freeze(DESTINATIONS);
   var core = { INFO: INFO, DESTINATIONS: DESTINATIONS, destinationFor: destinationFor,
     fuelPlan: fuelPlan, summaryText: summaryText, orbitSpeed: orbitSpeed,
+    /* deep-local-159 tiny-i evidence: records derived from a spine
+     * snapshot; validateTeaching proves taught == spine. */
+    spineEvidence: function (snap, topic) { return SPINE.teaching(snap, topic); },
+    spineEvidenceTopics: SPINE.TEACHING_TOPICS,
+    /* deep-local-163 evidence validator surface for tests/audit. */
+    evidenceLiveValues: evidenceLiveValues,
+    validatedScience: validatedScience,
+    evidenceMeta: evidenceMeta,
     infoIds: Object.keys(INFO) };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   root.UniverseWalkthroughCore = core;

@@ -342,7 +342,7 @@ test('98 source scan: no unbounded walk call remains in app code', () => {
   assert.deepEqual(bad, []);
   /* Object3D.attach converted; module .attach APIs untouched. */
   assert.match(app, /attach98\(grp,L\.s1\)/);
-  assert.match(app, /UniversePhysicalAtmosphere\.attach\(THREE,destRoot,/);
+  assert.match(app, /UniversePhysicalAtmosphere\.attach\(THREE,worldRoot,/);
   /* Warmup compiles per drawable node from a bounded walk. */
   assert.match(app, /walk98\(obj,function\(_n\)\{if\(!_n\.material\|\|!_n\.geometry\)return;/);
   assert.doesNotMatch(app, /renderer\.compile\(obj,/);
@@ -357,7 +357,7 @@ test('98 owner preset exact, stamp deep-local-98, no Simulation labels', () => {
   assert.match(walk, /kit 24,938 kg \(27,500 kg total incl\. 2,562 onboard\) \+ lunar shield \+ Reserve 30/);
   assert.match(walk, /37,987 kg flown/);
   assert.match(app, /lcNumInput\('lcPayload',12519\)/);
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-21-deep-local-153'/);
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-22-deep-local-175'/);
   /* Simulation world: labels chain stays stubbed in app source. */
   assert.match(app, /@world:observation stub="var chainVisible=function\(\)\{return false\}/);
 });

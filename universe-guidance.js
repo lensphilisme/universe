@@ -79,6 +79,8 @@ const _smooth01=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
  * phase, including a failed-orbit descent with no Return press. */
 const Components=root.UniverseComponents||
  (typeof require==='function'?require('./universe-components.js'):null);
+const EntryAero=root.UniverseEntryAero|| /*161*/
+ (typeof require==='function'?require('./universe-entry-aero.js'):null);
 function _componentSummarySource(s){
  return s?.componentSummaries||s?.propulsion?.componentSummaries||
   s?.returnVehicle?.componentSummaries||null;
@@ -189,6 +191,10 @@ function stepComponentAssemblies(s,dt,points){
   rv.floating=!!box.capsule.floating;
   rv.contactAgeS=box.capsule.contactAgeS||0;
   rv.componentGlow=box.capsule.glow;rv.componentChar=box.capsule.char;
+  if(EntryAero)rv.canopy=EntryAero.canopyState({phase:rv.phase,phaseTimeS:rv.phaseTime,
+   qPa:air?.q,canopyCollapse:rv.canopyCollapse,floating:rv.floating,
+   contactAgeS:rv.contactAgeS,contact,elapsedS:s.elapsed,
+   destroyed:rv.drogueDestroyed&&rv.mainDestroyed}); /*161 inflation/collapse/slack/float*/
   if(!rv.failure&&(box.capsule.failed||
       box.capsule.byId['heat-shield']?.destroyed)){
    rv.failure=box.capsule.failed?'component-'+box.capsule.failure:
@@ -385,26 +391,7 @@ function shipBeta(s){
  * decay it into entry with fuel still aboard. Dry ship: zero
  * command, decay and entry physics decide. Target is captured
  * on first parking guidance call and never ratchets down. */
-/* deep-local-120 handoff epoch skew: the launch snapshot is a
- * state AT ignition+snap.t, but buildHandoff placed it around
- * Earth's centre/velocity at S.clock.simMs and startPhysicalTransfer
- * stamped the transfer epoch with the clock. During staged handoff
- * at warp the clock races ahead of the frozen snapshot (days at
- * 86400x over a few frames), so ship, Earth, Moon plane and
- * guidance epoch were mutually skewed by the whole staging warp.
- * The handoff epoch is the STATE epoch; the clock is set to it at
- * activation (one continuous space/time), and skew is reported. */
-function handoffEpoch(input){
- input=input||{};
- const snapT=Number.isFinite(input.snapT)?Math.max(0,input.snapT):0;
- const clockMs=Number.isFinite(input.clockMs)?input.clockMs:null;
- const ignitionMs=Number.isFinite(input.launchEpochMs)?input.launchEpochMs:
-  (clockMs!==null?clockMs-snapT*1000:null);
- if(ignitionMs===null)return null;
- const epochMs=ignitionMs+snapT*1000;
- return {epochMs,ignitionMs,snapT,
-  skewS:clockMs!==null?(clockMs-epochMs)/1000:0};
-}
+/* deep-local-154: epoch-skew helper deleted — one flight state, epochMs=ignition, elapsed never resets, no skew accounting. */
 function parkingMaintenanceCmd(s,earth){
  const prop=s.propulsion,mu=bodies.earth[1];
  const rVec=_subInto(s.p,earth.p,_guidR),vVec=_subInto(s.v,earth.v||_guidZero,_guidV);
@@ -542,6 +529,8 @@ function ventExcessPropellant(s){
  if(!plan||!(plan.ventKg>0))return 0;
  prop.fuelKg-=plan.ventKg;
  prop.ventedKg=(Number.isFinite(prop.ventedKg)?prop.ventedKg:0)+plan.ventKg; /* deep-local-101 */
+ /* deep-local-160 vent jet over modelled 10 s window, thrustless-unknown. */
+ prop.ventRateKgS=plan.ventKg/10;prop.ventUntilElapsed=(Number.isFinite(s.elapsed)?s.elapsed:0)+10;prop.ventThrustReaction='thrustless-unknown';
  prop._entryVentDone=true;
  if(r){r.ventedKg=(Number.isFinite(r.ventedKg)?r.ventedKg:0)+plan.ventKg; /* deep-local-101 */
   r.entryMassWarning='Entry mass '+Math.round(plan.entryMassKg)+
@@ -656,7 +645,7 @@ function commandDragonReturn(s,action){
  return false;
 }
 const ABLATION_THRESHOLD_WM2=9e4,STRUCTURAL_LIMIT_G=28;
-function returnThermal(r,heat,speed,g,dt,elapsed){
+function returnThermal(r,heat,speed,g,dt,elapsed,air){
  if(!r)return; /* deep-local-101 */
  /* deep-local-101: NaN heat made temperature/damage/shield
   * NaN and the shield could never break up (immortal);
@@ -705,7 +694,11 @@ function returnThermal(r,heat,speed,g,dt,elapsed){
  const ablative=Math.max(0,heat-ABLATION_THRESHOLD_WM2);
  r.damage+=dt*(ablative+3*Math.max(0,heat-1.2e7))/capacity;
  r.shieldRemaining=clamp(r.condition-r.damage);
- const target=clamp((Math.log10(Math.max(1,heat))-4)/1.9)*clamp((speed-800)/4500);
+ /*161 plasma/wake/ablation/blackout from Sutton-Graves conditions +
+  * shield/component damage; identical with or without Return. Glow
+  * target dies as flux dies; 1.8 s is skin thermal inertia only. */
+ const target=EntryAero?EntryAero.shockGlowFor(heat,speed,1,r.componentGlow)
+  :clamp((Math.log10(Math.max(1,heat))-4)/1.9)*clamp((speed-800)/4500);
  r.glow+=(target-r.glow)*(1-Math.exp(-dt/1.8));
  if(r.shieldRemaining<=0&&!r.failure){r.failure='thermal-breakup';r.failedAt=Number.isFinite(elapsed)?elapsed:null;r.phase='breakup';} /* deep-local-101 */
  /* Structural limit: capsule primary structure is qualified to
@@ -852,7 +845,7 @@ function advanceDebris(debris,dt,points){
    const heat=(heat1+heat2)/2;
    if(!Number.isFinite(f.heatLoadJm2))f.heatLoadJm2=0;if(!Number.isFinite(f.glow))f.glow=0; /* deep-local-101 */
    f.heatLoadJm2+=heat*h;f.peakHeatWm2=Math.max(Number.isFinite(f.peakHeatWm2)?f.peakHeatWm2:0,heat);
-   const target=Math.max(0,Math.min(1,(Math.log10(Math.max(1,heat))-4)/1.9))*Math.max(0,Math.min(1,(speed2-800)/4500));
+   const target=EntryAero?EntryAero.shockGlowFor(heat,speed2,.78,0):Math.max(0,Math.min(1,(Math.log10(Math.max(1,heat))-4)/1.9))*Math.max(0,Math.min(1,(speed2-800)/4500)); /*161 debris/stage breakup heating*/
    f.glow+=(target-f.glow)*(1-Math.exp(-h/1.8));
    if(f.heatLoadJm2>=f.heatCapacityJm2){f.phase='burned';continue;}
    let hit=null;
@@ -2386,42 +2379,7 @@ function returnPhaseFor(phase,destinationId){
   * the apoapsis perigee-drop deorbit is the correct burn. */
  return 'return-deorbit';
 }
-/* deep-local-89: Earth re-click rebuilds the state with elapsed
- * reset to 0 and copies propulsion. The keep-list preserved TEI
- * burn state but deleted _retWaitSince/_retFirstWait (12 d
- * resonance / 8-14 d stuck-fallback timers restarted from zero)
- * and kept _retCorrAt in the OLD elapsed frame (correction
- * search suppressed until the new clock caught up). Restore the
- * return timers/latches rebased into the new elapsed frame so
- * every age is preserved exactly. */
-const _RET_TIMER_KEYS=['_retWaitSince','_retFirstWait','_retCorrAt',
- '_retCheckAt','_retFutureCheckedAt','_retMarsCorrAt',
- '_retMarsArrivalAt','_retMarsDepartAt'];
-const _RET_LATCH_KEYS=['_retMarsCorrBurning','_retMarsCorrDv',
- '_retMarsCorrBurned','_retMarsCorrBaseDv','_retIncDeg',
- '_retMarsVinfDepMps','_retMarsVinfArrMps',
- /* deep-local-93 honest priced total/parts + escape target */
- '_retMarsPricedDvMps','_retMarsVinfTargetMps',
- '_retMarsPricedEscDvMps','_retMarsPricedCorrDvMps',
- '_retMarsPricedChainDvMps',
- /* deep-local-91 perigee-trim state survives Earth re-click */
- '_retMarsPeriBurning','_retMarsPeriDv','_retMarsPeriBurned',
- '_retMarsPeriBaseDv','_retMarsPeriDone','_retMarsPeriCount',
- /* deep-local-93 vent state survives Earth re-click */
- 'ventedKg','ventHold','_entryVentDone'];
-function rebaseReturnTimers(prop,oldProp,oldElapsed){
- if(!prop||!oldProp||Object.isFrozen(prop))return prop; /* deep-local-101 */
- const off=Number.isFinite(oldElapsed)?oldElapsed:0;
- for(const k of _RET_TIMER_KEYS)
-  if(Number.isFinite(oldProp[k]))prop[k]=oldProp[k]-off;
- for(const k of _RET_LATCH_KEYS)
-  if(oldProp[k]!==undefined)prop[k]=oldProp[k];
- if(Array.isArray(oldProp._retMarsCorrDvVec))
-  prop._retMarsCorrDvVec=oldProp._retMarsCorrDvVec.slice();
- if(Array.isArray(oldProp._retMarsVinfDepVec))
-  prop._retMarsVinfDepVec=oldProp._retMarsVinfDepVec.slice();
- return prop;
-}
+/* deep-local-154: timer-rebase helper deleted — retarget/return preserve the same state object and absolute timers on the one clock. */
 /* deep-local-89 Mars -> Earth return guidance, deep-local-90
  * end-to-end proof fixes. Three regimes, physics decides
  * each: bound at Mars, wait in Mars orbit for the priced
@@ -4712,7 +4670,7 @@ return {hooks:{
     _ctlRel[1]=_ctlRel[1]*cb+_ctlDir[1]*sb;
     _ctlRel[2]=_ctlRel[2]*cb+_ctlDir[2]*sb;}}},
  controlledPost(s,dt,rv){stepComponentAssemblies(s,dt);
-  if(rv){rv.peakG=Math.max(Number.isFinite(rv.peakG)?rv.peakG:0,Number.isFinite(s.load)?s.load:0);const heat=s.air?.id==='earth'&&Number.isFinite(s.air.heat)&&s.air.heat>0?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0;if(!Number.isFinite(rv.heatLoadJm2))rv.heatLoadJm2=0;rv.heatLoadJm2+=doseHeat*(Number.isFinite(dt)&&dt>0?dt:0);rv.peakHeatWm2=Math.max(Number.isFinite(rv.peakHeatWm2)?rv.peakHeatWm2:0,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed);if(rv.kitAttached&&rv.kitThermal){for(const k of _KIT_THERMAL_KEYS)rv.kitThermal[k]=rv[k];} /* deep-local-101 */
+  if(rv){rv.peakG=Math.max(Number.isFinite(rv.peakG)?rv.peakG:0,Number.isFinite(s.load)?s.load:0);const heat=s.air?.id==='earth'&&Number.isFinite(s.air.heat)&&s.air.heat>0?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0;if(!Number.isFinite(rv.heatLoadJm2))rv.heatLoadJm2=0;rv.heatLoadJm2+=doseHeat*(Number.isFinite(dt)&&dt>0?dt:0);rv.peakHeatWm2=Math.max(Number.isFinite(rv.peakHeatWm2)?rv.peakHeatWm2:0,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed,s.air);if(rv.kitAttached&&rv.kitThermal){for(const k of _KIT_THERMAL_KEYS)rv.kitThermal[k]=rv[k];} /* deep-local-101 */
    if(rv.failure&&rv.failure!=='impact-destruction'&&!rv.debris)rv.debris=breakupDebris(s.p,s.v,rv.massKg||dragonReturn.massKg,s.elapsed);
    if(!rv.failure&&s.air?.id==='earth'&&s.air.h<=0&&s.air.speed>15){rv.failure='impact-destruction';rv.failedAt=s.elapsed;rv.phase='impact';rv.destroyed=true;rv.impactSpeedMps=s.air.speed;}}
   updateDragonXThermal(s,dt);
@@ -4748,6 +4706,6 @@ return {hooks:{
      prop,'aft',ambient).actualThrustN;
    }
    if(s.returnVehicle&&!s.returnVehicle.kitAttached){const _capDry=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?Math.max(dragonReturn.massKg,(prop.dryKg||0)-6185):dragonReturn.massKg;s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?_capDry+prop.fuelKg:prop.massKg;}}}
-},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,rebaseReturnTimers,shipBeta,parkingMaintenanceCmd,handoffEpoch,entryStepCapS}};
+},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS}};
 });
 })(typeof window==='undefined'?globalThis:window);

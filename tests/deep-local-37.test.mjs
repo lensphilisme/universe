@@ -15,7 +15,7 @@ test('deep-local-37 impact judged in body-relative frame, not frozen centre',()=
  assert.ok(segDist(rel0,frozen1)<R||Math.hypot(...frozen1)>R,'frozen frame distorts segment');
 });
 test('deep-local-37 separation smooth sim-age ease-in',()=>{
- assert.match(app,/transfer\.state\.elapsed-transfer\._handoffElapsed/);assert.match(app,/lcStage2AgeS\(transfer\)/); /* deep-local-113 sim age only */
+ assert.match(app,/transfer\.state\.elapsed-transfer\._dragonSepElapsed/);assert.match(app,/lcStage2AgeS\(transfer\)/); /* deep-local-113 sim age only */
  assert.match(model,/return 1\.2\*\(age-4\*\(1-Math\.exp\(-age\/4\)\)\);/); /* deep-local-113 */
  const dist=a=>1.2*(a-4*(1-Math.exp(-a/4)));
  assert.ok(dist(0.1)<0.002,'starts from rest, no velocity jump');

@@ -15,9 +15,9 @@ import test from 'node:test';
 
 const app = readFileSync('app.js', 'utf8');
 
-test('takeover-9: no duplicate preload; launch capsule adopted', () => {
-  assert.match(app, /function preloadCapsuleVisual\(reason\)\{capsulePreloadDeferred=false;return;\}/);
-  assert.match(app, /adoptCapsule\?\.\(\)/);
+test('deep-local-158: no duplicate preload; flown capsule is the model', () => {
+  assert.doesNotMatch(app, /preloadCapsuleVisual|adoptCapsule/);
+  assert.match(app, /model\?\.flownCapsule\?\.\(\)/);
 });
 
 test('handoff engages chase through retrying ensure, not a bare click', () => {

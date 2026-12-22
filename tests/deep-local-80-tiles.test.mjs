@@ -32,7 +32,7 @@
  * y=-R) with pad fade, skirts and tile-local EOX UVs, updated
  * from the surf camera; relief is authored in catalogue geometry
  * units, scaled by ratio and posed by the destination body
- * quaternion in destRoot. Sharing one BufferGeometry across
+ * quaternion under worldRoot. Sharing one BufferGeometry across
  * those frames/UV schemes would need a frame-transform layer in
  * the render path — not a safe minimal step, and Moon/Mars
  * relief has no tile counterpart at all.
@@ -131,11 +131,11 @@ test('audit invariants: fallback globe suppressed, shared DEM/atlas, relief band
   const app = read('app.js');
   /* No second globe behind complete tiled coverage. */
   assert.match(cont, /if\(!state\.tiles\)\{/);
-  assert.match(cont, /duplicateGlobe:!!state\.tiles&&!!state\.globe/);
+  assert.match(cont, /globeFar:!!state\.globeFar,lodNear:state\.lodNear/); /* deep-local-156 far globe is LOD layer, not duplicate */
   /* One shared DEM fetch/parse and one shared atlas object. */
   assert.match(cont, /UniverseTerrain\.loadGlobal\('earth'\)/);
   assert.match(cont, /acquireShared\('assets\/tex\/earth_daymap_2k\.jpg','continuous-earth'\)/);
-  assert.match(cont, /syncAtlas\(hi\)/);
+  assert.match(cont, /state\.globeFar\.material\.map=hi/); /* deep-local-156 one atlas object near+far */
   /* deep-local-80 residency accounting. */
   assert.match(cont, /tileResident:state\.tiles\?\.stats\?\.resident/);
   assert.match(cont, /reliefSampler:root\.UniverseRealism\?\.sampleGlobalDem\?'shared-global-dem':'local-fallback'/);
@@ -143,13 +143,13 @@ test('audit invariants: fallback globe suppressed, shared DEM/atlas, relief band
   /* Tile residency caps + shed path that bounds co-residency. */
   assert.match(tiles, /maxResident=mobile\?112:224/);
   assert.match(tiles, /function shedResident\(target,budget\)/);
-  assert.match(app, /tiles\?\.shedResident\?\.\(18,16\)/, 'handoff sheds tiles beside relief');
+  assert.match(app, /angular residency/, 'distance LOD bounds co-residency (158)');
   /* Relief: earth/moon/mars only, topology shared, near-band only,
    * adopted Earth pinned (hence relief retained while far: gap). */
   assert.match(app, /if\(!\['earth','moon','mars'\]\.includes\(id\)\)return null;/);
   assert.match(app, /__reliefTopology/);
   assert.match(app, /const near=was\?altKm<3200:altKm<2500/);
-  assert.match(app, /!r\.adoptedEarth/, 'adopted Earth pinned in destination cache');
+  assert.match(app, /earthGroupReady\(\)/, 'one Earth group owns Earth, no destination cache pin');
   /* Observation has no continuous Earth: relief must stay. */
   const obs = JSON.parse(read('observation/manifest.json'));
   assert.ok(obs.excludeScripts.includes('universe-continuous-earth.js'));

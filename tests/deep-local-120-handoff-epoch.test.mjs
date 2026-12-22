@@ -6,39 +6,21 @@ await import('../universe-guidance.js');
 const P = globalThis.UniversePhysics;
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
-test('120 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+test('154 stamp', () => {
+  assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
 });
 
-test('120 handoffEpoch: state epoch wins, skew reported, warp staging cannot skew', () => {
-  const ignition = Date.UTC(2026, 11, 20, 12, 0, 0);
-  // Clock raced 2 days ahead during staged handoff at high warp.
-  const h = P.handoffEpoch({ clockMs: ignition + 670000 + 2 * 86400000,
-    launchEpochMs: ignition, snapT: 670 });
-  assert.equal(h.epochMs, ignition + 670000);
-  assert.equal(h.skewS, 172800);
-  // No skew at warp 1.
-  const h1 = P.handoffEpoch({ clockMs: ignition + 670000, launchEpochMs: ignition, snapT: 670 });
-  assert.equal(h1.skewS, 0);
-  assert.equal(h1.epochMs, ignition + 670000);
-  // Missing launch epoch derives ignition from clock-snap (old fallback, skew 0).
-  const h2 = P.handoffEpoch({ clockMs: ignition + 670000, launchEpochMs: null, snapT: 670 });
-  assert.equal(h2.epochMs, ignition + 670000);
-  assert.equal(h2.skewS, 0);
-  // Invalid inputs never NaN.
-  assert.equal(P.handoffEpoch({}), null);
-  assert.equal(P.handoffEpoch({ clockMs: NaN, launchEpochMs: NaN, snapT: NaN }), null);
-  const h3 = P.handoffEpoch({ clockMs: ignition, launchEpochMs: ignition, snapT: -5 });
-  assert.equal(h3.epochMs, ignition);
-});
-
-test('120 wiring: buildHandoff + transfer epoch + clock set to state epoch', () => {
+test('154 one clock: epoch-skew helper deleted, state epoch is ignition', () => {
+  assert.equal(P.handoffEpoch, undefined);
   const app = read('app.js');
-  assert.match(app, /P\.handoffEpoch\(\{clockMs:S\.clock\.simMs,launchEpochMs:st\.launchEpoch,snapT:snap\.t\}\)/);
-  assert.match(app, /epochMs:epoch,skewS:/);
-  assert.match(app, /opts\.launchHandoff\.epochMs\)\)\?opts\.launchHandoff\.epochMs:S\.clock\.simMs/);
+  assert.doesNotMatch(app, /buildHandoff|launchHandoff|missionElapsedOffset/);
+  assert.match(app, /epochMs:ignition/);
+  assert.match(app, /fs\.elapsed=snap\.t/);
+  assert.match(app, /const epoch=opts\.flightState\?stateEpoch\+opts\.flightState\.elapsed\*1000/);
+  assert.match(app, /epoch:stateEpoch,state:initial/);
   assert.match(app, /S\.clock\.simMs=epoch;/);
-  assert.match(app, /lcMinimumDepartureDv\(handoff\.p,handoff\.v,requested,handoff\.epochMs/);
+  assert.match(app, /lcMinimumDepartureDv\(liveState\.p,liveState\.v,requested,liveState\.epochMs\+liveState\.elapsed\*1000\)/);
   const sim = read('simulation-app.js');
-  assert.match(sim, /handoff-epoch/);
+  assert.match(sim, /flight-state-epoch/);
+  assert.doesNotMatch(sim, /handoff-epoch/);
 });

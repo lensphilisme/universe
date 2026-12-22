@@ -1,11 +1,9 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
 const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
-/* deep-local-56: one-scene step 1 (identity surfRoot/destRoot, app-owned
- * adds migrated, clear/partition scoped to roots), empty catalogue
- * groups not constructed in Simulation, scene census null-safe +
- * destination bucket. Honest limit: still two scenes/frames/cameras;
- * external scene-level adds (Cinematic/warmup/ContinuousEarth ctx)
- * remain step-2 blockers. */
+/* deep-local-56: one-scene step 1; deep-local-157 merged the
+ * roots into one worldRoot with kind-tagged children. Empty
+ * catalogue groups not constructed in Simulation, census
+ * null-safe + destination bucket. */
 test('deep-local-56 empty groups null in Simulation, built in Observation; ship excised both',()=>{
  const app=read('app.js');
  const lines=app.split('\n');
@@ -41,36 +39,32 @@ test('deep-local-56 empty groups null in Simulation, built in Observation; ship 
 });
 test('deep-local-56 roots hold app-owned children; clear/partition scoped',()=>{
  const app=read('app.js');
- assert.ok(app.includes("surfRoot.name='surfRoot (metre tangent)';surfScene.add(surfRoot)"));
- assert.ok(app.includes("destRoot.name='destRoot (metre, root-scaled)';destinationScene.add(destRoot)"));
- // No app-owned scene-level adds remain except the roots themselves.
- const adds=[...app.matchAll(/(surfScene|destinationScene)\.add\(([^)]*)\)/g)].map(m=>m[2]);
- assert.deepEqual(adds.sort(),['destRoot','surfRoot']);
- assert.ok(app.includes('while(surfRoot.children.length&&_clearN++<MAX_WALK98)surfRoot.remove(surfRoot.children[0])')); /* deep-local-98 bounded walk */
- assert.ok(app.includes('if(surfRoot.children.length)walkStats98.truncated+=surfRoot.children.length'));
- assert.ok(app.includes('surfRoot.add(surfCache[cfg.id])'));
- assert.ok(app.includes('surfRoot.add(obj); /* deep-local-56 borrowed globe'));
- assert.ok(app.includes('for(const o of destRoot.children){savedObj.push(o);savedVis.push(o.visible);}'));
- assert.ok(!app.includes('parent!==destinationScene'));
- assert.ok(app.includes('UniversePhysicalAtmosphere.attach(THREE,destRoot,'));
- // Behavioural: clearing surfRoot cannot orphan destRoot children.
- class G{constructor(n){this.name=n;this.children=[];this.parent=null}
+ assert.ok(app.includes("worldRoot.name='worldRoot (one universe, floating-origin metres)'"));
+ assert.ok(app.includes('worldScene.add(worldRoot)'));
+ const adds=[...app.matchAll(/worldScene\.add\(([^)]*)\)/g)].map(m=>m[1]);
+ assert.deepEqual([...new Set(adds)],['worldRoot'],'only the one root scene-level');
+ assert.ok(app.includes("if(_wc.userData?.worldKind!=='surface')continue"),'clear scoped to surface kind, bounded');
+ assert.ok(app.includes("worldAdd(surfCache[cfg.id],'surface')"));
+ assert.ok(app.includes("worldAdd(obj,'surface'); /* deep-local-157 borrowed globe"));
+ assert.ok(app.includes("o.userData?.worldKind!=='destination'&&o.userData?.worldKind!=='rig'"),'partition scoped to destination+rig kinds');
+ assert.ok(app.includes('UniversePhysicalAtmosphere.attach(THREE,worldRoot,'));
+ // Behavioural: clearing surface kind cannot orphan destination children.
+ class G{constructor(n,k){this.name=n;this.children=[];this.parent=null;this.userData={worldKind:k}}
   add(o){o.parent=this;this.children.push(o)}
   remove(o){this.children=this.children.filter(c=>c!==o);o.parent=null}}
- const surfRoot=new G('surf'),destRoot=new G('dest'),cache=new G('cache'),capsule=new G('capsule');
- destRoot.add(capsule);surfRoot.add(new G('old'));
- while(surfRoot.children.length)surfRoot.remove(surfRoot.children[0]);
- surfRoot.add(cache);
- assert.deepEqual(surfRoot.children,[cache]);
- assert.deepEqual(destRoot.children,[capsule]);
+ const root=new G('worldRoot','root'),cache=new G('cache','surface'),capsule=new G('capsule','destination');
+ root.add(capsule);root.add(new G('old','surface'));
+ for(const c of [...root.children])if(c.userData.worldKind==='surface')root.remove(c);
+ root.add(cache);
+ assert.deepEqual(root.children,[capsule,cache]);
 });
 test('deep-local-56 scene census null-safe, destination bucket present',()=>{
  const app=read('app.js');
- assert.ok(app.includes('destinationCensus=censusScene((typeof destRoot')) ; /* deep-local-60 root-scoped census, one scene */
+ assert.ok(app.includes("destinationCensus=censusKind('destination')")); /* deep-local-157 kind census, one root */
  const i=app.indexOf('window.UniverseSceneCensus=function(){');
  const j=app.indexOf('\n};',i);assert.ok(i>=0&&j>i);
- const ctx=vm.createContext({window:{},surfScene:null,surfRoot:null,surfCamera:null,destinationScene:null,
-  destinationCamera:null,scene:null,camera:null,renderer:{info:{}},
+ const ctx=vm.createContext({window:{},worldScene:null,worldRoot:null,worldCamera:null,
+  scene:null,camera:null,renderer:{info:{}},
   perfState:{fps:null},console});
  vm.runInContext(app.slice(i,j+3),ctx);
  const out=ctx.window?.UniverseSceneCensus?ctx.window.UniverseSceneCensus():ctx.UniverseSceneCensus();
@@ -81,7 +75,7 @@ test('deep-local-56 scene census null-safe, destination bucket present',()=>{
 
 test('deep-local-56 marker20 destination QA captures simulation-only',()=>{
  const app=read('app.js'),sim=read('simulation-app.js'),obs=read('observation-app.js');
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */) /* deep-local-65 tranches */ /* deep-local-61 tranches */;
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */) /* deep-local-65 tranches */ /* deep-local-61 tranches */;
  assert.ok(sim.includes('window.UniverseDestinationCapture='));
  assert.ok(sim.includes('window.UniverseEarthAltitudeCapture='));
  assert.ok(!obs.includes('UniverseDestinationCapture'));

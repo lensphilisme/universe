@@ -24,6 +24,8 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
   var D2R = Math.PI / 180;
+  /* deep-local-159 spine constants single-sourced. */
+  var SPINE_C = (typeof globalThis !== 'undefined' && globalThis.UniverseSpine) ? globalThis.UniverseSpine.CONSTANTS : (typeof require === 'function' ? require('./universe-spine.js').CONSTANTS : null);
   var GUIDANCE_ESTIMATE_DAYS = 46; /* proven departure, app.js comment */
 
   /* Screen projection, north-pole top view. Inertial frame: Y is
@@ -68,7 +70,7 @@
   }
   /* Circular orbit speed at altitude altKm above Earth. */
   function parkingSpeedMps(altKm) {
-    var mu = 3.986004418e14, R = 6371000;
+    var mu = SPINE_C.earthMuM3S2, R = SPINE_C.earthRadiusM;
     /* deep-local-98: altKm 1e308 overflowed R+alt*1000 to
      * Infinity and priced parking speed 0. Cap at a generous
      * 1e7 km (walkthrough orbitSpeed cap); legit 200 km exact. */
@@ -286,7 +288,7 @@
    * misaligned plane draws a dotted MISS that never joins the
    * target lunar orbit and falls back on the return arc. */
   function schematicFrac(distM, moonDistM) {
-    var R = 6371000;
+    var R = SPINE_C.earthRadiusM;
     var f = Math.log(1 + Math.max(0, fin(distM)) / R) / Math.log(1 + Math.max(1, fin(moonDistM, 384400000)) / R);
     return Math.min(1.18, Math.max(0, f));
   }
@@ -294,7 +296,7 @@
    * parking perigee (vis-viva). Real physics, live inputs: a fuel-
    * short ship climbs to this apoapsis, turns around, falls back. */
   function reachableApoKm(dvAvailableMps, parkingAltKm) {
-    var mu = 3.986004418e14, rp = 6371000 + Math.min(1e7, Math.max(0, fin(parkingAltKm, 200))) * 1000; /* deep-local-98 */
+    var mu = SPINE_C.earthMuM3S2, rp = SPINE_C.earthRadiusM + Math.min(1e7, Math.max(0, fin(parkingAltKm, 200))) * 1000; /* deep-local-98 */
     var v = Math.sqrt(mu / rp) + Math.max(0, fin(dvAvailableMps));
     var denom = 2 / rp - v * v / mu;
     if (denom <= 0) return Infinity; /* escape energy */

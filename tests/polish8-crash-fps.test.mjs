@@ -85,25 +85,25 @@ test('destination activation: prebuilt still spreads new bodies, Sun prebuilt', 
     'activation recorder carries honest per-frame program delta');
 });
 
-test('capsule compiles in destination lighting at pad idle, staged', () => {
+test('vehicle compiles in destination lighting staged; capsule flown (158)', () => {
   /* Polish10: generalised to compileVehicleForDestination(kind,…);
    * capsule wrapper keeps pad-idle/mobile gates. Same invariants. */
   const fn = app.slice(app.indexOf('function compileVehicleForDestination'),
     app.indexOf('function ensureCapsuleChase'));
   assert.match(fn, /heavyWindow\.acquire\(kind\+'-compile'\)/, 'heavy-window sequenced');
-  assert.match(fn, /orbitalEnvironment/, 'environment variant the near-vehicle pass renders');
-  assert.match(fn, /destinationSun\.castShadow=true/, 'shadow variant');
+  assert.match(fn, /ensureWorldScene\(\)/, '157 compile under the one claimed environment');
+  assert.match(fn, /renderer\.compile\(_n,worldCamera,worldScene\)/, '157 one scene/camera compile');
+  assert.ok(!/castShadow\s*=/.test(fn), 'compile under constant shadow state (157)');
   assert.match(fn, /shaderProgramKey/, 'deduped by honest program key');
   assert.match(fn, /objects\.slice\(i,i\+2\)/, '2 objects per staged frame');
-  assert.match(fn, /aborted-liftoff/, 'aborts at liftoff, never stacks on ascent');
-  assert.match(app, /adoptCapsule/, 'takeover-9: adopted launch capsule, no preload compile chain');
+  assert.doesNotMatch(app, /compileCapsuleForDestination|adoptCapsule/, '158 flown capsule, no destination compile/adoption');
   assert.match(app, /programSample\(kind\+'-compile'\)/, 'attributed in ledger');
 });
 
 test('honest census: destination+capsule roots, uniforms, scope stated', () => {
   const fn = app.slice(app.indexOf('function flightRecorderCensus'),
     app.indexOf('if(window.UniverseFlightRecorder){'));
-  assert.match(fn, /destRoot\)flightRoots\.push\(destRoot\)/ /* deep-local-60 root census */); /* polish9 phased roots */
+  assert.match(fn, /_wk==='destination'\|\|_wk==='earth'\|\|_wk==='rig'\)flightRoots\.push/); /* deep-local-157 kind census */
   assert.match(fn, /destinationReturnModel\.group\)flightRoots\.push/);
   assert.match(fn, /m\.uniforms/, 'atmosphere lookup + shader uniform textures counted');
   assert.match(fn, /censusScope:'vehicle\+pad\+destination\+capsule\+observatory\+surface/); /* polish9 widened scope */

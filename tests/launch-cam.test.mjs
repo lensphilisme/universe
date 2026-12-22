@@ -16,14 +16,15 @@ test('module loads in Node, registers the browser global, no DOM needed', () => 
 });
 
 test('the cycle is exactly the user-specified order, starting at ground', () => {
-  assert.deepEqual(Cam.VIEWS, ['ground', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side']);
+  assert.deepEqual(Cam.VIEWS, ['ground', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway', 'cabin', 'screens', 'window-fwd', 'window-side']); /*162 cutaway stop*/
   assert.equal(Cam.next('ground'), 'top');
   assert.equal(Cam.next('top'), 'bottom');
   assert.equal(Cam.next('bottom'), 'chase');
   assert.equal(Cam.next('chase'), 'orbit');
   assert.equal(Cam.next('orbit'), 'booster');
   assert.equal(Cam.next('booster'), 'dragon');
-  assert.equal(Cam.next('dragon'), 'cabin');
+  assert.equal(Cam.next('dragon'), 'cutaway'); /*162*/
+  assert.equal(Cam.next('cutaway'), 'cabin');
   assert.equal(Cam.next('cabin'), 'screens');
   assert.equal(Cam.next('screens'), 'window-fwd');
   assert.equal(Cam.next('window-fwd'), 'window-side');
@@ -71,8 +72,9 @@ test('setDist sets the current orbit view distance exactly, clamped to its limit
 test('cycle() walks every view and wraps back to ground', () => {
   Cam.reset();
   const seen = [];
-  for (let i = 0; i < Cam.VIEWS.length; i++) seen.push(Cam.cycle());
-  assert.deepEqual(seen, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'ground']);
+  for (let i = 0; i < Cam.VIEWS.length + 1; i++) seen.push(Cam.cycle());
+  /*162: leaving cutaway returns to exact prior (dragon), next tap advances*/
+  assert.deepEqual(seen, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'ground']);
   Cam.reset();
 });
 

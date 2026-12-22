@@ -24,7 +24,7 @@ test('86 golden: pad idle, separation defer, settle, desktop route, targets', ()
   const settle = { mobile: true, airborne: true, handedOff: true, phase: 'Departure — moon',
     warp: 10000, fps: 30, residency: { textureMiBEstimate: 347 }, programs: 198,
     queue: { running: 0, queued: 19 }, warmup: { complete: true }, earthTiles: { resident: 64 } };
-  assert.equal(A.heavyLoadDecision(settle, 'capsule').reason, 'post-handoff-settle-window');
+  assert.equal(A.heavyLoadDecision(settle, 'capsule').reason, 'airborne-settle-window');
   assert.equal(A.heavyLoadDecision({ mobile: false, airborne: true, phase: 'launch:MAX-Q',
     queue: { running: 1 }, warmup: { complete: false } }, 'capsule').allow, true,
     'desktop proven route unchanged');
@@ -35,7 +35,7 @@ test('86 golden: pad idle, separation defer, settle, desktop route, targets', ()
     [12, 12, 3, 1]);
   assert.deepEqual(A.destinationPrebuildIds('moon', ['earth'], ['earth', 'sun', 'moon']), ['sun', 'moon']);
   assert.deepEqual(A.handoffPlan({ mobile: true }).steps.slice(0, 3),
-    ['release-launch-residency', 'drain-evictions', 'activate-transfer']);
+    ['activate-transfer', 'engage-chase', 'departure-ui-hud']);
 });
 
 test('86 NaN: optional readings are unknown, never zero; phase cannot throw', () => {

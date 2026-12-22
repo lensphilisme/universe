@@ -180,7 +180,7 @@ test('shader patch applies to vendored three chunk text', () => {
   assert.ok(THREE && THREE.ShaderChunk.lights_fragment_begin);
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
   const uniforms = E.patchBodyMaterial(mat, { THREE });
-  assert.equal(mat.customProgramCacheKey(), 'polish28-sky-v1' /* polish28: surge + night-emissive in same patched family */);
+  assert.equal(mat.customProgramCacheKey(), 'body-regolith-173' /* polish28: surge + night-emissive in same patched family */);
   const shader = {
     uniforms: {},
     vertexShader: THREE.ShaderLib.standard.vertexShader,

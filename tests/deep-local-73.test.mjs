@@ -25,12 +25,10 @@ test('73 census force refresh age>120s pressure fps>=15 / handoff settle, not cr
  assert.match(app,/if\(_crit&&!_forceCensus\)/);
 });
 
-test('73 progress drain: extend while decreasing, no-progress escape, poll pumps queues',()=>{
- assert.match(app,/step\._lastPending==null\|\|pending<step\._lastPending/);
- assert.match(app,/noProgressMs<\(step\.maxWaitMs\|\|60000\)/);
- assert.match(app,/escape:'no-progress'/);
+test('73/158 no drain gate: queues pump in background, staging never waits',()=>{
+ assert.doesNotMatch(app,/step\._lastPending|escape:'no-progress'/);
+ assert.match(app,/no waitUntil\/drain gate/);
  assert.match(app,/appDisposeQueue\?\.pump\(\).*lcSurf\(\)\?\.model\?\.pumpDisposeQueues/s);
- assert.match(app,/_stageDeadline=Math\.max\(_stageDeadline/);
 });
 
 test('73 lunx pumps maxMs bounded beside item budget',()=>{
@@ -52,15 +50,13 @@ test('73 shared terminalOrAscent: prebuild continuation/retry, warmup, relief ch
  assert.ok(!app.includes("launchState.t>=0&&!['orbit','dragon-coast'].includes(launchState.snap?.phase)))prebuildDestinationAtPadIdle"));
 });
 
-test('73 heavy decision inside parse/DragonX/compile, adoption keying, escape record',()=>{
+test('73/158 heavy decision inside parse/DragonX/compile, flown keying, escape record',()=>{
  assert.match(app,/await waitHeavyDecision\('capsule','capsule-parse'\)/);
  assert.match(app,/await waitHeavyDecision\('heavy','dragon-x-parse'\)/);
  assert.match(app,/heavyLoadDecision\(anticipateState\(\),'compile'\)/);
  assert.match(app,/action:'heavy-decision-escape'/);
- assert.match(app,/function capsuleAdoptionAvailable\(\)/);
- assert.match(app,/canAdoptCapsule\(\)/);
- assert.match(lunx,/canAdoptCapsule\(\)\{return !!adoptedCapsule\|\|!!\(returnVisual&&upper\.parent\);\}/);
- assert.ok(!app.includes("lcSurf()?.model?.adoptCapsule))")); /* existence keying gone */
+ assert.doesNotMatch(app,/capsuleAdoptionAvailable|canAdoptCapsule|adoptCapsule/);
+ assert.match(app,/model\?\.flownCapsule/); /* flown keying (158) */
  /* settle window serves compile/heavy airborne; parse calm/watch, compile pressure-drained */
  const settle={...base,airborne:true,handedOff:true,phase:'departure',warp:1000,fps:30,totalMiB:942,programs:160};
  assert.equal(A.heavyLoadDecision(settle,'compile').allow,true);
@@ -99,8 +95,8 @@ test('73 dead six retired outright (deep-local-78), stamp 78',()=>{
   assert.ok(!page.includes('src="'+f),f);
  assert.ok(page.includes('src="universe-orbital-env.js'),'orbital reflection kept in Observation');
  assert.match(page,/var TOTAL=35,/); /* shell 70 - 35 obs excludes; sim-observation retired */
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
- assert.ok(read('index.html').includes('2026-12-21-deep-local-153'));
- assert.ok(read('simulation.html').includes('2026-12-21-deep-local-153'));
- assert.ok(page.includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
+ assert.ok(read('index.html').includes('2026-12-22-deep-local-175'));
+ assert.ok(read('simulation.html').includes('2026-12-22-deep-local-175'));
+ assert.ok(page.includes('2026-12-22-deep-local-175'));
 });

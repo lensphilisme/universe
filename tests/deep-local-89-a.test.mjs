@@ -284,7 +284,7 @@ test('89A destination pick in powered flight still acts; pad pick still presets'
 });
 
 test('89A stop pin is absolute in startPhysicalTransfer; preset/reserve are pad-only', () => {
-  assert.match(app, /if\(S\.flight\.physicalTransfer\?\.stop&&!opts\.launchHandoff\)return false;/,
+  assert.match(app, /if\(S\.flight\.physicalTransfer\?\.stop&&!opts\.flightState\)return false;/,
     'stop refusal no longer propulsion-gated');
   const preset = app.slice(app.indexOf('function lcMoonPresetIfUntouched(){'));
   assert.match(preset.slice(0, 600),

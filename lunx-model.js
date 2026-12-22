@@ -1,17 +1,7 @@
 (function(){'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -64,9 +54,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -98,9 +86,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -187,9 +173,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -230,9 +214,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -267,9 +249,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -291,8 +271,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -360,10 +339,13 @@ function physicalReturnSnapshot(s){
  const r=s?.returnVehicle;if(r?.type!=='dragon-earth')return null;
  const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
  const collapse=Math.max(0,Math.min(1,r.canopyCollapse||0));
- const drogueFraction=(r.phase==='main'?1:r.phase==='drogue'?smooth(r.phaseTime/5):0)*(1-collapse);
- const mainFraction=(r.phase==='main'?smooth(r.phaseTime/12):0)*(1-collapse);
+ /*161 canopy inflation from reefing+q+collapse (solver CdA truth in
+  * r.canopy when guidance stepped it), not a bare phase clock. */
+ const canopy=r.canopy||(window.UniverseEntryAero?UniverseEntryAero.canopyState({phase:r.phase,phaseTimeS:r.phaseTime,qPa:s.air?.q,canopyCollapse:collapse,floating:r.floating,contactAgeS:r.contactAgeS,elapsedS:s.elapsed}):null);
+ const drogueFraction=(r.phase==='main'?1:r.phase==='drogue'?(canopy?canopy.canopyScale:smooth(r.phaseTime/5)):0)*(r.phase==='drogue'?1:1-collapse);
+ const mainFraction=r.phase==='main'?(canopy?canopy.canopyScale:smooth(r.phaseTime/12)*(1-collapse)):0;
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
-  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /* deep-local-111 debris passthrough destination breakup */
+  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:12,orientation:'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
 }
 function clipFractions(st){
  const t=st&&Number.isFinite(st.t)?st.t:-10;
@@ -504,7 +486,16 @@ function splashRadius(speedMps){
 function splashState(returnSnap){
  if(!returnSnap)return {visible:false,radiusM:0};
  var splash=returnSnap.phase==='sea-level-contact'||returnSnap.phase==='impact';
- return {visible:splash,radiusM:splash?splashRadius(returnSnap.speedRel||0):0};
+ /*161 spray from impact velocity+mass; radius pin preserved at the
+  * default capsule mass, ground impact gets the dust cue instead. */
+ var EA=typeof window!=='undefined'?window.UniverseEntryAero:null;
+ var spray=splash&&EA?EA.splashState({impactSpeedMps:returnSnap.speedRel||0,
+  massKg:returnSnap.massKg||9500,contactAgeS:returnSnap.contactAgeS||0,
+  water:returnSnap.phase==='sea-level-contact'}):null;
+ var dust=splash&&EA&&returnSnap.phase==='impact'?EA.groundImpactState({
+  impactSpeedMps:returnSnap.speedRel||0,massKg:returnSnap.massKg||9500,
+  contactAgeS:returnSnap.contactAgeS||0}):null;
+ return {visible:splash,radiusM:splash?(spray&&spray.water?spray.radiusM:splashRadius(returnSnap.speedRel||0)):0,spray,dust};
 }
 
 function collectResources(obj,into){
@@ -2174,7 +2165,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
  }
  // Protect the capsule against any later resource reassignment as well.
- let upperDuplicateReleased=false;const stage2Policy=(g,source)=>upperDuplicateReleased||source.assembly!=='upper'||stage2Only.has(g);
+ const stage2Policy=(g,source)=>source.assembly!=='upper'||stage2Only.has(g); /* deep-local-158 no duplicate upper release */
  const stage2Images=new Set(),stage2ProtectedImages=new Set(),protectedData=new Set();
  if(stage2Only.size){
   walk98(parent,o=>{
@@ -2481,9 +2472,22 @@ window.loadLunxAsset=async function(T,L,parent,file){
     flightNodes:10350,materials:3023,geometries:2876,padFps:'30-34'},
    delta:{newNodes:0,newGeometries:0,newTextures:0,
     clonedMaterials:componentRegistry.clonedMaterials,
-    newProgramsExpected:0}};
+    newProgramsExpected:0},
+   /* deep-local-164 hulls/clearance/manifest ready for 165
+    * contact/sever; read-only report, no new geometry. */
+   assetConditioning:window.UniverseAssetConditioning
+    ?window.UniverseAssetConditioning.report():null,
+   /* deep-local-165 sever/debris/contact on 164 hulls; read-only
+    * report, fragments reuse resident GLB parts, no new programs. */
+   severDebris:window.UniverseSeverDebris
+    ?window.UniverseSeverDebris.report():null};
  }
  function resetComponentRegistry(){
+  if(typeof cutawayGhost!=='undefined'&&cutawayGhost){ /*162 exact restore, no clone accumulation*/
+   for(const{rec}of cutawayGhost.records)rec.o.material=rec.originalMaterial;
+   for(const clone of cutawayGhost.clones.values())clone.dispose?.();
+   cutawayGhost=null;window.__cutawayActive=false;
+  }
   for(const list of Object.values(componentRegistry.groups))
    for(const rec of list){
     if(rec.clone){rec.o.material=rec.originalMaterial;
@@ -2504,8 +2508,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
   for(const [key,list] of Object.entries(componentRegistry.groups)){
    const [assembly,id]=key.split(':');
    const summary=byAssembly[assembly];if(!summary)continue;
-   const c=(summary.components||[]).find(x=>x.id===id);if(!c)continue;
-   const hide=!!(c.detached||c.destroyed);
+   /* deep-local-159 geometry reads spine ComponentState, not raw
+    * summary fields re-derived here. */
+   const c=window.UniverseSpine?.geometryState(summary,id);if(!c)continue;
+   const hide=!c.visible;
    for(const rec of list){
     if(rec.skipVisual)continue;
     if(hide&&rec.o.visible!==false)rec.o.visible=false;
@@ -2521,7 +2527,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
     r.material.emissive&&r.material.color);
    if(rec&&(c.char>.01||c.glow>.01)){
     if(!rec.clone&&rec.material.clone){
-     rec.clone=rec.material.clone();rec.o.material=rec.clone;
+     rec.clone=rec.material.clone();
+     /* deep-local-159 same-program clone: preserve finish shader
+      * identity so first char/glow compiles no new variant. */
+     rec.clone.onBeforeCompile=rec.material.onBeforeCompile;
+     rec.clone.customProgramCacheKey=rec.material.customProgramCacheKey;
+     rec.o.material=rec.clone;
      componentRegistry.clonedMaterials++;
     }
     if(rec.clone){
@@ -2539,6 +2550,171 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const exhaustNodes=[];walk98(booster,o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
  let landingExhaustReport=null;
  let splashRing=null;
+ /* deep-local-159 precompile audit: splash ring created at model
+  * setup (pad-settle warmup), not lazily at splashdown. */
+ try{if(T.RingGeometry&&T.MeshBasicMaterial&&T.Mesh&&T.DoubleSide&&parent){splashRing=new T.Mesh(new T.RingGeometry(0.55,1,48),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.8,side:T.DoubleSide,depthWrite:false}));splashRing.name='V60 splashdown ring';splashRing.rotation.x=-Math.PI/2;splashRing.renderOrder=4;splashRing.visible=false;parent.add(splashRing);L.splashRing=splashRing;}}catch(e){splashRing=null;}
+ /*161 entry/aero shared family rig: vapour cone, grid-fin vortices,
+  * stage-2 plasma wake, splash spray, ground dust — one instanced
+  * program created at setup, queued in pad-settle warmup. Instances
+  * exist only while the physics state that drives them is active. */
+ let aeroRig=null,aeroReport=null;const aeroDummy=T.Object3D?new T.Object3D():null;
+ try{aeroRig=window.UniverseEntryAero?.createInstancedRig(T,48,'entry/aero family (instanced)');
+  if(aeroRig&&parent){parent.add(aeroRig.mesh);L.aeroRig=aeroRig;}}catch(e){aeroRig=null;}
+ /*166 sever cut-cap family: one instanced disc geometry/material
+  * created at setup, queued in pad-settle warmup (precompileObjects
+  * below); instances only where component damage/sever state opened
+  * a 164 plane. Remainder caps on resident GLB anchors; fragment
+  * GLB nodes are not reparented (named compromise, device-unproven).*/
+ let severCapRig=null,severCapReport=null;
+ try{severCapRig=window.UniverseSeverDebris?.createCapRig(T,48);
+  if(severCapRig&&parent){parent.add(severCapRig.mesh);L.severCapRig=severCapRig;}}catch(e){severCapRig=null;}
+ function updateSeverCaps(st){
+  const SD=window.UniverseSeverDebris;
+  if(!severCapRig||!SD){severCapReport={instances:0,visible:false};return;}
+  const summaries=st?.snap?.components||st?.returnSnap?.components||
+   st?.physicalState?.componentSummaries||null;
+  const caps=SD.capsFromSummaries(summaries);
+  const axis=new T.Vector3(0,1,0);
+  const anchor=(obj,dy)=>obj?.position?{position:obj.position.clone()
+    .add(axis.clone().applyQuaternion(obj.quaternion).multiplyScalar(dy)),
+    quaternion:obj.quaternion.clone()}:null;
+  const anchors={center:anchor(L.s1,1),stage2:anchor(L.s2,0),
+   capsule:anchor(L.s2,20.3)};
+  severCapReport=SD.updateCapRig(severCapRig,caps,anchors,T);
+  severCapReport.caps=caps.map(c=>c.planeId);
+ }
+ function updateAero(st){
+  if(!aeroRig||!aeroDummy)return;
+  const EA=window.UniverseEntryAero;let n=0;
+  const put=(pos,kind,strength,width,length,turb)=>{
+   if(!(strength>.02)||n>=aeroRig.capacity)return;
+   aeroDummy.position.set(pos.x,pos.y,pos.z);
+   aeroDummy.quaternion.identity();
+   aeroDummy.scale.set(Math.max(.1,width),Math.max(.1,width),Math.max(.1,length));
+   aeroDummy.updateMatrix();aeroRig.mesh.setMatrixAt(n,aeroDummy.matrix);
+   EA.packInstance(aeroRig,n,{kind,strength,turbulence:turb,seed:n*.37});n++;};
+  const snap=st?.snap,ea=snap?.entryAero;
+  if(ea?.vapourCone?.active)put(L.s2.position,'vapour',ea.vapourCone.strength,7,26,.25);
+  if(ea?.gridFinVortex?.active){const v=ea.gridFinVortex;
+   put({x:L.s1.position.x-2,y:L.s1.position.y,z:L.s1.position.z},'vortex',v.strength,1.2,v.lengthM,.5);
+   put({x:L.s1.position.x+2,y:L.s1.position.y,z:L.s1.position.z},'vortex',v.strength,1.2,v.lengthM,.5);}
+  const s2=ea?.byAssembly?.stage2;
+  if(s2?.visible)put(L.s2.position,'plasma',s2.shockGlow,3.4,s2.wakeLengthM,.8);
+  const core=ea?.byAssembly?.centre;
+  if(core?.visible&&snap?.booster?.phase!=='attached')put(L.s1.position,'plasma',core.shockGlow,3.4,core.wakeLengthM,.8);
+  if(st?.returnSnap){const sp=splashState(st.returnSnap);
+   if(sp.spray?.active)put(L.s2.position,'spray',sp.spray.crownStrength,sp.spray.radiusM*.5,Math.max(2,sp.spray.sprayHeightM),.6);
+   if(sp.dust?.active)put(L.s2.position,'dust',sp.dust.debrisCue,sp.dust.dustRadiusM*.5,Math.max(2,sp.dust.dustRadiusM*.4),.7);}
+  EA.finishRig(aeroRig,n,st?.t??st?.returnSnap?.t??0);
+  aeroReport={instances:n,vapourCone:ea?.vapourCone||null,
+   gridFinVortex:ea?.gridFinVortex||null,stage2:s2||null,
+   budget:EA.budgetReport()};
+ }
+ /*162 cutaway/inspection: inferred internals rig + shell
+  * ghost/clipping clones over the actual GLB parts. Same ship,
+  * clock and camera; known parts solid, internals translucent
+  * and labelled inferred. Clones prepared at pad settle
+  * (prepareCutaway via createEffectWarmup) so the clipping
+  * variant compiles before flight, restored exactly on exit. */
+ let cutawayRig=null,cutawayReport=null,cutawayGhost=null;
+ try{cutawayRig=window.UniverseCutaway?.createRig(T);
+  if(cutawayRig&&parent){parent.add(cutawayRig.group);L.cutawayRig=cutawayRig;}}catch(e){cutawayRig=null;}
+ const cutawayPlane=T.Plane&&T.Vector3?new T.Plane(new T.Vector3(0,0,1),0):null;
+ function cutawayActive(){
+  return window.UniverseLaunchCam?.mode?.()==='cutaway'||
+   window.__destinationEyeStop==='cutaway';
+ }
+ function prepareCutaway(){
+  const clones=cutawayGhost?.clones||new Map();
+  const records=cutawayGhost?.records||[];
+  const seen=new Set(records.map(r=>r.rec));
+  for(const[key,list]of Object.entries(componentRegistry.groups)){
+   const id=key.split(':')[1];
+   if(!['structure','tank','nose','shell','interstage','solar'].includes(id))continue;
+   for(const rec of list){
+    if(seen.has(rec)||rec.skipVisual||!rec.mesh||
+     Array.isArray(rec.originalMaterial)||!rec.originalMaterial?.clone)continue;
+    let clone=clones.get(rec.originalMaterial);
+    if(!clone){
+     clone=rec.originalMaterial.clone();
+     clone.onBeforeCompile=rec.originalMaterial.onBeforeCompile;
+     clone.customProgramCacheKey=rec.originalMaterial.customProgramCacheKey;
+     clone.transparent=true;clone.opacity=.16;clone.depthWrite=false;
+     if(cutawayPlane){clone.clippingPlanes=[cutawayPlane];clone.clipShadows=false;}
+     clone.needsUpdate=true;clones.set(rec.originalMaterial,clone);
+    }
+    records.push({rec,clone});seen.add(rec);
+   }
+  }
+  cutawayGhost={clones,records,applied:cutawayGhost?.applied||false,
+   groupCount:Object.keys(componentRegistry.groups).length};
+  /* Pad-settle compile proxies: one per distinct clone material,
+   * shared unit geometry, never added to the scene; the warmup
+   * dedupes by program key. */
+  if(!T.Mesh||!T.CylinderGeometry)return[];
+  const geo=prepareCutaway._geo||(prepareCutaway._geo=new T.CylinderGeometry(1,1,1,8,1,false));
+  return[...clones.values()].map(m=>{const o=new T.Mesh(geo,m);
+   o.name='cutaway shell clip variant (precompile)';return o;});
+ }
+ function setCutawayGhost(on){
+  /*162 prepare once per registry shape, never per frame*/
+  if(on&&(!cutawayGhost||cutawayGhost.groupCount!==
+   Object.keys(componentRegistry.groups).length))prepareCutaway();
+  const g=cutawayGhost;if(!g||g.applied===on)return;
+  for(const{rec,clone}of g.records)
+   rec.o.material=on?clone:(rec.clone||rec.originalMaterial);
+  g.applied=on;
+ }
+ function updateCutaway(st){
+  const CA=window.UniverseCutaway;
+  const active=!!(CA&&cutawayRig&&cutawayActive());
+  window.__cutawayActive=active;
+  if(!active){
+   if(cutawayGhost?.applied)setCutawayGhost(false);
+   if(CA&&cutawayRig?.group.visible)CA.updateRig(cutawayRig,{active:false});
+   if(cutawayReport?.active!==false)cutawayReport={active:false};
+   return;
+  }
+  const snap=st?.snap,ret=st?.returnSnap;
+  const summaries=snap?.components||ret?.components||
+   st?.physicalState?.componentSummaries||null;
+  const state=CA.cutawayState({active:true,summaries,
+   propellant:snap?.propellant||null,
+   capsuleFuelKg:ret?.propulsion?.fuelKg??
+    st?.physicalState?.propulsion?.fuelKg??null,
+   capacities:{stage1Kg:snap?.propellantCapacities?.stage1Kg,
+    stage2Kg:snap?.propellantCapacities?.stage2Kg,
+    capsuleKg:ret?.propulsion?.capacityKg??null},
+   shieldRemaining:ret?.shieldRemaining??null});
+  const axis=new T.Vector3(0,1,0);
+  const anchor=(obj,dy)=>obj?.position?{position:obj.position.clone()
+    .add(axis.clone().applyQuaternion(obj.quaternion).multiplyScalar(dy)),
+    quaternion:obj.quaternion.clone()}:null;
+  const destination=!!ret||flownCapsuleActive;
+  const anchors=destination
+   ?{capsule:anchor(flownGroup,0)}
+   :{centre:anchor(L.s1,1),stage2:anchor(L.s2,0),
+     capsule:anchor(L.s2,20.3)};
+  const view=window.UniverseLaunchCam?.viewsSnapshot?.()?.cutaway;
+  const dist=view?.dist||110;
+  const lod=CA.lodForAngularSize(70/Math.max(12,dist)*900);
+  const rigReport=CA.updateRig(cutawayRig,state,anchors,lod);
+  if(cutawayPlane&&anchors.capsule){
+   const cp=CA.clipPlaneState(view?.yaw);
+   const normal=new T.Vector3(cp.normal[0],cp.normal[1],cp.normal[2])
+    .applyQuaternion(anchors.capsule.quaternion);
+   cutawayPlane.setFromNormalAndCoplanarPoint(normal,
+    anchors.capsule.position);
+  }
+  setCutawayGhost(true);
+  cutawayReport={active:true,label:state.label,counts:state.counts,
+   levels:Object.fromEntries(Object.entries(state.levels)
+    .map(([k,v])=>[k,v.fraction])),
+   rigMeshes:rigReport.meshes,lod:lod.detail,
+   ghostRecords:cutawayGhost?.records.length||0,
+   ghostClones:cutawayGhost?.clones.size||0,
+   budget:CA.budgetReport()};
+ }
  function showSplash(x,y,z,speedMps){
   if(!T.RingGeometry||!T.MeshBasicMaterial||!T.Mesh||!T.DoubleSide)return false;
   if(!splashRing){
@@ -2585,7 +2761,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(stage2Visual){
    if(st?.snap?.escape){var _escAge=(st.snap.escape.elapsed||0)+(st.dragonSepT!==undefined&&st.snap.t!==undefined?Math.max(0,st.snap.t-st.dragonSepT):0);s2Sep.apply(_escAge,'escape');}
    else if(st?.returnSnap)s2Sep.retire();
-   else if(adoptedCapsule){/* destination pose owns separation age */}
+   else if(flownCapsuleActive){/* deep-local-158 destination pose owns separation age; flown model is the model */}
    else if(st?.dragonSepT!==undefined&&st?.snap)s2Sep.apply(Math.max(0,st.snap.t-st.dragonSepT),'separating');
    else if(!st||st.t<0||!st.sep)s2Sep.reset();
   }
@@ -2593,11 +2769,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
    var sp=splashState(st.returnSnap);
    if(sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
   }
+  updateAero(st); /*161*/
   applyComponentSummaries(st?.snap?.components||st?.returnSnap?.components||st?.physicalState?.componentSummaries||null);
+  updateSeverCaps(st); /*166*/
+  updateCutaway(st); /*162*/
   if(returnVisual){
    if(st?.returnSnap){const wanted=getWorldPosition98(L.s2,new T.Vector3()),actual=localToWorld98(returnVisual.body,returnVisual.capsuleCenter.clone());const delta=worldToLocal98(upper.parent,wanted).sub(worldToLocal98(upper.parent,actual));upper.position.add(delta);updateMatrixWorld98(upper,true);}
    returnVisual.set(st?.returnSnap||null);
-   returnVisual.draco?.update(st?.returnSnap?globalThis.UniverseDraco?.command(st.returnSnap.propulsion):st?.snap?.escape,st?.returnSnap?.t??st?.snap?.t??0);
+   returnVisual.draco?.update(st?.returnSnap?Object.assign({},globalThis.UniverseDraco?.command(st.returnSnap.propulsion)||{ports:[]},{ventRateKgS:st.returnSnap.ventRateKgS||0}):st?.snap?.escape,st?.returnSnap?.t??st?.snap?.t??0); /* deep-local-160 vent jet */
   }
  }
  function preview(name){
@@ -2612,9 +2791,45 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  const lights=[];if(mobile||productionConstrained)walk98(root,o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light')lights.push(o);}); /* batch110 plasma light constant-count, never culled */let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:getWorldPosition98(o,p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
- let adoptedCapsule=null; /* takeover-9 */
+ /* deep-local-158 one flown capsule: the wrapper group is created
+ * once at model setup and permanently parents the flown upper
+ * stack. There is no adoption, no second parse for a flight, no
+ * destination capsule compile and no release/rollback: the group
+ * is posed in the launch hierarchy during ascent and posed at
+ * the observer in destination frames; reset re-homes the same
+ * group identity like the stages re-stack. */
+let flownCapsuleActive=false;
+const flownGroup=new T.Group();flownGroup.name='Flown Crew Dragon (one model)';
+const flownHome={parent:upper.parent,local:{p:upper.position.clone(),q:upper.quaternion.clone(),s:upper.scale.clone()}};
+if(upper.parent){upper.parent.add(flownGroup);flownGroup.add(upper);}
+const flownBase=upper.position.clone(),flownCenter=new T.Vector3();
+const flownClip=actions['V26_Parachute_compartment_and_deployment'],flownNoseClip=actions['V26_Dragon_nose_cone_open'],flownHatchClip=actions['V26_Dragon_hatch_open_close'];
+let flownPoseKey=null,flownNoseReset=false;
+function flownPose(state){
+ upper.quaternion.copy(authoredUpperQ);upper.scale.copy(authoredUpperS);
+ for(const [n,a] of Object.entries(actions))if(a&&a!==flownClip&&a!==flownNoseClip&&a!==flownHatchClip)a.enabled=false;
+ const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
+ const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
+ if(!flownNoseReset||['entry','drogue','main','impact','sea-level-contact'].includes(snapshot.phase)){flownNoseReset=true;for(const c of [flownNoseClip,flownHatchClip])if(c){c.enabled=true;c.play();c.paused=true;c.time=0;}mixer.update(0);}
+ if(clean&&flownPoseKey==='cold')return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
+ flownPoseKey=clean?'cold':null;
+ if(flownClip){flownClip.enabled=true;flownClip.play();flownClip.paused=true;flownClip.time=fraction*flownClip.getClip().duration;mixer.update(0);}
+ upper.position.copy(flownBase);updateWorldMatrix98(flownGroup,true,true);applyComponentSummaries(snapshot.components);updateCutaway({returnSnap:snapshot,physicalState:state}); /*162*/ returnVisual.set(snapshot);returnVisual.draco?.update(Object.assign({},state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion)||{ports:[]},{ventRateKgS:(state.elapsed||0)<=(state.propulsion?.ventUntilElapsed||-1)?(state.propulsion?.ventRateKgS||0):0}),state.elapsed||0); /* deep-local-160 vent jet */
+ localToWorld98(returnVisual.body,flownCenter.copy(returnVisual.capsuleCenter));worldToLocal98(flownGroup,flownCenter);upper.position.sub(flownCenter);updateWorldMatrix98(flownGroup,true,true);
+ return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
+}
+const flownCabinCamera=find98(upper,'V33_Cabin_camera');
+const flownCapsule={group:flownGroup,draco:returnVisual?.draco||null,pose:flownPose,stage2Separation:function(ageS){return s2Sep.apply(ageS,'separating');},variant:'flown',flown:true,finishReport:detailReport,cabinHeroReport,cabinCamera:flownCabinCamera?.isPerspectiveCamera?flownCabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
+flownGroup.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';
+function flownCapsuleModel(){if(!returnVisual)return null;restoreVisibility();sceneLodRestore();heavyLodRestore();upper.visible=true;flownCapsuleActive=true;return flownCapsule;}
+function resetFlownCapsule(){flownCapsuleActive=false;flownPoseKey=null;flownNoseReset=false;if(flownHome.parent&&flownGroup.parent!==flownHome.parent)flownHome.parent.add(flownGroup);flownGroup.position.set(0,0,0);flownGroup.quaternion.identity();flownGroup.scale.setScalar(1);flownGroup.visible=true;delete flownGroup.userData.worldKind;upper.position.copy(flownHome.local.p);upper.quaternion.copy(flownHome.local.q);upper.scale.copy(flownHome.local.s);s2Sep.reset();updateMatrixWorld98(flownGroup,true);return true;}
  L.model={
-  update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,componentRegistryReport,applyComponentSummaries,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,componentRegistryReport,applyComponentSummaries,
+  /* deep-local-159 pad-settle warmup set from the flown model. */
+  precompileObjects:()=>[splashRing,aeroRig?.mesh,severCapRig?.mesh,...(cutawayRig?.precompileObjects||[]),...(returnVisual?.precompileObjects||[]),...(returnVisual?.draco?.precompileObjects||[])].filter(Boolean), /*161 aero + 162 cutaway + 166 sever caps pad-settle*/
+  entryAeroReport:()=>aeroReport,prepareCutaway,cutawayReport:()=>cutawayReport, /*162*/
+  severCapReport:()=>severCapReport, /*166*/
+  flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   /* deep-local-44: separation watched in launch scene before handoff */
   stage2SeparationLaunch(ageS){return s2Sep.apply(ageS,'separating');}, /* deep-local-113 */
   stage2SeparationReport(){return s2Sep.report();},
@@ -2625,79 +2840,21 @@ window.loadLunxAsset=async function(T,L,parent,file){
   heavy:{setVehicle:setHeavyVehicle,report:heavyReport,vehicle:()=>heavyState.vehicle,cores:()=>heavyState.cores},
   disposeSceneryLOD(){sceneryLOD?.dispose();},
   pumpDisposeQueues(){const a=coldManager.pumpDispose();const b=geometryResidency?.pumpEvict?.()||0;return {disposed:a,evicted:b,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},evictionPending(){return (coldManager.report().disposeQueued||0)+(geometryResidency?.report().evictQueued||0);}, /* deep-local-71 pure read, no pump */
-  /* anticipate-2: after separation/handoff the site and landed
-   * boosters are far/subpixel; release their GPU/CPU residency
-   * immediately instead of waiting out the 12 s cold grace
-   * while handoff stacks its own work (owner handoff kill,
-   * tiles 110/112, programs 161). Culled assemblies only —
-   * anything the camera can still see stays resident, and the
-   * existing cold-restore path brings it back on demand. */
-  releaseFarResidency(moment){const now=performance.now();let released=0;
-   /* Owner log 2026-12-16 05:57Z: wantedCold 922 appeared at
-    * separation and grew to 1343 through landing (fps 1.6-4,
-    * programs 169->198) because site cold payload stayed
-    * "wanted" and kept restoring/compiling mid-ascent. Retire
-    * site/pad wantedCold from separation onward; booster
-    * landing variants stay wanted until handoff. */
-   const retired=moment==='separation'&&geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','pad']):[];
-   /* Program residency: exclusive site/pad(/culled booster)
-    * materials dispose through the same budgeted queue
-    * (48/frame constrained) so their programs actually drop
-    * before handoff instead of riding at 172-183. Shared
-    * materials are protected by the used set; return-to-pad
-    * reset turns this off and the capped restore window
-    * (32/100 ms) recompiles staged, never in one frame. */
-   coldManager.setDisposeMaterials?.(true);
-   for(const a of renderAssemblies){if((a.kind==='site'||a.kind==='pad'||a.kind==='booster')&&a.culled){a.coldSince=now-12001;released++;}}
-   if(stage2WasRetired&&stage2RetiredAt!==null)stage2RetiredAt=now-12001;
-   lastColdScan=0;coldScan(now,true,new Map()); /* anticipate-4 audit: demanded=null queued restore-all at separation; release-only */
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,restoresQueued:0,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0,materialsDisposeQueued:true};},
-  /* anticipate-3: at handoff the destination capsule visual is
-   * already resident and owns the view; launch-scene residency
-   * (site/pad/boosters, retired stage 2, detail cold payload)
-   * is dead weight stacked under destination activation.
-   * Release it BEFORE transfer activates — culled or not, the
-   * camera is 2,600 km away — and retire site/booster cold
-   * payload so wantedCold (922 in owner log) neither counts
-   * nor restores behind departure. Capsule/upper kept. Cold
-   * restore on explicit return-to-pad (reset/restoreAll). */
-  releaseLaunchResidency(moment){const now=performance.now();let released=0;
-   for(const a of renderAssemblies){if(a.kind==='site'||a.kind==='pad'||a.kind==='booster'){a.culled=true;a.coldSince=now-12001;if(a.o)a.o.visible=false;released++;}}
-   /* deep-local-32: stage2 NOT retired at handoff — owner never saw separation; stage2Separation drifts/retires it in destination frame */
-   const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','booster']):[];
-   coldManager.setDisposeMaterials?.(true); /* program residency: see releaseFarResidency */
-   lastColdScan=0;coldScan(now,true,new Map());
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},releaseUpperDuplicate(keep){if(upperDuplicateReleased)return{already:true};upperDuplicateReleased=true;let imgs=0,shared=0;for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource?.assembly==='upper'){/* takeover-8 */if(keep&&keep.has(s.data))shared++;streamImages.add(s);imgs++;}}for(const a of renderAssemblies)if(a.kind==='upper'){a.culled=true;a.coldSince=performance.now()-12001;if(a.o)a.o.visible=false;}const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['upper']):[];coldManager.setDisposeMaterials?.(true);lastColdScan=0;coldScan(performance.now(),true,new Map());return{upperImagesEligible:imgs,sharedImagesReleased:shared,retiredAssemblies:retired,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},canAdoptCapsule(){return !!adoptedCapsule||!!(returnVisual&&upper.parent);}, /* deep-local-73 adoption success keying */
-  adoptCapsule(){ /* takeover-9: the destination capsule IS the launch capsule — reparent the flown upper stack, no second parse, no duplicate residency. Returned to the launch hierarchy on reset. */
-   if(adoptedCapsule)return adoptedCapsule.wrapper;
-   if(!returnVisual||!upper.parent)return null;
-   restoreVisibility();sceneLodRestore();heavyLodRestore();
-   const parent=upper.parent,local={p:upper.position.clone(),q:upper.quaternion.clone(),s:upper.scale.clone()};
-   updateWorldMatrix98(upper,true,false);const world=upper.matrixWorld.clone();
-   const group=new T.Group();group.name='Original V60 physical return (launch capsule adopted)';group.add(upper);
-   world.decompose(upper.position,upper.quaternion,upper.scale);
-   upper.visible=true; /* deep-local-113 */
-   const base=upper.position.clone(),center=new T.Vector3(),clip=actions['V26_Parachute_compartment_and_deployment'],noseClip=actions['V26_Dragon_nose_cone_open'],hatchClip=actions['V26_Dragon_hatch_open_close'];let poseKey=null,noseReset=false; /* deep-local-22 */
-   function pose(state){
-    upper.quaternion.copy(authoredUpperQ);upper.scale.copy(authoredUpperS); /*151*/
-    for(const [n,a] of Object.entries(actions))if(a&&a!==clip&&a!==noseClip&&a!==hatchClip)a.enabled=false; /*151*/
-    const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
-    const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
-    if(!noseReset||['entry','drogue','main','impact','sea-level-contact'].includes(snapshot.phase)){noseReset=true;for(const c of [noseClip,hatchClip])if(c){c.enabled=true;c.play();c.paused=true;c.time=0;}mixer.update(0);} /* deep-local-110 re-close nose every entry pose, launch timeline cannot reopen */ /* deep-local-22 launch timeline opens nose 6s after Dragon sep; adopted pose never reset it — black flap open all departure */
-    if(clean&&poseKey==='cold')return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
-    poseKey=clean?'cold':null;
-    if(clip){clip.enabled=true;clip.play();clip.paused=true;clip.time=fraction*clip.getClip().duration;mixer.update(0);}
-    upper.position.copy(base);updateWorldMatrix98(group,true,true);applyComponentSummaries(snapshot.components);returnVisual.set(snapshot);returnVisual.draco?.update(state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion),state.elapsed||0);
-    localToWorld98(returnVisual.body,center.copy(returnVisual.capsuleCenter));worldToLocal98(group,center);upper.position.sub(center);updateWorldMatrix98(group,true,true);
-    return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
-   }
-   const cabinCamera=find98(upper,'V33_Cabin_camera');
-   const stage2Separation=function(ageS){return s2Sep.apply(ageS,'separating');}; /* deep-local-113 */
-   const wrapper={group,draco:returnVisual.draco,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
-   group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.visible=true; /* deep-local-32 adopted capsule never hidden */
-   adoptedCapsule={wrapper,parent,local};return wrapper;},
-  releaseAdoptedCapsule(){if(!adoptedCapsule)return false;const{parent,local}=adoptedCapsule;adoptedCapsule=null;parent.add(upper);upper.position.copy(local.p);upper.quaternion.copy(local.q);upper.scale.copy(local.s);s2Sep.reset();updateMatrixWorld98(upper,true);return true;}, /* deep-local-113 */
-  reset(){resetComponentRegistry();this.releaseAdoptedCapsule();streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();upperDuplicateReleased=false;for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();s2Sep.reset();update(null);}
+  /* deep-local-158 distance residency: site/pad/booster assemblies
+   * are resident by angular size from the observer, never by
+   * flight phase or handoff moment. Subpixel (<0.5 px at a
+   * 1000 px focal) assemblies cull and become cold-eviction
+   * eligible; assemblies above the admit band (1.25 px,
+   * hysteresis) return. The flown upper/capsule is pinned.
+   * Eviction itself stays budgeted through coldScan/queues. */
+  distanceResidency(distanceM){const d=Number.isFinite(distanceM)?Math.max(1,distanceM):Infinity;let culled=0,admitted=0;const now=performance.now();
+   for(const a of renderAssemblies){if(a.kind==='upper')continue;const radius=Math.max(1,a.radius||1);const pixels=2*radius*1000/Math.max(1,d-radius);
+    if(pixels<0.5){if(!a.culled){a.culled=true;culled++;}a.coldSince=now-12001;if(a.o)a.o.visible=false;}
+    else if(pixels>1.25&&a.culled){a.culled=false;a.coldSince=undefined;admitted++;}}
+   coldManager.setDisposeMaterials?.(true);lastColdScan=0;coldScan(now,true,new Map());
+   return {distanceM:d,culled,admitted,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},
+  flownCapsule:flownCapsuleModel,resetFlownCapsule,
+  reset(){resetComponentRegistry();resetFlownCapsule();streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();s2Sep.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.

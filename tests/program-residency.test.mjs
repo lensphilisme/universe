@@ -129,7 +129,7 @@ test('destination compile: needed objects only, deduped keys, relief progress, b
 
 test('departure-ui staged sub-steps: hud, panel, controls separate frames', () => {
   const plan = A.handoffPlan({ mobile: true });
-  assert.deepEqual(plan.steps.slice(4),
+  assert.deepEqual(plan.steps.slice(2), /* 158 gate-free plan */
     ['departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
   const fn = app.slice(app.indexOf('function lcContinueDragon'),
     app.indexOf('async function lcLoadWeatherPack'));
@@ -139,7 +139,7 @@ test('departure-ui staged sub-steps: hud, panel, controls separate frames', () =
   assert.match(app, /programSample\('handoff:'\+step\.name\)/, 'watchdog/ledger sample between sub-steps');
 });
 
-test('pad-only materials release budgeted at separation, staged recompile on return', () => {
+test('pad-only materials release budgeted by distance, staged recompile on return (158)', () => {
   const window = {};
   vm.runInContext(read('lunx-model.js'), vm.createContext({ window, console, setTimeout }));
   const { createColdResourceManager } = window.LunxModel;
@@ -172,10 +172,9 @@ test('pad-only materials release budgeted at separation, staged recompile on ret
   r = mgr.update([]);
   assert.ok(r.materialsRestored <= 2, 'restore capped per window, no recompile storm');
   const lunx = read('lunx-model.js');
-  assert.match(lunx, /releaseFarResidency\(moment\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
-  assert.match(lunx, /releaseLaunchResidency\(moment\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
-  assert.match(lunx, /reset\(\)\{resetComponentRegistry\(\);this\.releaseAdoptedCapsule\(\);streamLoading\(false\);coldManager\.setDisposeMaterials\?\.\(false\)/);
-  assert.match(app, /padEffectMaterialsQueued=queueDisposeBatch/, 'deluge/pad-fluid materials queued at separation');
+  assert.match(lunx, /distanceResidency\(distanceM\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
+  assert.doesNotMatch(lunx, /releaseFarResidency|releaseLaunchResidency/);
+  assert.match(lunx, /reset\(\)\{resetComponentRegistry\(\);resetFlownCapsule\(\);streamLoading\(false\);coldManager\.setDisposeMaterials\?\.\(false\)/);
   assert.match(app, /effectWarmup\.enqueue\(L\.effectWarmupObjects,\{force:true\}\)/,
     'return-to-pad warmup re-enqueue recompiles staged');
 });

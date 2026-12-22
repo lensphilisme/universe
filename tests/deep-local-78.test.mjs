@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 const r=f=>fs.readFileSync(f,'utf8');
-test('stamp 78 + generated bundles fresh',()=>{for(const f of['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])assert.ok(r(f).includes('2026-12-21-deep-local-153'),f);
+test('stamp 78 + generated bundles fresh',()=>{for(const f of['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])assert.ok(r(f).includes('2026-12-22-deep-local-175'),f);
  for(const f of['app.js','simulation-app.js','observation-app.js']){assert.ok(r(f).includes('isDataOnlyCraft'),f);assert.ok(!/\.dataOnly/.test(r(f)),f+' dead dataOnly read');}});
 test('worker/lazy versioning single path',()=>{const files=fs.readdirSync('.').filter(f=>f.endsWith('.js')&&!['simulation-app.js','observation-app.js'].includes(f));
  for(const f of files){const s=r(f);if(s.includes('new Worker'))assert.ok(s.includes('versionedUrl'),f);assert.ok(!/'2026-12-19-deep-local-41'/.test(s),f);}
@@ -11,7 +11,7 @@ test('surfBasis null guard + altaz normalize + pitch wrap',()=>{const s=r('app.j
 test('eye sync + observer reset + cinematic generation',()=>{const s=r('app.js'),c=r('universe-cinematic.js');
  assert.match(s,/function syncDestinationEyeStop/);assert.ok((s.match(/syncDestinationEyeStop\(/g)||[]).length>=8);
  assert.match(s,/startObserverTransit[\s\S]{0,200}observerCam=\{yaw:0/);
- assert.match(c,/cinematicReady=hdrOk&&detailOk/);assert.match(c,/releaseLiveEnvironment/);assert.match(c,/t\.channel=normalMap\.channel/);});
+ assert.match(c,/cinematicReady=hdrOk&&detailOk/);assert.ok(!/releaseLiveEnvironment/.test(c),'env release deleted (157)');assert.match(c,/t\.channel=normalMap\.channel/);});
 test('dead helpers deleted',()=>{assert.ok(!r('app.js').includes('magnitudeFlux'));assert.ok(!r('universe-guidance.js').includes('moonRateOf'));assert.ok(!/function airState\(/.test(r('universe-falcon.js')));});
 test('observer parallel transport: seed identical, pole-safe continuity',async()=>{
  const Cam=(await import('../universe-launch-cam.js')).default||globalThis.UniverseLaunchCam;
@@ -76,7 +76,7 @@ test('observer parallel transport: seed identical, pole-safe continuity',async()
     transported screen-up, handoff solver seeds the flown object. */
  const app=r('app.js');
  assert.ok(app.includes("observerTransportLookInto(_obsState,_destBaseArr,_destUpArr,_obsState.yaw,_obsState.pitch,_destLookArr,_destCamUpArr,view.id+':'+(view.horizonDirection?'h':'c'))"));
- assert.match(app,/destinationCamera\.up\.set\(_destCamUpArr\[0\]/);
+ assert.match(app,/worldCamera\.up\.set\(_destCamUpArr\[0\]/);
  assert.match(app,/transportLookFromDirection\(_hv\.lookOrbit,_desired\.toArray\(\),_base\.toArray\(\),_up0,'earth:c'\)/);
  assert.ok(!app.includes('if(_obsState&&(_obsState.yaw||_obsState.pitch'),'transport not gated on drag');
 });

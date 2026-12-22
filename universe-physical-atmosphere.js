@@ -1,11 +1,18 @@
-/* Shared clear-air single-scattering renderer. All optical distances in km.
+/* Shared clear-air scattering renderer (171: single + labelled
+ * second-order multiple scattering + ozone Chappuis in flight shell). All optical distances in km.
  * Earth Rayleigh coefficients are representative visible wavelengths.
  * Other atmospheres are explicitly approximate effective profiles, not
  * spectral retrievals or live weather. Airless bodies have no shell.
  * WebGL only until an equivalent native TSL implementation is validated. */
 (function(root){'use strict';
+/* deep-local-171: ozone coefficients come from universe-env.js
+ * (one source; env loads before this file in both worlds, Node
+ * requires it). No env => no ozone, never invented numbers. */
+const _env171=root.UniverseEnv||(typeof require==='function'?
+ (()=>{try{return require('./universe-env.js');}catch(e){return null;}})():null);
+const _oz171=_env171&&_env171.OZONE171?_env171.OZONE171:null;
 const profiles={
- earth:{top:100,hr:8,hm:1.2,br:[.005802,.013558,.033100],bm:[.003996,.003996,.003996],be:[.00444,.00444,.00444],g:.76,source:'standard terrestrial clear air'},
+ earth:{top:100,hr:8,hm:1.2,br:[.005802,.013558,.033100],bm:[.003996,.003996,.003996],be:[.00444,.00444,.00444],bo:_oz171?_oz171.absorptionPerKm.slice():[0,0,0],ozPeakKm:_oz171?_oz171.peakKm:25,ozWidthKm:_oz171?_oz171.widthKm:15,g:.76,source:'standard terrestrial clear air + ozone Chappuis (env OZONE171)'},
  mars:{top:110,hr:10.8,hm:11,br:[.00024,.00056,.0012],bm:[.027,.017,.010],be:[.039,.032,.027],g:.64,source:'approximate CO2 and dust, clear-to-moderate opacity'},
  venus:{top:250,hr:15.9,hm:18,br:[.018,.039,.075],bm:[.16,.13,.09],be:[.21,.19,.16],g:.78,source:'approximate dense CO2 and aerosol; vertical cloud profile unresolved'},
  titan:{top:600,hr:40,hm:45,br:[.001,.002,.004],bm:[.018,.010,.004],be:[.025,.018,.012],g:.7,source:'approximate nitrogen and photochemical haze'},

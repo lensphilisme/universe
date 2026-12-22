@@ -19,25 +19,17 @@ test('deep-local-62 observer sightline solver round-trip incl pole',()=>{
  assert.ok(app.includes('kitAttached'),'kit cabin cycle sync');
  /* return camera velocity basis, not anti-flow group nose */
  assert.ok(app.includes('_camAxis=_poseCamNose.set(flow[0],flow[1],flow[2])')); /* deep-local-114 flow axis, transported side */
- assert.ok(app.includes('multiplyScalar(20.6*unit/1000)'));
+ assert.ok(app.includes('multiplyScalar(20.6)')); /* deep-local-155 metres */
  assert.ok(app.includes('20.6/24.25*_ld'),'lander direction unified');
 });
 test('deep-local-62 metre Step A equivalence',()=>{
+ /* deep-local-155 Step A/B completed: world == metre local under an
+  * identity root at every range; body scale ratio*1000 is metres. */
  const app=read('app.js');
- const m=app.match(/window\.UniverseSharedFrame=\(function\(\)\{[\s\S]*?\}\)\(\);/);
- const ctx=vm.createContext({window:{UniverseOneScene:{active:'dest',cameraState:()=>({fov:60})}},console});
- vm.runInContext(m[0],ctx);const SF=ctx.window.UniverseSharedFrame;
- for(const rangeKm of [6771,384400,6371]){
-  const unit=100/rangeKm;SF.publish(unit,rangeKm);
-  assert.equal(SF.destRootScale,unit/1000);
-  /* world today (eye-relative) == rootScale x metre local */
-  for(const metres of [24.25,6371000,384400000]){
-   assert.ok(Math.abs(SF.destRootScale*metres-SF.m2u(metres))<1e-9*metres*unit);
-  }
-  /* body: scale ratio*unit today == rootScale x ratio*1000 metre local */
-  const ratio=6371/1;assert.ok(Math.abs(SF.destRootScale*ratio*1000-ratio*unit)<1e-9);
-  assert.equal(SF.describe().dest.destRootScale,unit/1000);
- }
+ assert.ok(!app.includes('UniverseSharedFrame'));
+ assert.ok(!/worldRoot\.scale\.(set|setScalar)/.test(app),'no root scale writer (157)');
+ assert.ok(app.includes('r.mesh.scale.setScalar(r.ratio*1000)'),'body metre scale');
+ assert.ok(app.includes('r.mesh.position.set(pm[0],pm[1],pm[2])'),'body absolute metres');
 });
 test('deep-local-62 shared tranches + stamp',()=>{
  const app=read('app.js'),sim=read('simulation-app.js'),obs=read('observation-app.js');
@@ -47,7 +39,7 @@ test('deep-local-62 shared tranches + stamp',()=>{
  assert.ok(!obs.includes('function prebuildDestinationAtPadIdle()'),'prebuild out of obs');
  assert.ok(sim.includes('function prebuildDestinationAtPadIdle()'));
  assert.ok(obs.includes('destinationPrebuilt=new Set()'),'shared Set stub in obs');
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */); /* deep-local-65 tranches */
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */); /* deep-local-65 tranches */
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
 });

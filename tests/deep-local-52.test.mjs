@@ -6,13 +6,13 @@ test('deep-local-52 Stage D simulation own bodies/scenes, no catalogue registry'
  for(const id of ['labels','controlsBar'])assert.ok(!sim.includes(`id="${id}"`),id);
  assert.ok(app.includes('Simulation registers no catalogue pickables/labels'));
  assert.ok(app.includes('catalogue bodies Simulation own'));
- assert.ok(app.includes('destinationScene=surfScene;')); /* deep-local-60 one scene, dest slot bg 0x01020a */
- assert.ok(app.includes('Simulation own surface scene'));
+ assert.ok(app.includes('var worldScene=_simF?_simF.createScene')); /* deep-local-157 one world scene */
+ assert.ok(app.includes('the one world scene'));
  assert.ok(app.includes('no orbit lines Simulation'));
  assert.ok(app.includes('no catalogue boot positioning Simulation'));
  assert.ok(world.includes('createBody')&&world.includes('createSun'));
  assert.ok(!/register|pickables|labelItems|orbitPoints|solarGroup|OrbitControls\(/.test(world));
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
  assert.ok(sim.includes('deep-local-98'));
 });
 test('deep-local-52 Moon capture dry: preset mass, adjust closure, drain gates',()=>{
@@ -35,13 +35,15 @@ test('deep-local-52 Stage E picker-only index, shell worlds, split app/style',()
  assert.ok(read('tools/build-entries.mjs').includes("shell.html"));
  for(const f of ['simulation.html','observation.html'])assert.ok(!read(f).includes('picker.'),f);
 });
-test('deep-local-52 one-Earth wrapper unification identity',async()=>{
+test('deep-local-52 body wrapper identity (156: Earth has no wrapper)',async()=>{
  const {createRequire}=await import('node:module');const W=createRequire(import.meta.url)('../universe-simulation-world.js');
- const a=W.getEarthWrapper(),b=W.getEarthWrapper();assert.equal(a,b);
- const surf={userData:{}},cont={userData:{}},dest={mesh:{userData:{}}};
- a.bind('surface',surf);a.bind('continuous',cont);a.bind('destination',dest);
- assert.equal(surf.userData.earthWrapper,a);assert.equal(cont.userData.earthWrapper,a);assert.equal(dest.mesh.userData.earthWrapper,a);
- const app=read('app.js');assert.ok(app.includes('simulation-one-earth-mesh'));assert.ok(app.includes("bind('destination',rec)"));assert.ok(app.includes("bind('continuous',_c)"));
+ assert.equal(W.getEarthWrapper,undefined);
+ const a=W.getBodyWrapper('moon'),b=W.getBodyWrapper('moon');assert.equal(a,b);
+ const surf={userData:{}},dest={mesh:{userData:{}}};
+ a.bind('surface',surf);a.bind('destination',dest);
+ assert.equal(surf.userData.bodyWrapper,a);assert.equal(dest.mesh.userData.bodyWrapper,a);
+ const app=read('app.js');assert.ok(app.includes('simulation-one-earth-group'));
+ assert.ok(!app.includes('adoptedEarth'));
 });
 test('Stage E TEI/inclined guidance gates',()=>{
  const phys=read('universe-physics.js')+read('universe-guidance.js'),app=read('app.js');

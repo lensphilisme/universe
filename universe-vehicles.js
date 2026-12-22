@@ -3,8 +3,11 @@
  * as such, never a real SpaceX vehicle. Sources in proof file. */
 (function(root){
 'use strict';
+/* deep-local-159 spine constants single-sourced. */
+var SPINE=root.UniverseSpine||(typeof require==='function'?require('./universe-spine.js'):null);
+var C=SPINE.CONSTANTS;
 var V={
- 'crew-dragon':{id:'crew-dragon',name:'Crew Dragon (real)',dryFloorKg:9500,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,propellantCapacityKg:2562,engine:'4x400 N Draco (model axial)',modelled:false,note:'Real Dragon: small Draco thrusters, Moon departure takes simulated weeks of perigee burns.'},
+ 'crew-dragon':{id:'crew-dragon',name:'Crew Dragon (real)',dryFloorKg:C.dragonDryFloorKg,ispS:300,thrustN:4*C.dracoN,thrusterCount:4,thrustPerThrusterN:C.dracoN,propellantCapacityKg:C.dragonOnboardPropellantKg,engine:'4x400 N Draco (model axial)',modelled:false,note:'Real Dragon: small Draco thrusters, Moon departure takes simulated weeks of perigee burns.'},
  'dragon-sm':{id:'dragon-sm',name:'Dragon + service module (modelled kit)',dryFloorKg:9500+6185,ispS:310,thrustN:26600,thrusterCount:1,thrustPerThrusterN:26600,propellantCapacityKg:8600,engine:'AJ10-class 26.6 kN (ESM-class module)',modelled:true,note:'Modelled kit, not a real SpaceX vehicle: Dragon capsule on an ESM-class service module.'},
  'orion-esm':{id:'orion-esm',name:'Orion + ESM (real)',dryFloorKg:15483,ispS:310,thrustN:26600,thrusterCount:1,thrustPerThrusterN:26600,propellantCapacityKg:8600,engine:'AJ10 main 26.6 kN',modelled:false,note:'Real Orion+ESM. ESM alone cannot do full TLI from parking orbit; real TLI is the upper stage.'}
 };
@@ -19,7 +22,7 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  if(!shield||typeof shield!=='object'||!Number.isFinite(shield.extraDryKg)||shield.extraDryKg<0||!Number.isFinite(shield.ablativeKg)||shield.ablativeKg<0)
   shield=shieldId==='lunar'?{id:'lunar',ablativeKg:850,extraDryKg:530}:{id:'leo',ablativeKg:320,extraDryKg:0};
  const craft=get(spacecraftId);
- const dryFloor=craft.dryFloorKg+shield.extraDryKg,ispS=craft.ispS,g0=9.80665;
+ const dryFloor=craft.dryFloorKg+shield.extraDryKg,ispS=craft.ispS,g0=C.g0Mps2;
  const declaredKg=Math.max(0,Number.isFinite(declaredFuelKg)?declaredFuelKg:0);
  /* deep-local-88 capsule dry floor: a finite capsule entry below
   * the floor used to throw (Draco inventory rejects wet mass
@@ -31,9 +34,9 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
   * shield extra rides on top, so the owner 12,519 kg preset is
   * untouched), other spacecraft at least their dry floor.
   * Missing/non-finite capsule keeps the 12,519 kg default. */
- const capsuleInputKg=Number.isFinite(capsuleMassKg)?capsuleMassKg:12519;
+ const capsuleInputKg=Number.isFinite(capsuleMassKg)?capsuleMassKg:C.dragonPresetMassKg;
  const crew=(craft.id||'crew-dragon')==='crew-dragon';
- const capsuleFloorKg=crew?craft.dryFloorKg+2562:dryFloor;
+ const capsuleFloorKg=crew?craft.dryFloorKg+C.dragonOnboardPropellantKg:dryFloor;
  const belowDryFloor=capsuleInputKg<capsuleFloorKg;
  const capsuleKg=Math.max(capsuleInputKg,capsuleFloorKg);
  const fmtKg=n=>Math.abs(n)>=1e15?n.toExponential(2):String(Math.round(n)); /* deep-local-101: 309-digit warning wall */

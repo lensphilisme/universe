@@ -247,8 +247,11 @@
      * constrained desktop with warmup null read idle). */
     if (g.constrained && !g.warmKnown) blockers.push('warmup-unknown');
     if (g.fps != null && g.fps > 0 && g.fps < 10) blockers.push('fps-collapse');
+    /* deep-local-158: residency admission/eviction is angular
+     * LOD; heavy-load *scheduling* still never stacks a parse/
+     * compile on a burst transition or terminal count (owner
+     * kill signatures) — timing, not residency selection. */
     if (isBurstPhase(g.phase)) blockers.push('burst-phase');
-    /* takeover-7 owner log: capsule parse started T-5s, died LIFTOFF warp10000. No heavy load from T-30 through ascent until handoff settle. */
     if (!g.handedOff && g.launchT != null && g.launchT > -30) blockers.push('terminal-count-ascent');
     return { idle: blockers.length === 0, blockers: blockers };
   }
@@ -290,13 +293,13 @@
      * Parse (capsule/heavy) calm/watch only; staged compile may
      * also run pressure+drained+fps>=15, shed-then-load. */
     if ((kind === 'capsule' || kind === 'heavy' || kind === 'compile') && g.airborne && !g.hidden && !isBurstPhase(g.phase) &&
-        g.queueRunning === 0 && g.handedOff &&
+        g.queueRunning === 0 &&
         (!g.constrained || g.evictionPending === 0) && /* drain before settle admission, as idle */
         (g.warp <= 10000 || (g.fps != null && g.fps >= 20)) &&
         ((a.level === 'calm' || a.level === 'watch') ||
          (kind === 'compile' && a.level === 'pressure' && g.evictionPending === 0 && (g.fps == null || g.fps >= 15))) &&
         !(g.fps != null && g.fps > 0 && g.fps < 10)) {
-      return { allow: true, reason: 'post-handoff-settle-window', level: a.level, retryMs: 0 };
+      return { allow: true, reason: 'airborne-settle-window', level: a.level, retryMs: 0 };
     }
     return {
       allow: false,
@@ -313,18 +316,18 @@
   function preflight(state, moment) {
     var g = signals(state), a = assessFrom(g), checks = [];
     function check(name, ok, action) { checks.push({ name: name, ok: !!ok, action: ok ? null : action }); }
-    check('capsule-ready', g.capsuleReady || g.capsuleLoading,
-      moment === 'ignition' ? 'load-in-pad-idle-window' : 'defer-to-settle-window-never-stack-on-separation');
+    check('flown-capsule-resident', g.capsuleReady || g.capsuleLoading,
+      'flown-model-is-the-model-no-load'); /* deep-local-158 no capsule-ready gate */
     check('queue-idle', g.queueRunning === 0, 'defer-heavy-loads');
     /* After handoff launch warmup can never complete (route
      * audit, assess): scoring it there deadlocked the capsule;
      * reporting preflight unready forever is the same latch. */
     check('warmup-complete', g.warmComplete || g.handedOff, 'coalesce-compile-one-per-pump');
-    check('tiles-below-cap', !(g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap), 'shed-resident-tiles-before-transfer');
-    check('tiles-below-safe-target', g.tilesResident <= residentTargetFrom(g, a), 'shed-resident-tiles-before-transfer');
+    check('tiles-below-cap', !(g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap), 'angular-lod-sheds-far-tiles');
+    check('tiles-below-safe-target', g.tilesResident <= residentTargetFrom(g, a), 'angular-lod-sheds-far-tiles');
     check('warp-survivable', g.warp <= 10000 || (g.fps != null && g.fps >= 20), 'warp-admission-minimum');
     check('visible', !g.hidden, 'wait-for-resume-settle');
-    check('evictions-drained', g.evictionPending === 0, 'drain-evictions-before-activate');
+    check('eviction-backlog-bounded', g.evictionPending < 500, 'budgeted-queues-drain-in-background'); /* deep-local-158 no drain gate */
     return { moment: moment, level: a.level, score: a.score, reasons: a.reasons, checks: checks,
              ready: checks.every(function (c) { return c.ok; }) };
   }
@@ -355,7 +358,7 @@
     if (g.evictionPending >= 500) frac = Math.min(frac, 0.57);
     else if (g.evictionPending >= 100) frac = Math.min(frac, 0.75);
     if (g.totalMiB >= 1150 && !censusStale(g)) frac = Math.min(frac, 0.45); /* deep-local-72 third tier; deep-local-73 stale census does not shrink target (latch); deep-local-90 partial/deferred likewise */
-    if (!g.handedOff && g.tilesCap && g.tilesResident >= g.tilesCap * 0.85) frac = Math.min(frac, 0.57); /*151*/
+    if (g.tilesCap && g.tilesResident >= g.tilesCap * 0.85) frac = Math.min(frac, 0.57); /* deep-local-158 occupancy, not handoff state */
     if (a.level === 'critical') frac = Math.min(frac, 0.57);
     else if (a.level === 'pressure') frac = Math.min(frac, 0.75);
     return Math.max(0, Math.min(g.tilesCap, Math.floor(g.tilesCap * frac)));
@@ -370,8 +373,7 @@
      * (was 12 calm -> 24 above 10x, masked downstream by the
      * mobile 12 cap; the policy itself must not widen). */
     var tileAdmission = g.warp >= 86400 ? 1 : g.warp >= 10000 ? 3 : g.warp > 1000 ? 6 : 12; /* deep-local-20: day/s churn minimum */
-    var liftoffWindow = isBurstPhase(g.phase) || (!g.handedOff && g.launchT != null && g.launchT > -30);
-    if (liftoffWindow) tileAdmission = Math.min(tileAdmission, 3);
+    var liftoffWindow = false; /* deep-local-158 admission by warp/pressure + angular LOD, never flight phase */
     if (a.level === 'pressure') tileAdmission = Math.min(tileAdmission, 6);
     if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 1);
     return {
@@ -496,11 +498,11 @@
     var g = signals(state);
     return {
       staged: !!g.constrained,
-      steps: ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase',
+      steps: ['activate-transfer', 'engage-chase',
         'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls'],
       frameGap: g.constrained ? 1 : 0,
-      keep: ['capsule-visual'],
-      release: ['site', 'pad', 'booster', 'stage2', 'detail-cold']
+      keep: ['flown-capsule'],
+      release: [] /* deep-local-158 angular LOD evicts; no handoff release list */
     };
   }
 

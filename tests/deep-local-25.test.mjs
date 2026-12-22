@@ -8,8 +8,7 @@ test('one space: clock never pauses for handoff staging, no sep wait',()=>{
   assert.match(app,/deep-local-25: staging froze clock/);
   assert.doesNotMatch(app,/handoffStaging\)\?0:/);
   assert.match(app,/no 12s separation wait/);
-  assert.match(app,/drain-evictions',maxWaitMs:1500/);
-  assert.match(app,/capsule-ready',maxWaitMs:1500/);
+  assert.doesNotMatch(app,/name:'(drain-evictions|capsule-ready)'/); /* deep-local-158 gates deleted */
 });
 test('Change destination panel is Observation only, absent in Simulation',()=>{
   assert.doesNotMatch(sim,/destPicker|orbitWhere|surfWhere|Where to go/);

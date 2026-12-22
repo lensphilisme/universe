@@ -10,5 +10,5 @@ test('deep-local-39 Dragon return arms in place, baseline Draco fuel, re-click r
  assert.match(app,/arm return IN PLACE/);
  assert.match(app,/guidancePhase='return-deorbit'/);
  assert.doesNotMatch(app,/Return to Earth already in progress/);
- assert.match(app,/onboardKg:Math\.min\(fuel,plan\.onboardKg\)/); /* deep-local-43: 2562 kg onboard inventory replaces 500 kg allowance */
+ assert.match(app,/onboardKg:Math\.min\(plan\.fuelKg,plan\.onboardKg\)/); /*154 one-state plan; 2562 kg onboard inventory*/
 });

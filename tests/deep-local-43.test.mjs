@@ -10,7 +10,11 @@ test('deep-local-43 propulsion real: 2562kg, recessed ports, no central engine',
  assert.equal(D.wrench('abort').rated,568000);
 });
 test('deep-local-43 realism: slim sunk pods, turbulent abort plume, pale Draco',()=>{
- assert.match(src,/1\.878\+depth/);assert.match(src,/aHot\*z\*\(\.62\+flutter\)/);
- assert.match(src,/vec3\(\.99,\.96,\.90\)/);assert.match(src,/flatShading:false/);
+ assert.match(src,/1\.878\+depth/);assert.match(src,/flatShading:false/);
+ /* deep-local-160 shared plume family: turbulent hot flutter +
+  * pale Draco cold colour live in universe-plumes.js now. */
+ const plumes=fs.readFileSync(new URL('../universe-plumes.js',import.meta.url),'utf8');
+ assert.match(plumes,/turb\*flutter/);assert.match(plumes,/vec3\(\.99,\.96,\.90\)/);
+ assert.match(src,/createInstancedRig\(T,32/);
  assert.doesNotMatch(src,/2\.045/);
 });

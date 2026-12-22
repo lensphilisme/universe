@@ -47,10 +47,10 @@ const obsManifest = JSON.parse(read('observation/manifest.json'));
 test('98 sim-observation deleted: file, shell tag, manifest, Node require', () => {
   assert.equal(existsSync(new URL('../universe-sim-observation.js', import.meta.url)), false);
   assert.doesNotMatch(shell, /src="universe-sim-observation\.js/);
-  assert.match(shell, /var TOTAL=71,/); /* 71 - sim-observation */
+  assert.match(shell, /var TOTAL=78,/ /* deep-local-159 spine script */); /* 71 - sim-observation */
   assert.equal(simManifest.excludeScripts.includes('universe-sim-observation.js'), false);
   assert.equal(simManifest.excludeScripts.length, 9);
-  assert.equal(obsManifest.excludeScripts.length, 36);
+  assert.equal(obsManifest.excludeScripts.length, 43); /*165 sever-debris excluded*/
   const sim = read('universe-sim.js');
   assert.doesNotMatch(sim, /require\('\.\/universe-sim-observation\.js'\)/);
   assert.doesNotMatch(sim, /_registerObservation:/);
@@ -119,5 +119,5 @@ test('98 live Observation teleport/fly + owner preset + stamp intact', () => {
   const walkthrough = read('universe-walkthrough.js');
   assert.match(walkthrough, /24,938/);
   assert.match(walkthrough, /Reserve 30/);
-  assert.match(read('universe-build.js'), /2026-12-21-deep-local-153/);
+  assert.match(read('universe-build.js'), /2026-12-22-deep-local-175/);
 });

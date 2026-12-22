@@ -12,7 +12,7 @@ test('deep-local-6 Moon launch window aligns parking plane',()=>{
 });
 test('deep-local-6 departure throughput + compact panel + capsule fill',()=>{
  assert.match(app,/dsNearEarth:20/);
- assert.match(app,/AmbientLight\(0xdfeaff,\.16\)/);
+ assert.match(app,/worldAmbient=new THREE.AmbientLight/); /* deep-local-157 one rig */
  assert.match(css,/deep-local-6: clock panel compact/);
 });
 test('deep-local-6 SECO separation clock cap',()=>{

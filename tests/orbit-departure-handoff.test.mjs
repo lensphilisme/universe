@@ -60,8 +60,8 @@ test('proven Heavy Moon settings depart: target moon, no parking', () => {
   assert.equal(handoff.parking, false);
   assert.equal(handoff.fromLaunch, true);
   assert.equal(handoff.requestedDestination, 'moon');
-  assert.equal(handoff.launchHandoff.propulsion.fuelKg, 27500);
-  assert.equal(handoff.launchHandoff.propulsion.dryKg, 10030);
+  assert.equal(handoff.flightState.propulsion.fuelKg, 27500);
+  assert.equal(handoff.flightState.propulsion.dryKg, 10030);
 });
 
 test('insufficient fuel attempts departure, never silently parks', () => {
@@ -153,18 +153,15 @@ test('no silent refusal gates remain; top-up arms departure', () => {
     'Simulation flight identity survives retargeting');
 });
 
-test('mission clock continuous across handoff: T+ does not reset to zero', () => {
-  /* Owner 2026-12-16: T+11:11 at orbit handoff, then T+00:00:07.
-   * Handoff already carried ascent time in missionElapsedOffset
-   * (snap.t) and destination changes accumulate it, but the HUD
-   * clock formatted state.elapsed alone (transfer-local, starts
-   * at 0). Pin offset+elapsed in the clock and the carry chain. */
-  assert.match(app, /missionElapsedOffset:snap\.t/);
-  assert.match(app,
-    /initial\.missionElapsedOffset=h\.missionElapsedOffset\|\|0/);
-  assert.match(app,
-    /initial\.missionElapsedOffset=\(old\.state\.missionElapsedOffset\|\|0\)\+old\.state\.elapsed/);
-  assert.match(app,
-    /const met=Math\.max\(0,\(state\.missionElapsedOffset\|\|0\)\+state\.elapsed\)/);
-  assert.doesNotMatch(app, /const met=Math\.max\(0,state\.elapsed\)/);
+test('mission clock continuous: one state, elapsed since ignition, no offset', () => {
+  /* deep-local-154: T+ is state.elapsed itself. The state object
+   * created at ignition is the object guidance steps; retarget
+   * preserves it. No missionElapsedOffset conversion remains. */
+  assert.match(app, /function lcSyncFlightState\(st,snap\)/);
+  assert.match(app, /flightState:liveState/);
+  assert.match(app, /initial=opts\.flightState/);
+  assert.match(app, /initial=old\.state/);
+  assert.match(app, /const met=Math\.max\(0,state\.elapsed\)/);
+  assert.doesNotMatch(app, /missionElapsedOffset/);
+  assert.doesNotMatch(app, /buildHandoff|launchHandoff/);
 });

@@ -461,7 +461,9 @@ test('source pins: gates unchanged, vent call sites wired', () => {
     /mainDeployAltM:1829,mainMaxSpeedMps:80,mainMaxQM2:3500/);
   assert.match(guidance, /maybeVentForEntry\(s\); \/\* deep-local-93 trim done/);
   assert.match(guidance, /if\(r<2e7&&vr<0\)maybeVentForEntry\(s\);/);
-  assert.match(guidance, /'ventedKg','ventHold','_entryVentDone'/);
+  /*154: vent latches live on the one propulsion object (non-underscore
+   * keys are never deleted on retarget; _ret* kept by app regex). */
+  assert.doesNotMatch(guidance, /rebaseReturnTimers/);
   const app = readFileSync(
     new URL('../app.js', import.meta.url), 'utf8');
   assert.match(app, /\['vent-propellant','Vent excess propellant'\]/);

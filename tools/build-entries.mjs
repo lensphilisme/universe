@@ -6,6 +6,7 @@
  * world are stripped; app bundle bakes the entry lock. Shared core
  * extraction from app.js remains staged, honestly not complete. */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { Script } from 'node:vm';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -270,6 +271,125 @@ function filterApp(src,mode){
  return out;
 }
 
+/* deep-local-162 cold-entry bytes: Simulation margin was 283 B.
+ * The generated world bundles shipped every app.js comment
+ * (~262 KB in Simulation alone) although app.js source keeps them
+ * for readers. Strip comments from the GENERATED bundle only:
+ * token-aware (strings, template literals with nested ${},
+ * regex-vs-division by previous significant token), line numbers
+ * preserved exactly (block comments become their newline count,
+ * so ASI and recorder stack lines are unchanged), /*! and
+ * @license/@preserve comments kept. The stripped bundle must
+ * parse (vm.Script) and be a fixed point of the stripper before
+ * anything is written; a tokenizer fault fails the build loud
+ * instead of shipping a corrupted bundle. No code, quality or
+ * behaviour change: comments only. */
+function stripComments(src, mode) {
+  let out = '', i = 0;
+  const n = src.length, stack = [];
+  let lastSig = '', prevSig = '', lastWord = '';
+  const REGEX_AFTER_WORD = ['return', 'typeof', 'case', 'delete', 'void',
+    'in', 'of', 'instanceof', 'new', 'do', 'else', 'yield', 'await', 'throw'];
+  const regexAllowed = () => {
+    if (!lastSig) return true;
+    if (lastSig === 'id') return REGEX_AFTER_WORD.includes(lastWord);
+    if (['num', 'str', 'regex', 'tpl', ')', ']', '}'].includes(lastSig))
+      return false;
+    if ((lastSig === '+' && prevSig === '+') ||
+        (lastSig === '-' && prevSig === '-')) return false; /* a++ / b */
+    return true;
+  };
+  const sig = s => { prevSig = lastSig; lastSig = s; lastWord = ''; };
+  while (i < n) {
+    const c = src[i], d = src[i + 1] || '';
+    const top = stack[stack.length - 1];
+    if (top && top.type === 'template') {
+      if (c === '\\') { out += c + d; i += 2; continue; }
+      if (c === '`') { out += c; i++; stack.pop(); sig('tpl'); continue; }
+      if (c === '$' && d === '{') {
+        out += '${'; i += 2; stack.push({ type: 'expr', depth: 1 });
+        sig('{'); continue;
+      }
+      out += c; i++; continue;
+    }
+    if (c === '/' && d === '/') {
+      while (i < n && src[i] !== '\n') i++;
+      continue; /* the newline itself is emitted next pass */
+    }
+    if (c === '/' && d === '*') {
+      const end = src.indexOf('*/', i + 2);
+      if (end < 0) throw new Error(mode + ': unterminated block comment in app bundle');
+      const body = src.slice(i, end + 2);
+      if (body.startsWith('/*!') || /@license|@preserve/.test(body)) out += body;
+      else {
+        const nl = (body.match(/\n/g) || []).length;
+        out += nl ? '\n'.repeat(nl) : ' ';
+      }
+      i = end + 2; continue;
+    }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n) {
+        if (src[j] === '\\') j += 2;
+        else if (src[j] === c) { j++; break; }
+        else if (src[j] === '\n') break;
+        else j++;
+      }
+      out += src.slice(i, j); i = j; sig('str'); continue;
+    }
+    if (c === '`') { out += c; i++; stack.push({ type: 'template' }); continue; }
+    if (c === '/' && regexAllowed()) {
+      let j = i + 1, inClass = false, ok = false;
+      while (j < n) {
+        const ch = src[j];
+        if (ch === '\\') { j += 2; continue; }
+        if (ch === '\n') break;
+        if (ch === '[') inClass = true;
+        else if (ch === ']') inClass = false;
+        else if (ch === '/' && !inClass) { ok = true; j++; break; }
+        j++;
+      }
+      if (ok) {
+        while (j < n && /[a-z]/i.test(src[j])) j++;
+        out += src.slice(i, j); i = j; sig('regex'); continue;
+      }
+      /* not a regex after all: fall through as division */
+    }
+    if (/[A-Za-z_$]/.test(c)) {
+      let j = i;
+      while (j < n && /[\w$]/.test(src[j])) j++;
+      lastWord = src.slice(i, j);
+      out += lastWord; i = j; prevSig = lastSig; lastSig = 'id'; continue;
+    }
+    if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(d))) {
+      let j = i;
+      while (j < n && /[\w.]/.test(src[j])) j++;
+      out += src.slice(i, j); i = j; sig('num'); continue;
+    }
+    if (top && top.type === 'expr') {
+      if (c === '{') top.depth++;
+      else if (c === '}' && --top.depth === 0) {
+        stack.pop(); out += c; i++; sig('}'); continue;
+      }
+    }
+    out += c; i++;
+    if (!/\s/.test(c)) sig(c);
+  }
+  if (stack.length) throw new Error(mode + ': unterminated template literal in app bundle');
+  return out;
+}
+function strippedBundle(worldApp, mode) {
+  const stripped = stripComments(worldApp, mode);
+  if (stripComments(stripped, mode) !== stripped)
+    throw new Error(mode + ': comment strip is not a fixed point — tokenizer fault, refusing to ship');
+  const lines = s => (s.match(/\n/g) || []).length;
+  if (lines(stripped) !== lines(worldApp))
+    throw new Error(mode + ': comment strip changed line count — recorder lines would shift');
+  try { new Script(stripped, { filename: mode + '-app.js' }); }
+  catch (e) { throw new Error(mode + ': stripped bundle does not parse: ' + e.message); }
+  return stripped;
+}
+
 for (const bad of ['entryPicker','entryHeroCanvas','picker.js','picker.css']) if (shell.includes(bad)) throw new Error('shell template picker leak: '+bad); /* Stage E */
 
 /* deep-local-88 script classification, fail loud. Every shell script
@@ -282,6 +402,37 @@ for (const bad of ['entryPicker','entryHeroCanvas','picker.js','picker.css']) if
  * exist in the shell, must not be excluded by its own world, must
  * be excluded by the other world, and must survive into the page
  * (asserted in the loop below). It was previously ignored entirely. */
+/* deep-local-158 explicit allowed-shared list: these scripts, and
+ * only these, ship in both worlds. Each entry names why it is
+ * shared. Simulation flight physics/guidance/vehicle code and
+ * Observation chrome/travel code are never shared; the physics
+ * catalogue (universe-physics.js bodies/gravity constants) and
+ * observer reference are shared data, while the flight solver
+ * entry points are asserted absent from Observation below. */
+const SHARED_SCRIPT_REASONS = {
+  'universe-build.js': 'build stamp',
+  'lib/three.min.js': 'renderer library',
+  'lib/astronomy.browser.min.js': 'ephemeris library',
+  'universe-flight-recorder.js': 'diagnostics recorder',
+  'universe-scale.js': 'coordinate scale definitions',
+  'universe-physics.js': 'body catalogue + gravity constants (flight solver asserted out of Observation)',
+  'universe-sim.js': 'orbital catalogue maths for observer/travel',
+  'universe-lod.js': 'distance LOD bands',
+  'universe-state.js': 'clock/state store',
+  'universe-runtime.js': 'texture/runtime budgets',
+  'universe-anticipate.js': 'resilience watchdog core (flight side is simulation-only)',
+  'universe-env.js': 'environment rendering core',
+  'universe-ephemeris.js': 'body positions',
+  'universe-regional-tiles.js': 'terrain tile streaming',
+  'universe-terrain.js': 'terrain data',
+  'universe-earth-tiles.js': 'Earth tile streaming',
+  'universe-physical-atmosphere.js': 'atmosphere rendering',
+  'universe-surface-passes.js': 'surface render passes',
+  'universe-orbital-env.js': 'orbital environment',
+  'universe-realism.js': 'body registry / angular sizes',
+  'universe-observer.js': 'observer reference frame',
+  'renderer-bootstrap.js': 'entry-lock bundle loader',
+};
 const SHARED_SCRIPTS = [
   'universe-build.js',
   'lib/three.min.js',
@@ -431,6 +582,21 @@ for (const file of shellScripts) {
   const obsEx = manifests.observation.excludeScripts.includes(file);
   if (!simEx && !obsEx && !SHARED_SCRIPTS.includes(file))
     throw new Error(`unclassified shell script ${file}: add it to SHARED_SCRIPTS in tools/build-entries.mjs or exclude it in a world manifest — refusing to ship it to both worlds by default`);
+}
+/* deep-local-158 separation assertion: the shared list is exactly
+ * the intersection of both worlds' shell scripts, every shared
+ * script carries a reason, and no reason names a script that is
+ * not shared. */
+{
+  const intersection = shellScripts.filter(f => !manifests.simulation.excludeScripts.includes(f)
+    && !manifests.observation.excludeScripts.includes(f));
+  const a = [...intersection].sort(), b = [...SHARED_SCRIPTS].sort();
+  if (JSON.stringify(a) !== JSON.stringify(b))
+    throw new Error(`separation: shared intersection ${JSON.stringify(a)} != SHARED_SCRIPTS ${JSON.stringify(b)}`);
+  for (const f of SHARED_SCRIPTS)
+    if (!SHARED_SCRIPT_REASONS[f]) throw new Error(`separation: shared script ${f} has no named reason`);
+  for (const f of Object.keys(SHARED_SCRIPT_REASONS))
+    if (!SHARED_SCRIPTS.includes(f)) throw new Error(`separation: reason for non-shared script ${f}`);
 }
 
 /* Dynamic-load classification pre-pass (see DYNAMIC_SCRIPTS above).
@@ -637,6 +803,18 @@ for (const bad of ['entryPicker','entryHeroCanvas','picker.js','picker.css']) if
   const worldApp=filterApp(sharedApp,mode);
   for (const bad of ['UniverseTransit','UniverseRetarget','data-flyto','data-voyage','applyManeuverNode','rocketDeltaV','flightWarpReadout','fmtDur('])
     if (worldApp.includes(bad)) throw new Error(mode+': retired transit/flight/voyage leak '+bad); /* deep-local-98 */
+  /* deep-local-158 separation assertion on the generated bundle:
+   * Simulation contains no Observation chrome/travel entry
+   * points; Observation contains no Simulation flight solver,
+   * capsule, guidance or launch entry points. Stubs keep names
+   * inert, so assert on real-implementation markers. */
+  if (mode === 'simulation') {
+    for (const bad of ['UniverseObservation.','function observationTeleport(to,opts)','function observationLand(id)','class="top"'])
+      if (worldApp.includes(bad) || page.includes(bad)) throw new Error('simulation: Observation chrome leak ' + bad);
+  } else {
+    for (const bad of ['lcContinueDragon(st)','flownCapsuleModel','UniverseGuidance','UniverseFalcon','adoptCapsule','compileCapsuleForDestination','capsule-ready','drain-evictions'])
+      if (worldApp.includes(bad)) throw new Error('observation: Simulation physics/flight leak ' + bad);
+  }
   /* deep-local-81: skip the on-disk ${mode}-app.js (previous build);
    * worldApp above is this build's fresh bundle, so stale ids/classes
    * from the last regen cannot keep CSS rules alive. */
@@ -644,8 +822,12 @@ for (const bad of ['entryPicker','entryHeroCanvas','picker.js','picker.css']) if
    * stripped CSS rules on incomplete evidence — a missing/renamed
    * script silently unstyled its dynamic DOM in that world. */
   const corpus=page+worldApp+[...page.matchAll(/(?:src|href)="([^"?]+\.js)/g)].filter(m=>m[1]!==`${mode}-app.js`).map(m=>{try{return readFileSync(join(root,m[1]),'utf8')}catch(e){throw new Error(`${mode}: unreadable CSS corpus script ${m[1]} (${e.code||e.message}) — refusing to strip CSS on incomplete evidence`)}}).join('');
+  /* deep-local-162: strip+validate before any write, so a strip
+   * fault cannot leave a half-generated world on disk. Corpus
+   * above deliberately reads the unstripped bundle (CSS evidence). */
+  const bundleApp=strippedBundle(worldApp,mode);
   writeFileSync(join(root,`${mode}.css`),`/* ${mode} world style — generated by tools/build-entries.mjs from style.css, rules for absent DOM/classes stripped. Do not edit. */\n`+filterCss(sharedCss,page,corpus,mode));
-  writeFileSync(join(root,`${mode}-app.js`),`/* ${mode} world app — generated by tools/build-entries.mjs; entry lock baked; @world marker blocks for the other world stripped to stubs (deep-local-54). Shared core extraction continues in tranches. Do not edit. */\nwindow.__UNIVERSE_ENTRY_LOCK='${mode}';\n`+worldApp);
+  writeFileSync(join(root,`${mode}-app.js`),`/* ${mode} world app — generated by tools/build-entries.mjs; entry lock baked; @world marker blocks for the other world stripped to stubs (deep-local-54); comments stripped from this generated bundle only, app.js source keeps them (deep-local-162). Do not edit. */\nwindow.__UNIVERSE_ENTRY_LOCK='${mode}';\n`+bundleApp);
   writeFileSync(join(root, manifest.page), page);
   console.log(`${manifest.page}: -${removed} scripts, -${(manifest.excludeDomIds||[]).length} DOM, pwa ${manifest.pwaManifest}, own ${mode}-app.js/${mode}.css`);
 }
