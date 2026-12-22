@@ -1471,17 +1471,20 @@ function ancestors98(o,fn,stats){
         if(body&&body.updateWorldMatrix)updateWorldMatrix98(body,true,false);
         if(body&&L.model.returnVisual.capsuleCenter)localToWorld98(body,target.copy(L.model.returnVisual.capsuleCenter));
         else{getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,target);target.add(tmp.set(0,20.3,0).applyQuaternion(q));}
-        /* Framing guard (owner 2026-12-15, T+7:29 199 km: trail only,
-           no spacecraft): the capsule anchor must agree with the
-           tracked upper-stack point. A stale return-visual body
-           matrix after separation reparenting can put the target in
-           empty sky hundreds of metres from the ship while the
-           camera faithfully frames that empty point. The capsule
-           sits within ~30 m of trackPos (s2 + 12 m); beyond 200 m
-           of disagreement, frame the s2 anchor itself. */
-        if(st&&st.trackPos&&target.distanceTo(st.trackPos)>200){
-          getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,target);
-          target.add(tmp.set(0,20.3,0).applyQuaternion(q));
+        /* Framing guard (owner 2026-12-15 trail-only; tightened
+           deep-local-177, owner 176 ring/tiny-ship framing): the
+           capsule anchor must agree with the s2 stack anchor.
+           trackPos is mid-stack (falcon+30) during ascent, so the
+           old 200 m guard passed a target tens of metres off the
+           capsule and framed empty sky/stage ring. Expected centre:
+           s2 origin + 20.3 m along the stack axis while attached;
+           on return the visual aligns capsule centre onto the s2
+           origin itself. Beyond 15 m of disagreement, frame the
+           expected anchor. */
+        {
+          getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,tmp);
+          if(!(st&&st.returnSnap))tmp.add(_applyRel.set(0,20.3,0).applyQuaternion(q));
+          if(target.distanceTo(tmp)>15)target.copy(tmp);
         }
       }
       /* Crash/splashdown end state (owner 2026-12-14): altitude 0

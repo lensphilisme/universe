@@ -380,6 +380,14 @@ function makeState176(T,L,group,scene){
   if(direction){photoU.uSunW168.value.copy(direction);
    photoU.uSunW168.value.normalize?.();}
   state.atmosphere?.setSun(direction,irradiance);};
+ /* deep-local-177: one atmosphere drive for every frame route.
+  * Eye is passed in mesh-world metres (surface root offset is
+  * zero; destination callers keep their root-offset eye). Safe
+  * before the shell attaches: no-op until the layer fills in. */
+ state.updateAtmosphere=(camera,eyePositionM)=>{
+  if(state.atmosphere?.update)
+   state.atmosphere.update(camera,1000,eyePositionM||camera?.position);
+  return state.atmosphere||null;};
  state.precompileObjects=()=>[state.globeFar,state.clouds,
   state.globe,state.atmosphere?.mesh].filter(Boolean);
  state.residency=()=>({tiled:!!state.tiles,

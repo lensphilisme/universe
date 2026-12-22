@@ -5297,8 +5297,19 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   _ec157.tilesHeld=false;
   _ec157.pose([_ec157.origin.x,_ec157.origin.y-UniverseContinuousEarth.R,_ec157.origin.z],null,_worldZeroV,_alt157);
   _ec157.applyLod(_alt157/1000);
+  
+
+
+
+
+
+
+
+  {const _sky177=surfCache.earth?.userData.sky;
+   if(_sky177?.last?.sun)_ec157.setSun(dirYPTemp(_sky177.last.sun.yaw,_sky177.last.sun.pitch),1);
+   _ec157.updateAtmosphere?.(worldCamera);}
   driveSceneState({altitudeM:S.flight.launchActive?_alt157:0,clearanceM:S.flight.launchActive?_alt157+2000:0,
-   backgroundDay:_ec157.atmosphere?_sceneBgSpace:_cfgBgColor.set(_cfg157.sky),
+   backgroundDay:_cfgBgColor.set(_cfg157.sky),
    fogColor:_cfgFogColor.set(_cfg157.fog),fogFarBase:S.flight.launchActive?60000:_cfg157.fogFar,
    dayMix:1,environmentIntensity:.42+.58*(1-Math.exp(-_alt157/14500))});
  }else{
