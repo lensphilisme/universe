@@ -44,18 +44,8 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function () {
   'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -108,9 +98,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -142,9 +130,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -231,9 +217,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -274,9 +258,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -311,9 +293,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -335,8 +315,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -352,8 +331,8 @@ function ancestors98(o,fn,stats){
   /* The cycle, in the order the user specified. Ground is the start
      state (standing on the pad); the first tap goes to top, and after
      the side window the cycle returns to ground. */
-  var VIEWS = ['ground', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side'];
-  var ORBIT_VIEWS = ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon'];
+  var VIEWS = ['ground', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway', 'cabin', 'screens', 'window-fwd', 'window-side']; /*162 cutaway inspection stop*/
+  var ORBIT_VIEWS = ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway'];
   var CABIN_VIEWS = ['cabin', 'screens', 'window-fwd', 'window-side'];
   /* yaw/pitch in radians, dist in scene metres, fov in degrees.
      Top/bottom pitch stays off the exact vertical so lookAt never
@@ -372,12 +351,13 @@ function ancestors98(o,fn,stats){
     'orbit': { yaw: 0.7, pitch: 0.42, dist: 320, fov: 60 },
     'booster': { yaw: 0.7, pitch: 0.18, dist: 125, fov: 60 },
     'dragon': { yaw: 0.7, pitch: 0.18, dist: 24, fov: 60 },
+    'cutaway': { yaw: 0.7, pitch: 0.18, dist: 110, fov: 60 }, /*162 whole-stack inspection*/
     'cabin': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'screens': { yaw: 0, pitch: 0, dist: 0, fov: 55 },
     'window-fwd': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'window-side': { yaw: 0, pitch: 0, dist: 0, fov: 70 }
   };
-  var DIST_LIMITS = { top: [40, 600], bottom: [30, 500], chase: [15, 400], orbit: [60, 1200], booster: [12, 2000], dragon: [7, 1000] };
+  var DIST_LIMITS = { top: [40, 600], bottom: [30, 500], chase: [15, 400], orbit: [60, 1200], booster: [12, 2000], dragon: [7, 1000], cutaway: [12, 600] };
   var FOV_LIMITS = [24, 100];
   /* Polish39: orbit drag pitch was 1.53 rad = 87.7 deg, past the
      owner's +-83 deg destination-drag limit and close enough to the
@@ -393,12 +373,29 @@ function ancestors98(o,fn,stats){
      is not modelled destination-side, so that stop keeps its
      framing state on the capsule, the feasible preservation),
      then the four cabin stops. */
-  var DESTINATION_VIEWS = ['observer', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side'];
-  var DESTINATION_EXTERNAL_VIEWS = ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon'];
+  var DESTINATION_VIEWS = ['observer', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway', 'cabin', 'screens', 'window-fwd', 'window-side']; /*162*/
+  var DESTINATION_EXTERNAL_VIEWS = ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway'];
   function isDestinationExternal(m) { return DESTINATION_EXTERNAL_VIEWS.indexOf(m) > -1; }
-  function destinationEyeNext(current) {
+  function destinationEyeNext(current, cutaway) {
+    /* deep-local-162: leaving cutaway returns to the exact prior
+       stop; the next tap then advances past cutaway, so the cycle
+       never loops dragon->cutaway->dragon. cutaway is the caller's
+       {returnTo, skip} state, mutated here. */
+    if (cutaway && current === 'cutaway' && cutaway.returnTo &&
+        DESTINATION_VIEWS.indexOf(cutaway.returnTo) > -1) {
+      var back = cutaway.returnTo;
+      cutaway.returnTo = null; cutaway.skip = true;
+      return back;
+    }
     var i = DESTINATION_VIEWS.indexOf(current);
-    return DESTINATION_VIEWS[(i < 0 ? 0 : i + 1) % DESTINATION_VIEWS.length];
+    var nxt = DESTINATION_VIEWS[(i < 0 ? 0 : i + 1) % DESTINATION_VIEWS.length];
+    if (cutaway && cutaway.skip && nxt === 'cutaway') {
+      cutaway.skip = false;
+      nxt = DESTINATION_VIEWS[(DESTINATION_VIEWS.indexOf('cutaway') + 1) %
+        DESTINATION_VIEWS.length];
+    }
+    if (cutaway && nxt === 'cutaway') cutaway.returnTo = current;
+    return nxt;
   }
   /* deep-local-61 yaw/pitch carry across eye stops: first entry to a
    * destination view kind seeds its orbit from the kind the owner
@@ -1005,7 +1002,7 @@ function ancestors98(o,fn,stats){
     for (var k in DEFAULTS) o[k] = { yaw: DEFAULTS[k].yaw, pitch: DEFAULTS[k].pitch, dist: DEFAULTS[k].dist, fov: DEFAULTS[k].fov };
     return o;
   }
-  var state = { mode: 'ground', views: freshViews(), anchors: null, anchorsFor: null, lastPos: null, lastTarget: null };
+  var state = { mode: 'ground', views: freshViews(), anchors: null, anchorsFor: null, lastPos: null, lastTarget: null, cutawayReturn: null, cutawaySkip: false }; /*162*/
 
   function next(m) { var i = VIEWS.indexOf(m); return VIEWS[(i < 0 ? 0 : i + 1) % VIEWS.length]; }
   function isOrbit(m) { return ORBIT_VIEWS.indexOf(m) > -1; }
@@ -1018,6 +1015,11 @@ function ancestors98(o,fn,stats){
   }
   function set(m) {
     if (VIEWS.indexOf(m) < 0) m = 'ground';
+    /* deep-local-162: entering cutaway remembers the exact prior
+       view; its preserved yaw/pitch/dist/fov are never rewritten. */
+    if (m === 'cutaway' && state.mode !== 'cutaway')
+      state.cutawayReturn = state.mode;
+    state.cutawaySkip = false;
     state.mode = m;
     state.directReport=null;
     /* deep-local-114: selecting a stop never rewrites its preserved
@@ -1031,9 +1033,24 @@ function ancestors98(o,fn,stats){
     setBodyClass();
     return m;
   }
-  function cycle() { return set(next(state.mode)); }
+  function cycle() {
+    /* deep-local-162 exit exact prior view, then advance past
+       cutaway on the following tap (no dragon/cutaway loop). */
+    if (state.mode === 'cutaway' && state.cutawayReturn) {
+      var back = state.cutawayReturn;
+      state.cutawayReturn = null;
+      var r = set(back);
+      state.cutawaySkip = true;
+      return r;
+    }
+    var nxt = next(state.mode);
+    if (state.cutawaySkip && nxt === 'cutaway') nxt = next('cutaway');
+    return set(nxt);
+  }
+  function cutawayReturn() { return state.cutawayReturn; }
   function reset() {
     state.mode = 'ground';
+    state.cutawayReturn = null; state.cutawaySkip = false; /*162*/
     state.views = freshViews();
     state.anchors = null;
     state.anchorsFor = null;
@@ -1754,7 +1771,7 @@ function ancestors98(o,fn,stats){
     seedOrbitPose: seedOrbitPose, resetOrbitPose: resetOrbitPose,
     transportUpInto: transportUpInto, resetTransportUp: resetTransportUp,
     viewsSnapshot: viewsSnapshot,
-    clamp: clamp, next: next, mode: mode, set: set, cycle: cycle,
+    clamp: clamp, next: next, mode: mode, set: set, cycle: cycle, cutawayReturn: cutawayReturn,
     reset: reset, cockpitPanelOn: cockpitPanelOn,
     drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch, setDist: setDist,
     orbitOffset: orbitOffset, orbitOffsetInto: orbitOffsetInto, cabinAnchors: cabinAnchors,

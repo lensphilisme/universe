@@ -324,7 +324,7 @@
       ? out : [];
     hide.length = 0;
     if (!ctx || !ctx.scene || !ctx.group) return hide;
-    var _anc=ctx.group,_inScene=false,_ancWalk=acquireWalk(),_ancSeen=_ancWalk.seen; /* deep-local-102 pooled ancestor Set (3x/frame) */ try{var _ancSteps=0;while(_anc&&!_ancSeen.has(_anc)){/* deep-local-106: a 200k-deep parent chain was walked 3x per frame; real depth is ~3 (group under surfRoot under scene). Past 1024 ancestors fail open to full traversal. */if(++_ancSteps>1024)break;_ancSeen.add(_anc);if(_anc===ctx.scene){_inScene=true;break;}_anc=_anc.parent;}}finally{releaseWalk(_ancWalk);} /* deep-local-57 one-scene step 2: group sits under identity surfRoot, not scene-direct (step 1 silently disabled pruning); deep-local-97 parent cycle cannot hang the per-frame prune */
+    var _anc=ctx.group,_inScene=false,_ancWalk=acquireWalk(),_ancSeen=_ancWalk.seen; /* deep-local-102 pooled ancestor Set (3x/frame) */ try{var _ancSteps=0;while(_anc&&!_ancSeen.has(_anc)){/* deep-local-106: a 200k-deep parent chain was walked 3x per frame; real depth is ~3 (group under worldRoot under scene). Past 1024 ancestors fail open to full traversal. */if(++_ancSteps>1024)break;_ancSeen.add(_anc);if(_anc===ctx.scene){_inScene=true;break;}_anc=_anc.parent;}}finally{releaseWalk(_ancWalk);} /* deep-local-57 one-scene step 2: group sits under identity worldRoot, not scene-direct (step 1 silently disabled pruning); deep-local-97 parent cycle cannot hang the per-frame prune */
     if (!_inScene&&!(!ctx.group.parent&&(ctx.scene.children||[]).indexOf(ctx.group)>=0)) return hide; /* parentless harness nodes: legacy direct-child */
     var sky = ctx.sky || {};
     /* Non-array children/borrowed (corrupt ctx) already failed open

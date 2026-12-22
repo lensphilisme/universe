@@ -149,20 +149,26 @@
  */
 (function (root, factory) {
   'use strict';
-  var Sim = null, Components = null;
+  var Sim = null, Components = null, Spine = null, Plumes = null, EntryAero = null; /* deep-local-159/160/161 */
   if (typeof module !== 'undefined' && module.exports &&
       typeof require === 'function') {
     Sim = require('./universe-sim.js');
     Components = require('./universe-components.js');
+    Spine = require('./universe-spine.js');
+    Plumes = require('./universe-plumes.js');
+    EntryAero = require('./universe-entry-aero.js');
   } else if (root) {
     Sim = root.UniverseSim;
     Components = root.UniverseComponents;
+    Spine = root.UniverseSpine;
+    Plumes = root.UniversePlumes;
+    EntryAero = root.UniverseEntryAero;
   }
   if (!Sim) throw new Error('UniverseFalcon: universe-sim.js must load first');
-  var api = factory(Sim, Components);
+  var api = factory(Sim, Components, Spine, Plumes, EntryAero);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.UniverseFalcon = api;
-})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (Sim, Components) {
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (Sim, Components, Spine, Plumes, EntryAero) {
   'use strict';
 
   var EARTH = Sim.BODIES.earth;
@@ -196,14 +202,14 @@
     quotedGrossMassKg: 549054, // SpaceX published gross liftoff mass
     stage1: {
       dryMassKg: 25600, propellantKg: 395700, engines: 9,
-      thrustSeaLevelPerEngineN: 845000, thrustVacuumPerEngineN: 914000,
+      thrustSeaLevelPerEngineN: Spine.CONSTANTS.merlinSeaLevelN, thrustVacuumPerEngineN: Spine.CONSTANTS.merlinVacuumN, /* deep-local-159 spine */
       ispSeaLevelS: 282, ispVacuumS: 311
     },
     stage2: {
       dryMassKg: 3900, propellantKg: 92670, engines: 1,
-      thrustVacuumN: 981000, ispVacuumS: 348
+      thrustVacuumN: Spine.CONSTANTS.mvacVacuumN, ispVacuumS: 348 /* deep-local-159 spine */
     },
-    dragonMassKg: 12519,
+    dragonMassKg: Spine.CONSTANTS.dragonPresetMassKg, /* deep-local-159 spine */
     // Published dimensions (polish29 audit; SpaceX Falcon 9 /
     // Crew Dragon pages + commonly published stage lengths). The
     // 70 m height is the fairing configuration; with Crew Dragon
@@ -1380,7 +1386,7 @@
     /* deep-local-153 canonical component assemblies. Every flown
      * body carries these from ignition; the atmosphere steps them
      * continuously whether or not Return is ever pressed. */
-    var assemblies=null, debrisBodies=[], componentFailure=null;
+    var assemblies=null, debrisBodies=[], componentFailure=null, lastImpingement=null; /* deep-local-160 */
     function resetAssemblies(){
       debrisBodies=[];componentFailure=null;
       if(!Components){assemblies=null;return;}
@@ -2044,15 +2050,28 @@
         sum+=c.shutdown?0:c.health>.75?1:Math.max(0,Math.min(1,c.health/.75));}
       return count?feedF*sum/count:1;
     }
-    function stepEngineComponents(assembly,throttle,ratedEach,ispS,dt,altitudeM,propellantKg){
+    /* deep-local-160: only the engines the solver actually lights
+     * step as firing (landing 1 centre, boostback/entry 3, ascent
+     * 9) — before, all 9 component Merlins carried plume/thrust
+     * during a 1-engine landing burn, so spine/visual disagreed
+     * with enginesLit. Unlit engines step at zero command. */
+    function activeEngineIds(corePhase){
+      if(corePhase==='landingburn')return ['merlin-1'];
+      if(corePhase==='boostback'||corePhase==='entryburn')
+        return ['merlin-1','merlin-2','merlin-6'];
+      return null; /* all */
+    }
+    function stepEngineComponents(assembly,throttle,ratedEach,ispS,dt,altitudeM,propellantKg,gimbalDeg,corePhase){
       if(!assembly||!Components)return;
       var feed=assembly.byId.feed;
       var feedF=feed?(feed.destroyed?0:feed.ruptured?.18:feed.health>.75?1:Math.max(0,feed.health/.75)):1;
+      var activeIds=activeEngineIds(corePhase);
       for(var c of assembly.components){
         if(c.kind!=='engine'&&c.kind!=='mvac')continue;
-        Components.stepEngine(c,{throttle:throttle||0,dt,
+        var lit=!activeIds||activeIds.indexOf(c.id)>=0;
+        Components.stepEngine(c,{throttle:lit?(throttle||0):0,dt,
           ratedThrustN:ratedEach,ispS,feedFactor:feedF,
-          propellantKg:propellantKg>0?Infinity:0,
+          propellantKg:propellantKg>0?Infinity:0,gimbalDeg:gimbalDeg||0,
           environment:{altitudeM:altitudeM||0}});
       }
     }
@@ -2105,7 +2124,22 @@
     /* Step every assembly from its actual trajectory/configuration.
      * This runs in every phase, attached or separated, with or
      * without a Return command. Return only separates/orients. */
+    /* deep-local-160 plume impingement heating cues: MVac jet on the
+     * booster/interstage at separation, SuperDraco jets on the
+     * trunk/stage during escape, Merlin recirculation on the
+     * octaweb at the pad. Flux from the shared plume family, added
+     * to the target assembly environment heat — condition-driven,
+     * zero thrust or out of plume reach = no cue. */
+    function impingementHeat(thrustN,mdotKgS,distanceM,plumeLengthM,kind){
+      if(!Plumes)return 0;
+      var s=Plumes.impingementState({thrustN:thrustN,mdotKgS:mdotKgS,
+        distanceM:distanceM,plumeLengthM:plumeLengthM});
+      if(s.active)lastImpingement={kind:kind,heatWm2:s.heatWm2,
+        glow:s.glow,distanceM:distanceM,claimKind:s.claimKind};
+      return s.heatWm2;
+    }
     function stepComponents(dt){
+      lastImpingement=null;
       if(!assemblies||!Components)return;
       var mainD=derived(main.pos,main.vel);
       var descending=mainD.vr<0;
@@ -2119,6 +2153,11 @@
       var loadG=Math.abs(main.feltG||0);
       if(boosterPhase==='attached'){
         var centreEnv=envFor(main.pos,main.vel,mainOrientation,mainAoa,loadG,s1Prop);
+        if(Plumes&&mainD.altitude<120){
+          var _pad=Plumes.padRecirculation({thrustN:9*(centreThrottle||main.throttle||0)*Spine.CONSTANTS.merlinSeaLevelN,altitudeM:mainD.altitude});
+          if(_pad.active){centreEnv.heatWm2+=_pad.baseHeatWm2;
+            lastImpingement={kind:'pad-recirculation',heatWm2:_pad.baseHeatWm2,glow:Math.min(1,_pad.drive),distanceM:mainD.altitude,claimKind:_pad.claimKind};}
+        }
         Components.stepAssembly(assemblies.centre,centreEnv,dt);
         s1Prop=leakPropellant(assemblies.centre,s1Prop,dt);
         stepEngineComponents(assemblies.centre,
@@ -2129,10 +2168,15 @@
         var bEnv=envFor(booster.pos,booster.vel,
           boosterAtt.tumble?'tumbling':'axial',
           Math.abs(boosterAtt.alphaDeg||0),booster.feltG||0,booster.propellantKg);
+        var _mvac=assemblies.stage2.byId.mvac;
+        if(_mvac&&_mvac.actualThrustN>0&&_mvac.plume){
+          var _sepDist=Math.hypot(main.pos[0]-booster.pos[0],main.pos[1]-booster.pos[1],main.pos[2]-booster.pos[2]);
+          bEnv.heatWm2+=impingementHeat(_mvac.actualThrustN,_mvac.plume.mdotKgS,_sepDist,_mvac.plume.lengthM,'mvac-on-booster');
+        }
         Components.stepAssembly(assemblies.centre,bEnv,dt);
         booster.propellantKg=leakPropellant(assemblies.centre,booster.propellantKg,dt);
         stepEngineComponents(assemblies.centre,booster.throttle||0,
-          merlinInto(engScratchA,bD.altitude,1).thrustN,311,dt,bD.altitude,booster.propellantKg);
+          merlinInto(engScratchA,bD.altitude,1).thrustN,311,dt,bD.altitude,booster.propellantKg,boosterAtt.gimbalDeg||0,boosterPhase);
         // Legacy booster thermal fields sync from the canonical core.
         var tank=assemblies.centre.byId.tank;
         boosterThermal.heatWm2=bEnv.heatWm2;
@@ -2157,7 +2201,7 @@
             35,core.feltG||0,core.propellantKg),dt);
           core.propellantKg=leakPropellant(a,core.propellantKg,dt);
           stepEngineComponents(a,core.throttle||0,
-            merlinInto(engScratchA,cD.altitude,1).thrustN,311,dt,cD.altitude,core.propellantKg);
+            merlinInto(engScratchA,cD.altitude,1).thrustN,311,dt,cD.altitude,core.propellantKg,0,core.phase);
           core.thermalRemaining=Math.max(0,Math.min(1,1-a.byId.tank.damage));
           core.heatLoadJm2=a.byId.tank.heatDoseJm2;
           core.peakHeatWm2=Math.max(core.peakHeatWm2,a.peakHeatWm2);
@@ -2205,6 +2249,10 @@
         if(spentUpper){
           var upD=derived(spentUpper.pos,spentUpper.vel);
           var upEnv=envFor(spentUpper.pos,spentUpper.vel,'tumbling',62,0,spentUpper.propellantKg||0);
+          if(escape&&escape.thrustN>0){
+            var _escDist=Math.hypot(main.pos[0]-spentUpper.pos[0],main.pos[1]-spentUpper.pos[1],main.pos[2]-spentUpper.pos[2]);
+            upEnv.heatWm2+=impingementHeat(escape.thrustN,escape.thrustN/(235*9.80665),_escDist,9.5,'superdraco-on-stage');
+          }
           Components.stepAssembly(assemblies.stage2,upEnv,dt);
           Components.stepAssembly(assemblies.trunk,upEnv,dt);
           spentUpper.propellantKg=leakPropellant(assemblies.stage2,spentUpper.propellantKg||0,dt);
@@ -4604,6 +4652,8 @@
         actualThrustN:main.actualThrustN,massFlowKgS:main.massFlowKgS,feltG:main.feltG,forceSource:main.forceSource,
         q: qMain,
         dynamicPressure: qMain,
+        mach:Components?d.speedRel/Components.ambient(d.altitude).soundMps:null, /*161*/
+        humidity01:Number.isFinite(d.weather?.humidity01)?d.weather.humidity01:null, /*161 unknown unless weather supplies*/
         massKg: mainMass(),
         guidance: guidanceMode,
         manual: {
@@ -4642,6 +4692,11 @@
           stage1Fraction: (boosterPhase === 'attached' ? s1Prop : booster.propellantKg) /
             VEHICLE.stage1.propellantKg,
           stage2Fraction: s2Prop / VEHICLE.stage2.propellantKg
+        },
+        /* deep-local-162 cutaway tank capacities (solver truth) */
+        propellantCapacities: {
+          stage1Kg: VEHICLE.stage1.propellantKg,
+          stage2Kg: VEHICLE.stage2.propellantKg
         },
         orbit: {
           apoapsisAltitude: el.apoapsisAltitude,
@@ -4937,6 +4992,19 @@
         capsule:Components.summary(assemblies.capsule),
         failure:componentFailure
       }:null;
+      snap.impingement=lastImpingement; /* deep-local-160 */
+      /*161 entry/aero per assembly (stage-2 breakup heating visible
+       * with no Return) + vapour cone (humidity unknown unless the
+       * weather pack supplies it) + grid-fin vortices from AoA/q. */
+      snap.entryAero=EntryAero&&snap.components?{byAssembly:
+        EntryAero.assemblyEntryStates(snap.components),
+        vapourCone:EntryAero.vapourConeState({mach:snap.mach,
+          qPa:snap.dynamicPressure,aoaDeg:boosterAtt?boosterAtt.alphaDeg:0,
+          humidity01:snap.humidity01}),
+        gridFinVortex:EntryAero.vortexState({qPa:snap.dynamicPressure,
+          mach:snap.mach,aoaDeg:boosterAtt?boosterAtt.alphaDeg:0,
+          deployed:['descent','entryburn','landingburn','landed'].includes(boosterPhase),
+          damage:snap.components.centre?.components?.find(c=>c.id==='grid-fins')?.damage})}:null;
       snap.debris=[];for(var dbi=0;dbi<debrisBodies.length;dbi++){var b=debrisBodies[dbi];
         snap.debris.push({id:b.assembly.id,position:b.pos.slice(),velocity:b.vel.slice(),
         massKg:b.massKg,phase:b.phase,beta:b.beta,

@@ -135,18 +135,8 @@
 (function () {
 'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -199,9 +189,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -233,9 +221,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -322,9 +308,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -365,9 +349,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -402,9 +384,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -426,8 +406,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -577,7 +556,9 @@ function flameProfile(input) {
       lightFactor: 0,
       turbulenceAmp: 0, billow: 0, flowSpeed: 0, sheathOpacity: 0,
       // Base spread: no thrust, no exhaust on the deck.
-      baseSpreadM: 0, baseSpreadFactor: 0, baseSpreadOpacity: 0
+      baseSpreadM: 0, baseSpreadFactor: 0, baseSpreadOpacity: 0,
+      activeNozzleIds: [], enginePlumes: null,
+      ventJets: Array.isArray(inp.ventJets) ? inp.ventJets : []
     };
   }
   // BRIGHT CORE is the primary length (reference brief §2): 40-70 m at
@@ -688,7 +669,13 @@ function flameProfile(input) {
     speedRelMps: Math.max(0, Number(inp.speedRelMps) || 0),
     baseSpreadM: baseSpreadM,
     baseSpreadFactor: baseSpreadFactor,
-    baseSpreadOpacity: baseSpreadOpacity
+    baseSpreadOpacity: baseSpreadOpacity,
+    /* deep-local-160: exactly the nozzles actually firing (spine
+     * firing set), per-engine plume states, vent/leak jets. */
+    activeNozzleIds: Array.isArray(inp.activeNozzleIds)
+      ? inp.activeNozzleIds.slice(0, 9) : null,
+    enginePlumes: inp.enginePlumes || null,
+    ventJets: Array.isArray(inp.ventJets) ? inp.ventJets : []
   };
 }
 
@@ -1130,11 +1117,12 @@ function nozzleParticleData(stage) {
 }
 var JET_VERT=[
  'attribute vec4 aParcel;',
- 'uniform float uDrop,uThrottle,uEngines,uAdvect,uExpansion,uViewport,uLength,uFill,uEnergy;',
+ 'uniform float uDrop,uThrottle,uEngines,uAdvect,uExpansion,uViewport,uLength,uFill,uEnergy,uActiveMask;',
  'varying float vHeat,vAlpha,vSeed;',
  'void main(){',
  ' float id=aParcel.x; float activeJet=0.0;',
- ' if(uEngines>8.5 || (uEngines>0.5 && id<0.5) || (uEngines>2.5 && (abs(id-1.0)<0.1 || abs(id-5.0)<0.1))) activeJet=1.0;',
+ ' if(uActiveMask>=0.0){ if(mod(floor(uActiveMask/pow(2.0,id)),2.0)>0.5) activeJet=1.0; }',
+ ' else if(uEngines>8.5 || (uEngines>0.5 && id<0.5) || (uEngines>2.5 && (abs(id-1.0)<0.1 || abs(id-5.0)<0.1))) activeJet=1.0;',
  ' float age=fract(aParcel.y+uAdvect*(0.23+0.045*aParcel.z));',
  ' float downstream=age*uLength*(0.82+0.18*aParcel.w);',
  ' float merge=smoothstep(0.10,0.85,age);',
@@ -1172,7 +1160,7 @@ function createNozzleParticles(T,stage,drop){
   geometry.setAttribute('aParcel',new T.BufferAttribute(data.attributes,4));
   var material;
   try{material=new T.ShaderMaterial({vertexShader:JET_VERT,fragmentShader:JET_FRAG,
-    uniforms:{uDrop:{value:drop},uThrottle:{value:0},uEngines:{value:0},uAdvect:{value:0},uExpansion:{value:1},uViewport:{value:720},uLength:{value:10},uFill:{value:0},uEnergy:{value:1}},
+    uniforms:{uDrop:{value:drop},uThrottle:{value:0},uEngines:{value:0},uActiveMask:{value:-1},uAdvect:{value:0},uExpansion:{value:1},uViewport:{value:720},uLength:{value:10},uFill:{value:0},uEnergy:{value:1}},
     transparent:true,blending:T.AdditiveBlending,depthTest:true,depthWrite:false,fog:false});}
   catch(e){geometry.dispose();return null;}
   var particles=new T.Points(geometry,material);
@@ -1395,7 +1383,7 @@ function createNozzleVolumes(T,group,stage,volume){
 }
 function updateNozzleVolumes(plume,profile,advect,drop,lengthScale,ignitionAge){
  var jets=plume.userData.nozzleVolumes||[],anchors=plume.userData.nozzleAnchors||[];
- var active=activeNozzles(profile.engines),d=profile.denseVolume;
+ var active=Array.isArray(profile.activeNozzleIds)?profile.activeNozzleIds:activeNozzles(profile.engines),d=profile.denseVolume; /* deep-local-160 actual firing nozzles, not count habit */
  if(!d)return;
  // MVac width comes from the profile itself (2.7 m exit, pressure
  // ratio, owner bound — polish29); the old 1.7x stage multiplier is
@@ -1409,7 +1397,7 @@ function updateNozzleVolumes(plume,profile,advect,drop,lengthScale,ignitionAge){
   // origin. Each plume runs the full luminous length, straight from
   // its own nozzle, with a per-engine length/width flicker so the
   // nine never pulse in lockstep.
-  /*batch47 staggered ignition*/ var _delay=i===0?0:0.012*i; var _fill=Number.isFinite(ignitionAge)?fill*(0.25+0.75*clamp01((ignitionAge-_delay)*2.8))/(0.25+0.75*clamp01(ignitionAge*2.8)):fill; var length=d.engineLengthM*_fill*(1+0.035*Math.sin(advect*2.3+i*1.71));
+  /*batch47 staggered ignition*/ var _delay=i===0?0:0.012*i; var _fill=Number.isFinite(ignitionAge)?fill*(0.25+0.75*clamp01((ignitionAge-_delay)*2.8))/(0.25+0.75*clamp01(ignitionAge*2.8)):fill; var _ep=profile.enginePlumes&&profile.enginePlumes[i];var _lenScale=_ep&&d.engineLengthM>0?Math.max(.15,Math.min(1.3,_ep.lengthM/d.engineLengthM)):1; /* deep-local-160 per-engine health/feed length */ var length=d.engineLengthM*_lenScale*_fill*(1+0.035*Math.sin(advect*2.3+i*1.71));
   var width=d.engineWidthM*(1+0.03*Math.sin(advect*1.9+i*2.39));
   jet.position.set(p.x,drop+p.y-length/2,p.z);jet.scale.set(width,length,width);
   setUniforms(jet,{uAdvect:advect,uDensity:d.density,uThrottle:profile.throttle,uLength:length,uWidth:width,uSeed:i*0.73,uDenseLength:length,uShockStrength:d.shockStrength||0,uShockSpacingM:d.diamondSpacingM||4.7,uVacuum:d.vacuumFactor||0,uExitFrac:Math.min(1,(d.exitDiameterM||0.92)/Math.max(width,0.01)),uGroundDistM:Math.min(length+10,(profile.altitudeM||0)+1.7),uBend:[profile.bendX||0,profile.bendZ||0]});
@@ -1421,12 +1409,18 @@ function createPlume(T, opts) {
   var group = new T.Group();
   group.name = 'flame plume';
   group.userData.isFlamePlume = true;
+  group.userData.three = T;
   group.userData.drop = drop;
   group.userData.stage = o.stage || 's1';
   // The merged widening column volume is retired (owner direction
   // 2026-12-12): the mesh stays only as the shared geometry donor
   // for the per-engine straight plumes and is never shown.
   var gasVolume=createExhaustVolume(T);if(gasVolume){gasVolume.visible=false;group.add(gasVolume);group.userData.gasVolume=gasVolume;createNozzleVolumes(T,group,o.stage,gasVolume);}
+  /* deep-local-160 vent/leak jets: shared plume family, instanced,
+   * created with the plume so pad-settle warmup precompiles it. */
+  var _Plumes=(typeof globalThis!=='undefined'&&globalThis.UniversePlumes)||null;
+  var ventRig=_Plumes?_Plumes.createInstancedRig(T,8,'vent/leak gas jets (shared plume family)'):null;
+  if(ventRig){group.add(ventRig.mesh);group.userData.ventRig=ventRig;}
   var nozzleGas=createNozzleParticles(T,o.stage,drop);
   if(nozzleGas){group.add(nozzleGas);group.userData.nozzleGas=nozzleGas;}
   // Width is now the tip DIAMETER (profile.widthM): the cone scales
@@ -1572,6 +1566,38 @@ function setUniforms(mesh, vals) {
 /* Apply a live profile to a plume group. `time` is the mission clock
  * (st.t) so the flicker is deterministic per snapshot. Returns the
  * applied dimensions, or {visible:false} when the engines are off. */
+/* deep-local-160 vent/leak jets on the shared family rig. Each jet:
+ * {x,y,z, dir:[x,y,z] exhaust direction, state: ventState}. Actual
+ * component location supplied by the caller from spine summaries. */
+function updateVentJets(plume, ventJets, time) {
+  var rig = plume.userData.ventRig, T = plume.userData.three;
+  var Plumes = (typeof globalThis !== 'undefined' &&
+    globalThis.UniversePlumes) || null;
+  if (!rig || !T || !Plumes) return 0;
+  var jets = Array.isArray(ventJets) ? ventJets.slice(0, rig.capacity) : [];
+  var m = new T.Matrix4(), q = new T.Quaternion(),
+    pos = new T.Vector3(), scl = new T.Vector3(),
+    dir = new T.Vector3(), zAxis = new T.Vector3(0, 0, 1);
+  var j = 0;
+  for (var i = 0; i < jets.length; i++) {
+    var jet = jets[i], st = jet && jet.state;
+    if (!st || !(st.lengthM > 0)) continue;
+    dir.set(jet.dir[0], jet.dir[1], jet.dir[2]);
+    if (!(dir.lengthSq() > 0)) continue;
+    dir.normalize();
+    q.setFromUnitVectors(zAxis, dir);
+    pos.set(jet.x || 0, jet.y || 0, jet.z || 0);
+    var w = Math.max(0.03, (st.widthM || 0.1) / 2);
+    scl.set(w, w, st.lengthM);
+    m.compose(pos, q, scl);
+    rig.mesh.setMatrixAt(j, m);
+    Plumes.packInstance(rig, j, st);
+    j++;
+  }
+  Plumes.finishRig(rig, j, time);
+  return j;
+}
+
 function updatePlume(plume, profile, time) {
   if (!plume || !plume.userData || !plume.userData.isFlamePlume) return null;
   var drop = plume.userData.drop || 0;
@@ -1592,7 +1618,21 @@ function updatePlume(plume, profile, time) {
     _tailOff = true;
   }
   if (plume.userData.glbFailed || plume.userData.glbSource === 'pending' || !profile || !profile.visible) {
-    plume.visible = false;
+    /* deep-local-160: a leak/vent with engines off still jets gas
+     * at its actual location; only the vent rig shows. */
+    var _vents = (!plume.userData.glbFailed && profile &&
+      Array.isArray(profile.ventJets)) ? profile.ventJets : [];
+    var _ventCount = updateVentJets(plume, _vents, t);
+    plume.visible = _ventCount > 0;
+    if (_ventCount > 0) {
+      for (const _m of [plume.userData.outer, plume.userData.core,
+        plume.userData.sheath, plume.userData.tongueA,
+        plume.userData.tongueB, plume.userData.glow])
+        if (_m) _m.visible = false;
+      for (const _j of (plume.userData.nozzleVolumes || []))
+        _j.visible = false;
+      if (plume.userData.gasVolume) plume.userData.gasVolume.visible = false;
+    }
     plume.userData.prevVisible = false;
     plume.userData.flowTime=null;plume.userData.flowPhase=0;
     plume.userData.motionTime=null;plume.userData.motionPhase=0;
@@ -1603,7 +1643,7 @@ function updatePlume(plume, profile, time) {
     // Engines off: pause the video skin too — it resumes on ignition.
     var vel0 = plume.userData.videoEl;
     if (vel0 && !vel0.paused) { try { vel0.pause(); } catch (e) {} }
-    return { visible: false, lengthM: 0, widthM: 0 };
+    return { visible: false, lengthM: 0, widthM: 0, ventJets: _ventCount };
   }
   /* No fake fallback (2026-12-10): when the GLB plume failed to load the
      plume stays hidden — the shader cylinders are never rendered as a
@@ -1653,7 +1693,7 @@ function updatePlume(plume, profile, time) {
   var volume=plume.userData.gasVolume;
   var gas=plume.userData.nozzleGas;
   if(!volume){
-  if(gas){gas.visible=true;setUniforms(gas,{uThrottle:profile.throttle,uEngines:profile.engines,uAdvect:advect,uFill:clamp01((t-plume.userData.ignitionT)*8),uEnergy:0.48+0.26*profile.throttle,uExpansion:1+1.5*(1-Math.exp(-profile.altitudeM/25000)),uLength:Math.min(profile.coreLengthM*.55, (7+10*profile.throttle)*(1+.4*(1-Math.exp(-profile.altitudeM/40000))))});}
+  if(gas){gas.visible=true;setUniforms(gas,{uThrottle:profile.throttle,uEngines:profile.engines,uActiveMask:Array.isArray(profile.activeNozzleIds)?profile.activeNozzleIds.reduce(function(a,i){return a+Math.pow(2,i);},0):-1,uAdvect:advect,uFill:clamp01((t-plume.userData.ignitionT)*8),uEnergy:0.48+0.26*profile.throttle,uExpansion:1+1.5*(1-Math.exp(-profile.altitudeM/25000)),uLength:Math.min(profile.coreLengthM*.55, (7+10*profile.throttle)*(1+.4*(1-Math.exp(-profile.altitudeM/40000))))});}
   [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB].forEach(function(m){if(m)setUniforms(m,{uDensity:profile.density||1,uRadiant:profile.radiantPower||1,uAdvect:advect,uMotion:motion});});
   }
   // Base spread (defect 7): 0..1, live thrust x deck proximity.
@@ -1821,8 +1861,9 @@ function updatePlume(plume, profile, time) {
     if(gas)gas.visible=false;
     if(glow)glow.visible=false;
   }
+  var _ventShown = updateVentJets(plume, profile.ventJets, t);
   plume.visible = true;
-  return { visible: true, lengthM: len, widthM: wid,
+  return { visible: true, lengthM: len, widthM: wid, ventJets: _ventShown,
     coreLengthM: coreLen, coreWidthM: coreWid,
     sheathLengthM: sheathLen, sheathWidthM: sheathWid,
     opacity: profile.opacity,
@@ -2117,6 +2158,7 @@ var api = {
   videoTextureParams: videoTextureParams,
   createPlume: createPlume,
   updatePlume: updatePlume,
+  updateVentJets: updateVentJets,
   plumeCold: plumeCold,
   setPlumeVideoTexture: setPlumeVideoTexture,
   loadPlumeGLB: loadPlumeGLB,

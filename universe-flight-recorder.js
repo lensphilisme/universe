@@ -135,17 +135,15 @@
     var g = state.guidance || {}, m = state.mission || {}, r = state.residency || {}, c = state.camera || {};
     var out = { phase: state.phase || null, warp: num(state.warp), paused: !!state.paused,
       camera: { mode: c.mode || null, capsuleDistanceM: num(c.capsuleDistanceM), padDistanceM: num(c.padDistanceM),
-        /* deep-local-80 unit frames: surf metre vs dest eye-relative;
-           frameAudit.ok=false means live root/star scale drifted from
-           the published unit (partition toggle left behind / stale) */
+        /* deep-local-155 one metre frame: frameAudit.ok=false means a
+           root scale drifted from identity (the deleted eye-relative
+           unit contract must never reappear as a root scale) */
         unitFrame: c.frame || null,
         frameAudit: (c.frameAudit && typeof c.frameAudit === 'object') ? {
           ok: c.frameAudit.ok === true ? true : (c.frameAudit.ok === false ? false : null),
           rangeKm: num(c.frameAudit.rangeKm),
-          rootDriftPpm: num(c.frameAudit.rootDriftPpm),
-          starDriftPpm: num(c.frameAudit.starDriftPpm),
-          surfDriftPpm: num(c.frameAudit.surfDriftPpm),
-          publishRejects: num(c.frameAudit.publishRejects) } : null },
+          rootScale: num(c.frameAudit.rootScale),
+          starScale: num(c.frameAudit.starScale) } : null },
       residency: { totalMiB: pickNum(r, ['residencyTotalMiBEstimate', 'totalMiBEstimate']),
         textureMiB: num(r.textureMiBEstimate), geometryMiB: num(r.geometryMiBEstimate),
         textures: num(r.textures), geometries: num(r.geometries), jsHeapMiB: num(r.jsHeapMiB),
@@ -196,9 +194,8 @@
        extraction picks this line verbatim) */
     var _fa = session.lastState && session.lastState.camera && session.lastState.camera.frameAudit;
     if (_fa) lines.push('UNIT FRAME: ' + (_fa.activeFrame || '?') + ' ok=' + _fa.ok +
-      ' rangeKm=' + _fa.rangeKm + ' rootDriftPpm=' + _fa.rootDriftPpm +
-      ' starDriftPpm=' + _fa.starDriftPpm + ' surfDriftPpm=' + _fa.surfDriftPpm +
-      ' publishRejects=' + _fa.publishRejects);
+      ' rangeKm=' + _fa.rangeKm + ' rootScale=' + _fa.rootScale +
+      ' starScale=' + _fa.starScale);
     var pk = session.peaks;
     if (pk && (pk.totalMiB || pk.programs || pk.jsHeapMiB || pk.contextLost)) {
       var pkParts = [];
@@ -769,7 +766,7 @@
         if (sm.programs !== null) parts.push('programs=' + sm.programs);
         if (sm.frame && sm.frame.medianMs !== undefined) parts.push('frameMedianMs=' + sm.frame.medianMs + ' p95Ms=' + sm.frame.p95Ms);
         if (sm.feasibility) parts.push('feasibility=' + JSON.stringify(sm.feasibility));
-        if (sm.camera && sm.camera.frameAudit) parts.push('unitFrame=' + (sm.camera.unitFrame || '?') + '/' + sm.camera.frameAudit.ok + ' rootDriftPpm=' + sm.camera.frameAudit.rootDriftPpm);
+        if (sm.camera && sm.camera.frameAudit) parts.push('unitFrame=' + (sm.camera.unitFrame || '?') + '/' + sm.camera.frameAudit.ok + ' rootScale=' + sm.camera.frameAudit.rootScale);
         out.push('LAST STATE: ' + parts.join(' ').slice(0, 400));
       } else {
         /* Truncated snapshot JSON: regex-extract only the key fields. */

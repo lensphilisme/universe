@@ -7,7 +7,7 @@
  * bridge can trim acknowledged history and promote this worker
  * on primary failure with only the pending batch to replay. */
 const revision=self.location?.search||'';
-importScripts(...['universe-sim.js','universe-components.js','universe-draco.js','universe-falcon.js','universe-dragon-return.js'].map(path=>path+revision));
+importScripts(...['universe-spine.js','universe-plumes.js','universe-entry-aero.js','universe-cutaway.js','universe-sim.js','universe-components.js','universe-draco.js','universe-falcon.js','universe-dragon-return.js'].map(path=>path+revision)); /* deep-local-159 spine constants for components/draco/falcon */
 let mission=null,kind='falcon',lastSent=null,steps=0;
 function deltaEncode(snap){
  const set={},del=[];

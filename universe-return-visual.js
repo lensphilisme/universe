@@ -3,18 +3,8 @@
  * variation. No AI imagery, no fixed elapsed-time burn animation. */
 (function(root){'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -67,9 +57,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -101,9 +89,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -190,9 +176,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -233,9 +217,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -270,9 +252,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -294,8 +274,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -503,7 +482,19 @@ void main(){
  wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
  const dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0),debrisDir=new T.Vector3();
  let wasActive=false,built=false,_fragHeat=0,_debrisBound=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
- let fine=null;const fineAge={value:0},fineHeat={value:0},fineCount=mobile?4096:24576;
+ const fineAge={value:0},fineHeat={value:0},fineCount=mobile?4096:24576;
+ /* deep-local-159 precompile audit: fine-debris ShaderMaterial and
+  * Points exist from attach (pad-settle warmup compiles the program);
+  * buildFine only fills geometry at breakup, never a new material. */
+ let fine=null,fineMaterial=null;
+ if(!gpu){
+  fineMaterial=new T.ShaderMaterial({uniforms:{age:fineAge,heat:fineHeat},transparent:true,depthWrite:false,blending:T.NormalBlending,vertexShader:'attribute vec3 eject,seedData;uniform float age,heat;varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){float dt=max(0.,age-seedData.x);alive=step(seedData.x,age)*exp(-dt*(.22+seedData.z*.30));temperature=heat*exp(-dt*(.8+seedData.z));grain=seedData.z;vec3 p=position+eject*(dt+dt*dt*.025);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(seedData.y*55./max(1.,-mv.z),.6,3.5)*step(.015,alive);\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat a=max(0.,1.-length(gl_PointCoord-.5)*2.);if(a<.02||alive<.015)discard;vec3 cold=mix(vec3(.19,.17,.15),vec3(.52,.46,.36),grain);vec3 hot=mix(vec3(.91,.29,.035),vec3(1.,.78,.33),temperature);gl_FragColor=vec4(mix(cold,hot,temperature),a*alive*.67);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
+  const _fg=new T.BufferGeometry();
+  _fg.setAttribute('position',new T.BufferAttribute(new Float32Array(3),3));
+  _fg.setAttribute('eject',new T.BufferAttribute(new Float32Array(3),3));
+  _fg.setAttribute('seedData',new T.BufferAttribute(new Float32Array(3),3));
+  fine=new T.Points(_fg,fineMaterial);fine.name='V60_return_fine_debris';fine.frustumCulled=false;fine.renderOrder=8;fine.visible=false;fragmentRoot.add(fine);
+ }
  function build(){
   if(built)return;built=true;updateWorldMatrix98(body,true,true);
   const sourceList=[];
@@ -532,7 +523,13 @@ void main(){
    if(!pieces.length)continue;sources.push(s);
    for(const piece of pieces){
     const id=fragments.length+1,material=Array.isArray(s.o.material)?s.o.material[piece.materialIndex]:s.o.material;if(!material){piece.geometry.dispose();continue;}
-    const _fm=material.clone?material.clone():material;if(_fm.emissive){_fm.emissiveIntensity=1;_fm.emissiveMap=null;} /* deep-local-111 normalize kind emissive */const mesh=new T.Mesh(piece.geometry,_fm); /* deep-local-110 fragment own material for emissive burning, source capsule untouched */mesh.name='V60_return_fragment_'+s.kind+'_'+id+'_'+s.o.name;
+    const _fm=material.clone?material.clone():material;
+    /* deep-local-159 same-program clone: Material.clone drops
+     * onBeforeCompile/customProgramCacheKey and nulling emissiveMap
+     * changed map slots — breakup first-compiled a new variant.
+     * Preserve both; emissive is driven by intensity/colour only. */
+    if(_fm!==material){_fm.onBeforeCompile=material.onBeforeCompile;_fm.customProgramCacheKey=material.customProgramCacheKey;}
+    if(_fm.emissive){_fm.emissiveIntensity=1;} /* deep-local-111 normalize kind emissive */const mesh=new T.Mesh(piece.geometry,_fm); /* deep-local-110 fragment own material for emissive burning, source capsule untouched */mesh.name='V60_return_fragment_'+s.kind+'_'+id+'_'+s.o.name;
     mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;mesh.castShadow=s.kind!=='shield';mesh.receiveShadow=true;mesh.visible=false;
     mesh.userData.returnFragment={source:s.o.name,kind:s.kind,triangles:piece.triangles};fragmentRoot.add(mesh);
     const center=piece.center,radial=new T.Vector3(center.x-frame.x,0,center.z-frame.z);if(radial.lengthSq()<1e-8)radial.set(Math.cos(id),0,Math.sin(id));radial.normalize();
@@ -546,9 +543,10 @@ void main(){
  // GPU point layer samples real fragment vertices as its origins. The
  // original large mesh pieces remain independent visible objects. The
  // point layer is an artistic fine-ceramic-dust approximation.
+ let fineBuilt=false;
  function buildFine(){
-  if(gpu||!fragments.length)return;
-  const selected=fragments.filter(f=>f.kind==='shield'||f.kind==='shell');if(!selected.length)return;
+  if(gpu||fineBuilt||!fragments.length)return;
+  const selected=fragments.filter(f=>f.kind==='shield'||f.kind==='shell');if(!selected.length)return;fineBuilt=true;
   const p=new Float32Array(fineCount*3),v=new Float32Array(fineCount*3),a=new Float32Array(fineCount*3),vec=new T.Vector3();
   for(let i=0;i<fineCount;i++){
    const f=selected[Math.floor(hash(i+1,19)*selected.length)],attr=f.geometry.attributes.position,id=Math.min(attr.count-1,Math.floor(hash(i+1,20)*attr.count));
@@ -559,8 +557,8 @@ void main(){
   }
   const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('eject',new T.BufferAttribute(v,3));g.setAttribute('seedData',new T.BufferAttribute(a,3));
   // Uniform elapsed-time update: no per-particle JS work on each frame.
-  const m=new T.ShaderMaterial({uniforms:{age:fineAge,heat:fineHeat},transparent:true,depthWrite:false,blending:T.NormalBlending,vertexShader:'attribute vec3 eject,seedData;uniform float age,heat;varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){float dt=max(0.,age-seedData.x);alive=step(seedData.x,age)*exp(-dt*(.22+seedData.z*.30));temperature=heat*exp(-dt*(.8+seedData.z));grain=seedData.z;vec3 p=position+eject*(dt+dt*dt*.025);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(seedData.y*55./max(1.,-mv.z),.6,3.5)*step(.015,alive);\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat a=max(0.,1.-length(gl_PointCoord-.5)*2.);if(a<.02||alive<.015)discard;vec3 cold=mix(vec3(.19,.17,.15),vec3(.52,.46,.36),grain);vec3 hot=mix(vec3(.91,.29,.035),vec3(1.,.78,.33),temperature);gl_FragColor=vec4(mix(cold,hot,temperature),a*alive*.67);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
-  fine=new T.Points(g,m);fine.name='V60_return_fine_debris';fine.frustumCulled=false;fine.renderOrder=8;fragmentRoot.add(fine);
+  /* deep-local-159: geometry only — material/Points from attach. */
+  if(fine){const _old=fine.geometry;fine.geometry=g;_old?.dispose?.();}
  }
 
  function set(snapshot){
@@ -573,7 +571,19 @@ void main(){
   const loss=broken?clamp(age/3):active?clamp((.12-snapshot.shieldRemaining)/.12)*.60:0;
   if(active){for(const a of hidden)a.o.visible=false;for(const a of cut){if(!a.clipped&&!wasActive)a.clipped=clipVisualGeometry(T,a.original,a.matrix,y-.008);if(a.clipped){a.o.geometry=a.clipped.geometry;if(a.clipped.hidden)a.o.visible=false;}}}
   if(!active&&wasActive){for(const a of [...restorable,...cabin])a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;}
-  u.burn.value=clamp(snapshot?.stain||0);u.glow.value=clamp(snapshot?.glow||0);u.enthalpy.value=clamp(((snapshot?.speedRel||0)-7000)/4500);
+  u.burn.value=clamp(snapshot?.stain||0);
+  /*161 plasma from Sutton-Graves conditions + shield damage (snapshot
+   * entryAero from guidance/dragon-return, else recomputed here from
+   * density/speed/flux); identical failed-orbit vs Return, glow dies
+   * as flux dies. Aggregate snapshot.glow is only the fallback. */
+  const _ea=snapshot?.entryAero||(snapshot&&root.UniverseEntryAero?
+   root.UniverseEntryAero.entryState({densityKgM3:snapshot.densityKgM3,
+    speedMps:snapshot.speedRel,heatWm2:snapshot.heatWm2,qPa:snapshot.qPa,
+    altitudeM:snapshot.altitude,aoaDeg:12,orientation:'shield',
+    shieldRemaining:snapshot.shieldRemaining}):null);
+  u.glow.value=_ea?clamp(_ea.shockGlow):clamp(snapshot?.glow||0);
+  u.enthalpy.value=clamp(_ea?_ea.enthalpy:((snapshot?.speedRel||0)-7000)/4500);
+  set._entryAero=_ea;
   // The source shield is replaced by geometric segments at failure.
   // Do not discard the detached tile geometry in its material shader.
   u.loss.value=broken?0:loss;u.mode.value=active?1:0;
@@ -588,7 +598,7 @@ void main(){
   light.intensity=active&&heatLight>.01?heatLight*heatLight*24*(broken?.65:1):0; /* deep-local-111 plasma light while broken */
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
   if(broken){
-   build();if(!fine&&!gpu)buildFine();
+   build();if(!gpu&&!fineBuilt)buildFine();
    for(const a of [...restorable,...cabin]){a.o.visible=false;originalHidden++;}
    // At t=0 the source-derived pieces occupy their original locations.
    // Their independent release/tumble is driven by simulation elapsed time,
@@ -619,12 +629,43 @@ void main(){
    }
    wakes.count=activeWakes;wakes.visible=activeWakes>0;wakes.instanceMatrix.needsUpdate=true;if(wakes.instanceColor)wakes.instanceColor.needsUpdate=true;
   }else if(built){for(const f of fragments)f.mesh.visible=false;}
-  fineAge.value=age;fineHeat.value=broken?Math.max(u.glow.value,fragHeat):u.glow.value;if(fine)fine.visible=!!broken&&age>.1;
+  fineAge.value=age;fineHeat.value=broken?Math.max(u.glow.value,fragHeat):u.glow.value;
+  /*161 ablation particles while intact: rate from excess flux over
+   * pyrolysis; draw count scales with particleRate, zero rate = none. */
+  const _abl=set._entryAero?.particleRate||0;
+  if(ablation){ablation.visible=!broken&&_abl>0;
+   if(ablation.visible){ablation.geometry.setDrawRange(0,
+    Math.max(24,Math.min(ablationCount,Math.round(_abl))));
+    ablation.material.uniforms.age.value=(snapshot?.t||0)%20;
+    ablation.material.uniforms.heat.value=u.glow.value;}}
+  if(fine)fine.visible=!!broken&&age>.1;
   wasActive=active;return report();
  }
- const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ /*161 intact ablation Points: shield-disc origins, same fine-debris
+  * program family, created at attach for pad-settle precompile. */
+ let ablation=null;const ablationCount=mobile?1024:4096;
+ if(!gpu&&fineMaterial){
+  const _ap=new Float32Array(ablationCount*3),_av=new Float32Array(ablationCount*3),_as=new Float32Array(ablationCount*3);
+  for(let i=0;i<ablationCount;i++){const a=hash(i+1,31)*Math.PI*2,rr=Math.sqrt(hash(i+1,32))*r*.92;
+   _ap.set([frame.x+Math.cos(a)*rr,frame.y+.02*height,frame.z+Math.sin(a)*rr],i*3);
+   _av.set([Math.cos(a)*r*.35,(.5+hash(i+1,33)*.8)*height,Math.sin(a)*r*.35],i*3);
+   _as.set([hash(i+1,34)*2.4,.25+hash(i+1,35)*1.15,hash(i+1,36)],i*3);}
+  const _ag=new T.BufferGeometry();
+  _ag.setAttribute('position',new T.BufferAttribute(_ap,3));
+  _ag.setAttribute('eject',new T.BufferAttribute(_av,3));
+  _ag.setAttribute('seedData',new T.BufferAttribute(_as,3));
+  const _am=fineMaterial.clone();_am.uniforms={age:{value:0},heat:{value:0}};
+  _am.customProgramCacheKey=fineMaterial.customProgramCacheKey;
+  ablation=new T.Points(_ag,_am);ablation.name='V60_return_ablation_particles';
+  ablation.frustumCulled=false;ablation.renderOrder=8;ablation.visible=false;
+  group.add(ablation);
+ }
+ const report=()=>({entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  const draco=root.UniverseDraco?.attach(T,section);
- return {set,report,section,body,draco,capsuleCenter,reset:()=>set(null)};
+ /* deep-local-159 pad-settle warmup set: plasma volume/shell, wakes,
+  * fine debris and every return-weathering clone mesh. */
+ const precompileObjects=[plasma,wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o)]; /*161*/
+ return {set,report,section,body,draco,capsuleCenter,precompileObjects,reset:()=>set(null)};
 }
 const KIND_HEAT={shield:[1.25,.36,.05],shell:[1.05,.25,.03],hardware:[.80,.15,.02],interior:[.65,.11,.015]};
 function fragmentEmissive(kind,heat,dt){const exposure=kind==='interior'?clamp(dt/1.5):kind==='hardware'?clamp(.3+dt/.7):1;const k=KIND_HEAT[kind]||KIND_HEAT.hardware,s=clamp(heat)**2*exposure;return [k[0]*s,k[1]*s,k[2]*s];}

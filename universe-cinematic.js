@@ -2,18 +2,8 @@
  * geometry. No pretend 4K upscaling. HDR environment is CC0 Poly Haven. */
 (function(){'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -66,9 +56,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -100,9 +88,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -189,9 +175,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -232,9 +216,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -269,9 +251,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -293,8 +273,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -363,11 +342,11 @@ function disposeShadowMap(shadow){
 }
 const VEHICLE_ROOT_RE=/V26_Booster_visual_ROOT|V26_Upper_stack_visual_ROOT/;
 function isVehicleMesh(o){let found=false;ancestors98(o,function(p){if(VEHICLE_ROOT_RE.test(p.name||'')){found=true;return false;}});return found;} /* deep-local-98 */
-/* deep-local-59 one-scene step 4: cinematic env/bg belong to the
- * surf slot; async completion while dest renders must not pollute
- * dest state. Non-shared scenes (QA probes) assign directly. */
-function surfState(scene){const os=window.UniverseOneScene;return os&&os.scene===scene?os.state('surf'):scene;}
-function writeSurf(scene,props){const os=window.UniverseOneScene;if(os&&os.scene===scene)os.write('surf',props);else Object.assign(scene,props);}
+/* deep-local-157 one scene state: cinematic environment is THE
+ * scene environment for the whole flight (pad through return);
+ * async completion assigns directly and the per-frame scene-state
+ * drive owns environmentIntensity by altitude. Background is the
+ * one scene colour, never replaced by the HDR. */
 async function apply(T,renderer,scene,group,L){
  if(L.cinematicReady)return;const gen=(L._cinematicGen=(L._cinematicGen||0)+1);let hdrOk=!!L.cinematicEnv,detailOk=false;
  const {full:anis,cap:padAnis}=cappedAnisotropy(renderer);
@@ -391,21 +370,21 @@ async function apply(T,renderer,scene,group,L){
    * parallel with whatever heavy job is running. */
   const hdr=await (window.UniverseRuntime?UniverseRuntime.queueTexture(()=>new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'),UniverseRuntime.BASE_TEX_PRIORITY.hires,{disposeLate:t=>t.dispose?.()}):new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'));
   hdr.mapping=T.EquirectangularReflectionMapping;
-  if(renderer.isWebGPURenderer)writeSurf(scene,{environment:hdr});
+  if(renderer.isWebGPURenderer){if(!scene.environment)scene.environment=hdr;} /* deep-local-157 environment slot claimed once */
   /* Polish33: live() may already hold the PMREM of this same HDR
      (1536x2048 HalfFloat = 24 MiB); share it instead of a second. */
-  else if(L.liveSiteEnv){writeSurf(scene,{environment:L.liveSiteEnv.texture});L.cinematicEnv=L.liveSiteEnv;}
-  else{const pmrem=new T.PMREMGenerator(renderer);const map=pmrem.fromEquirectangular(hdr);writeSurf(scene,{environment:map.texture});L.cinematicEnv=map;pmrem.dispose();}
-  if(new URLSearchParams(location.search).get('realearth')!=='1'){writeSurf(scene,{background:hdr,backgroundIntensity:.8,backgroundBlurriness:0});L.cinematicSky=hdr;L.lunxSky.visible=false;const disc=find98(group,'Surface sun sprite');if(disc)disc.visible=false;}else if(!renderer.isWebGPURenderer)hdr.dispose();
+  else if(L.liveSiteEnv){if(!scene.environment)scene.environment=L.liveSiteEnv.texture;L.cinematicEnv=L.liveSiteEnv;}
+  else{const pmrem=new T.PMREMGenerator(renderer);const map=pmrem.fromEquirectangular(hdr);if(!scene.environment)scene.environment=map.texture;L.cinematicEnv=map;pmrem.dispose();}
+  if(new URLSearchParams(location.search).get('realearth')!=='1'){L.cinematicSky=hdr;}else if(!renderer.isWebGPURenderer&&scene.environment!==hdr)hdr.dispose(); /* deep-local-157 background stays the one scene colour; HDR is environment only */
   if(gen!==L._cinematicGen){if(hdr!==L.cinematicSky)hdr.dispose?.();return;}
-  writeSurf(scene,{environmentIntensity:.48});hdrOk=true;
+  scene.environmentIntensity=.48;hdrOk=true;
  }catch(e){console.warn('HDR environment missing',e.message);}
  // Direct sun and soft ambient fill, only in high-quality mode.
- for(const o of group.children){if(o.isDirectionalLight)o.intensity=2.65;else if(o.isHemisphereLight){o.intensity=.57;o.groundColor.set(0x77715f);}else if(o.isAmbientLight)o.intensity=.055;}
+ {const _sky=group.userData?.sky;const _lights=_sky?[_sky.sunLight,_sky.hemiLight,_sky.ambientLight].filter(Boolean):group.children;for(const o of _lights){if(o.isDirectionalLight)o.intensity=2.65;else if(o.isHemisphereLight){o.intensity=.57;o.groundColor.set(0x77715f);}else if(o.isAmbientLight)o.intensity=.055;}} /* deep-local-157 one light rig */
  // Real shadow maps on a bounded launch complex. Avoid all-scene point-light shadows.
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
-  const sun=group.children.find(o=>o.isDirectionalLight);
-  if(sun){sun.castShadow=true;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.4);group.add(sun.target);sun.shadow.mapSize.set(innerWidth>=1920?8192:4096,innerWidth>=1920?8192:4096);Object.assign(sun.shadow.camera,{left:-155,right:155,top:155,bottom:-155,near:1,far:480});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00008;sun.shadow.normalBias=.035;sun.shadow.radius=3;L.shadowPass={mapSize:sun.shadow.mapSize.x,bounds:155,contactGrounding:true};
+  const sun=group.userData?.sky?.sunLight||group.children.find(o=>o.isDirectionalLight); /* deep-local-157 one sun */
+  if(sun){sun.castShadow=true;sun.shadow.autoUpdate=false;sun.shadow.intensity=1;sun.shadow.needsUpdate=true; /* deep-local-157 constant shadow state, intensity carries on/off */sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.4);if(!sun.target.parent)group.add(sun.target); /* deep-local-157 rig target stays under worldRoot */sun.shadow.mapSize.set(innerWidth>=1920?8192:4096,innerWidth>=1920?8192:4096);Object.assign(sun.shadow.camera,{left:-155,right:155,top:155,bottom:-155,near:1,far:480});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00008;sun.shadow.normalBias=.035;sun.shadow.radius=3;L.shadowPass={mapSize:sun.shadow.mapSize.x,bounds:155,contactGrounding:true};
    for(const r of roots)walk98(r,o=>{if(o.isMesh){o.castShadow=shadowCaster(o,sun.shadow.mapSize.x);o.receiveShadow=true;}});
    walk98(group,o=>{if(o.isMesh&&TERRAIN_RE.test(o.name))o.receiveShadow=true;});
   }
@@ -517,14 +496,14 @@ function reconcileTransmission(renderer,L){
 async function live(T,renderer,scene,group,L){
  if(L.liveSiteLighting&&L.liveSiteEnv)return; /* env released at handoff: fall through to reload only */
  const _existing=L.liveSiteLighting;
- const _ss=surfState(scene);const old=_existing?_existing.old:{environment:_ss.environment,environmentIntensity:_ss.environmentIntensity,exposure:renderer.toneMappingExposure,shadows:renderer.shadowMap?.enabled,shadowType:renderer.shadowMap?.type};
+ const old=_existing?_existing.old:{environment:scene.environment,environmentIntensity:scene.environmentIntensity,exposure:renderer.toneMappingExposure,shadows:renderer.shadowMap?.enabled,shadowType:renderer.shadowMap?.type};
  const st=L.liveSiteLighting=_existing||{old};renderer.toneMappingExposure=1.02;
  // Entry-time gate, before the small-screen return: phones and
  // degraded desktops must not pay the transmission pass either.
  reconcileTransmission(renderer,L);
  const small=globalThis.UniverseRuntime?.constrained||Math.min(screen.width,screen.height)<=820||(navigator.deviceMemory&&navigator.deviceMemory<=4); /* batch202 */
  if(small)return;
- const sun=group.children.find(o=>o.isDirectionalLight);
+ const sun=group.userData?.sky?.sunLight||group.children.find(o=>o.isDirectionalLight); /* deep-local-157 one sun */
  if(!_existing&&renderer.shadowMap&&sun){
   // Governor shadow state at entry; updateLiveShadows reconciles it
   // per frame because preset switches never re-enter live(). Casters
@@ -537,7 +516,7 @@ async function live(T,renderer,scene,group,L){
   st.casters=new Map();st.casterRoots=[L.importedPad,L.lunxRoot,L.siteGrade?.realism?.layer].filter(Boolean);st.group=group;
   st.applied={shadows:q?q.shadows:true,size};
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
-  sun.castShadow=st.applied.shadows;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.35);if(st.added)group.add(sun.target);
+  sun.castShadow=true; /* deep-local-157 cast state constant once live, intensity carries governor */sun.shadow.intensity=st.applied.shadows?1:0;sun.shadow.needsUpdate=!!st.applied.shadows;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.35);if(st.added&&!sun.target.parent)group.add(sun.target);
   sun.shadow.mapSize.set(size,size);Object.assign(sun.shadow.camera,{left:-140,right:140,top:140,bottom:-140,near:1,far:450});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00009;sun.shadow.normalBias=.035*2048/size;sun.shadow.radius=2;
   applyCasters(st,size);
   /* Shadows off at entry (performance/deep auto): a map retained
@@ -554,7 +533,7 @@ async function live(T,renderer,scene,group,L){
    else{const pmrem=new T.PMREMGenerator(renderer);try{L.liveSiteEnv=pmrem.fromEquirectangular(hdr);L._liveEnvCreated=L.liveSiteEnv;}finally{pmrem.dispose();hdr.dispose();}}
   }
   if(L.liveSiteLighting!==st){/* Exited/re-entered mid-load: dispose only the env this generation created, never a newer session's. */const mine=L._liveEnvCreated;if(mine&&mine!==L.cinematicEnv&&L.liveSiteEnv===mine){if(mine.dispose)mine.dispose();else mine.texture?.dispose?.();L.liveSiteEnv=null;}return;}
-  writeSurf(scene,{environment:L.liveSiteEnv.texture,environmentIntensity:.42});
+  if(!scene.environment)scene.environment=L.liveSiteEnv.texture;scene.environmentIntensity=.42; /* deep-local-157 claim once */
  }catch(e){console.warn('Live site reflection fallback',e.message);}
 }
 function updateLiveShadows(renderer,L,now,auto,moving){
@@ -571,7 +550,7 @@ function updateLiveShadows(renderer,L,now,auto,moving){
  // scales with texel size. renderer.shadowMap.enabled stays untouched.
  const q=window.UniverseRuntime?.effects();
  const wantShadows=q?q.shadows:true,wantSize=q?.shadowSize??2048;
- if(st.applied?.shadows!==wantShadows){st.sun.castShadow=wantShadows;shadow.needsUpdate=true;}
+ if(st.applied?.shadows!==wantShadows){shadow.intensity=wantShadows?1:0;shadow.needsUpdate=!!wantShadows;}
  /* Polish33: governor shadows off (step>=8/performance) previously
     kept the 2048/1024 map resident (32/8 MiB) unsampled for the
     rest of the flight. Release on the off state; re-enable
@@ -597,7 +576,7 @@ function updateLiveShadows(renderer,L,now,auto,moving){
  const opts=st._cadenceOpts||(st._cadenceOpts={auto:true,moving:false,tier:'balanced',invalidate:false});
  opts.auto=auto;opts.moving=moving;opts.tier=tier;opts.invalidate=delta>.1||!shadow.map;
  const due=st.shadowCadence.sample(now,opts);
- shadow.autoUpdate=!auto;
+ shadow.autoUpdate=false; /* deep-local-157 dirty-only shadow refresh */
  if(due){shadow.needsUpdate=true;const last=st.lastShadowLight||(st.lastShadowLight=[0,0,0,0,0,0]);last[0]=p.x;last[1]=p.y;last[2]=p.z;last[3]=target.x;last[4]=target.y;last[5]=target.z;}
 }
 function endLive(renderer,scene,L){
@@ -605,10 +584,10 @@ function endLive(renderer,scene,L){
  // Materials keep their gated state (next live() reconciles); the
  // renderer-wide target scale does not leak into other scenes.
  if('transmissionResolutionScale' in renderer)renderer.transmissionResolutionScale=1;
- writeSurf(scene,{environment:st.old.environment,environmentIntensity:st.old.environmentIntensity});renderer.toneMappingExposure=st.old.exposure;
- if(renderer.shadowMap){renderer.shadowMap.enabled=st.old.shadows;if(st.old.shadowType!==undefined)renderer.shadowMap.type=st.old.shadowType;}
+ scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;renderer.toneMappingExposure=st.old.exposure;
+ /* deep-local-157 shadowMap enabled/type are constant scene state, never restored/toggled */
  if(st.casters)for(const [o,orig] of st.casters){o.castShadow=orig.cast;o.receiveShadow=orig.receive;}
- if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.castShadow=st.cast;
+ if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.shadow.intensity=0;
   if(st.sun.shadow){const shadow=st.sun.shadow,prior=st.shadowState;
    shadow.autoUpdate=st.shadowAuto;
    /* Polish33: always release the map on mode exit (was only when
@@ -620,7 +599,7 @@ function endLive(renderer,scene,L){
   if(st.added)st.sun.target.removeFromParent();}
  /* Polish33: the live PMREM (24 MiB) was retained after exit for
     instant re-entry, resident through Observation/destination
-    where surfScene never renders. Release it; re-entry reloads
+    where the surface frame never renders. Release it; re-entry reloads
     through the polish23 queue exactly as first entry did. A
     shared QA cinematicEnv is not ours to dispose. */
  if(L.liveSiteEnv){if(L.liveSiteEnv!==L.cinematicEnv){if(L.liveSiteEnv.dispose)L.liveSiteEnv.dispose();else L.liveSiteEnv.texture?.dispose?.();}L.liveSiteEnv=null;}
@@ -634,18 +613,11 @@ function releaseLiveShadowMap(L){
  const shadow=L?.liveSiteLighting?.sun?.shadow;
  return disposeShadowMap(shadow);
 }
-function releaseLiveEnvironment(L,scene){
- let freed=false;
- if(L?.liveSiteEnv&&L.liveSiteEnv!==L.cinematicEnv){if(L.liveSiteEnv.dispose)L.liveSiteEnv.dispose();else L.liveSiteEnv.texture?.dispose?.();freed=true;}
- if(L)L.liveSiteEnv=null;
- if(scene)writeSurf(scene,{environment:null});
- return freed;
-}
 function tuneVehicleSampling(renderer,root){
  const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8),seen=new Set();
  const visit=m=>{if(!m||seen.has(m))return;seen.add(m);for(const key of VEHICLE_TEXTURE_KEYS)if(m[key]){m[key].anisotropy=anis;m[key].needsUpdate=true;}};
  walk98(root,o=>{if(!o.isMesh)return;if(Array.isArray(o.material))for(const m of o.material)visit(m);else visit(o.material);});
 }
 /* deep-local-78: orbital reflection split to universe-orbital-env.js (both worlds); this site stack is Simulation-only. Merge, never overwrite the orbital keys. */
-window.UniverseCinematic=Object.assign(window.UniverseCinematic||{},{apply,live,updateLiveShadows,endLive,releaseLiveShadowMap,releaseLiveEnvironment,reconcileTransmission,tuneVehicleSampling,shadowCaster,detailNormalClone,disposeShadowMap,walkStats98});
+window.UniverseCinematic=Object.assign(window.UniverseCinematic||{},{apply,live,updateLiveShadows,endLive,releaseLiveShadowMap,reconcileTransmission,tuneVehicleSampling,shadowCaster,detailNormalClone,disposeShadowMap,walkStats98});
 })();

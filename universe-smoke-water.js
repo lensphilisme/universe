@@ -93,18 +93,8 @@
 (function () {
 'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -157,9 +147,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -191,9 +179,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -280,9 +266,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -323,9 +307,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -360,9 +342,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -384,8 +364,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -465,6 +444,7 @@ function smokeProfile(input) {
     drive: 0, radiusM: 0, heightM: 0, puffScaleM: 0, opacity: 0,
     density: 0, expansionMps: 0, billow: 0, dust: dust,
     growthM: 0, darkFactor: 0, glowFactor: 0, sunFactor: sunFactor,
+    recirculation: 0, trenchSmoke: 0, dustDrive: 0, baseHeatWm2: 0,
     windEastMps: num(inp.windEastMps, 0), windNorthMps: num(inp.windNorthMps, 0)
   };
   if (throttle <= 0.02 || engines <= 0 || !(vapor > 0)) return off;
@@ -498,6 +478,14 @@ function smokeProfile(input) {
     };
   }
   var growth = cloudGrowthM(ageS);
+  /* deep-local-160 pad recirculation/trench smoke/dust from actual
+   * thrust + conditions (wind, humidity when known). */
+  var _recirc = PLUMES_C ? PLUMES_C.padRecirculation({
+    thrustN: num(inp.thrustN, throttle * engines *
+      (SPINE_C ? SPINE_C.merlinSeaLevelN : 845000)),
+    altitudeM: altitudeM, windEastMps: num(inp.windEastMps, 0),
+    windNorthMps: num(inp.windNorthMps, 0),
+    humidity01: inp.humidity01 }) : null;
   return {
     visible: true, throttle: throttle, engines: engines, altitudeM: altitudeM,
     drive: drive, dust: false,
@@ -529,6 +517,10 @@ function smokeProfile(input) {
     // flame while the exhaust is still on the deck.
     darkFactor: darkFactorForAge(ageS),
     glowFactor: drive * ground, sunFactor: sunFactor,
+    recirculation: _recirc ? _recirc.recirculation : 0,
+    trenchSmoke: _recirc ? _recirc.trenchSmoke : 0,
+    dustDrive: _recirc ? _recirc.dust : 0,
+    baseHeatWm2: _recirc ? _recirc.baseHeatWm2 : 0,
     windEastMps: num(inp.windEastMps, 0), windNorthMps: num(inp.windNorthMps, 0)
   };
 }
@@ -545,6 +537,9 @@ function smokeProfile(input) {
  * 20 C takes 2.59 MJ; heat to the water is a fraction of the exhaust
  * kinetic power, 0.5*mdot*ve^2, with mdot ~ thrust/ve).
  * ------------------------------------------------------------------ */
+/* deep-local-159 spine constant single-sourced. */
+var SPINE_C=(typeof globalThis!=='undefined'&&globalThis.UniverseSpine)?globalThis.UniverseSpine.CONSTANTS:(typeof require==='function'?require('./universe-spine.js').CONSTANTS:null);
+var PLUMES_C=(typeof globalThis!=='undefined'&&globalThis.UniversePlumes)?globalThis.UniversePlumes:(typeof require==='function'?require('./universe-plumes.js'):null); /* deep-local-160 */
 function waterProfile(input) {
   var inp = input || {};
   var throttle = clamp01(num(inp.throttle, 0));
@@ -562,7 +557,7 @@ function waterProfile(input) {
   if (pad <= 0) return off;
   // Exhaust kinetic power ~ 0.5 * mdot * ve^2, mdot ~ thrust/ve:
   // 9 Merlins at full thrust ~ 7.6 MN, ve ~ 2800 m/s sea level.
-  var thrustN = engines * throttle * 845e3; /* actual total thrust: Heavy 27 engines = 22.8 MN, not sqrt-scaled drive */
+  var thrustN = engines * throttle * SPINE_C.merlinSeaLevelN; /* deep-local-159 spine */ /* actual total thrust: Heavy 27 engines = 22.8 MN, not sqrt-scaled drive */
   var ve = 2800;
   var exhaustPowerW = 0.5 * (thrustN / ve) * ve * ve;
   var heatToWaterW = 0.1 * exhaustPowerW;

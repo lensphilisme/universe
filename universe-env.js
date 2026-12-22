@@ -122,6 +122,58 @@ function scatteringCoefficients(options) {
   };
 }
 
+/* deep-local-171 ozone + multiple scattering (one coefficient
+ * source for shell, 168 terminator, 169 extinction). Ozone
+ * Chappuis-band absorption coefficients at 680/550/440 nm and
+ * tent density profile (peak 25 km, half-width 15 km) are the
+ * published Bruneton & Neyret 2008 / Hillaire 2020 clear-air
+ * values, own code: absorptionPerKm is at peak density, the
+ * tent integral is widthKm, so vertical tau = absorption x
+ * width = [0.00975, 0.0282, 0.001275] (green absorbed most:
+ * the deep-blue twilight/zenith). ~300 DU column implied.
+ * Multiple scattering is a labelled second-order approximation,
+ * not a precomputed LUT: diffuse sun field at a sample =
+ * albedo x (1-exp(-tauSun)) x exp(-tauSun/2) (scattered once
+ * on the sun path, escaping at half the extinction rate),
+ * re-scattered isotropically (1/4pi) in the shell shader.
+ * Bounded <=0.385 x albedo, zero when the sun path is clear
+ * (tauSun 0) and decaying slower than the direct beam, so it
+ * fills terminator/twilight without a night glow. Ground
+ * bounce is not modelled separately (named compromise). */
+var OZONE171 = {
+  absorptionPerKm: [0.00065, 0.00188, 0.000085],
+  peakKm: 25, widthKm: 15,
+  tau: [0.00975, 0.0282, 0.001275],
+  source: 'Bruneton-Neyret/Hillaire Chappuis, tent profile'
+};
+function ozoneDensity171(altKm) {
+  var h = num(altKm, NaN);
+  if (!Number.isFinite(h)) return 0;
+  return clamp01(1 - Math.abs(h - OZONE171.peakKm) / OZONE171.widthKm);
+}
+function ozoneTau171() { return OZONE171.tau.slice(); }
+/* Diffuse (once-scattered) sun factor per channel for the
+ * second-order term; tauSun/albedo are RGB arrays. Fail-closed
+ * to 0 on non-finite input: never a fake glow. */
+function multipleScattering171(tauSun, albedo) {
+  if (!Array.isArray(tauSun) || !Array.isArray(albedo)) return [0, 0, 0];
+  return [0, 1, 2].map(function (i) {
+    var t = num(tauSun[i], NaN), a = clamp01(num(albedo[i], 0));
+    if (!Number.isFinite(t) || t <= 0) return 0;
+    var e = Math.exp(-Math.min(t, 80));
+    return a * (1 - e) * Math.sqrt(e);
+  });
+}
+/* Angular-size LOD for the MS term only (distance, never
+ * phase): full inside 3 Earth radii of the centre, fading to
+ * 0.35 at lunar distance (~60 radii) where the limb band is
+ * tens of px; ozone absorption is never faded. */
+function msStrength171(eyeRadii) {
+  var r = num(eyeRadii, NaN);
+  if (!Number.isFinite(r)) return 1;
+  return 1 - 0.65 * smoothstep(3, 60, Math.max(r, 0));
+}
+
 /* Relative optical airmass vs sun elevation (empirical fit, ~1 at zenith,
  * ~5.6 at 10 deg, ~36.5 at the horizon). Infinity at/below the horizon:
  * the direct beam is blocked; twilight is handled in skyColor. */
@@ -317,6 +369,51 @@ function pointShadowFactor(pointKm, bodies, excludeId) {
 var _shadowProbe = { centreKm: null, radiusKm: 0 };
 
 
+/* deep-local-173 regolith photorealism. Audit: Moon data was
+ * already real (LROC globe same source every tier, LOLA DEM,
+ * Apollo 11 NAC DTM/orthophoto); lighting was Lambert (false
+ * limb darkening), opposition only, no earthshine. Hapke-style
+ * r=(w/4)*mu0/(mu0+mu)*H(mu0)H(mu), H=(1+2x)/(1+2x*sqrt(1-w)),
+ * normalised at disc centre; B(g) stays separate, P(g)=1,
+ * roughness S proxied by factor clamp 12. w/strength/earthshine
+ * peak are labelled estimates; earthshine direction is the view
+ * proxy (exact from Earth, approximate in lunar orbit).
+ * Fail-closed: non-finite -> factor 1 / earthshine 0. */
+var REGOLITH173 = {
+  moon: { w: 0.30, strength: 1, earthshine: 0.008 },
+  mercury: { w: 0.25, strength: 0.85, earthshine: 0 },
+  mars: { w: 0.45, strength: 0.55, earthshine: 0, opposition: 0.35 },
+  regolithMoon: { w: 0.35, strength: 0.7, earthshine: 0 },
+  source: 'estimated Hapke-style (LS+H), LROC/LOLA data in tree'
+};
+function hapkeH173(x, w) {
+  var gamma = Math.sqrt(Math.max(0, 1 - clamp01(w)));
+  var xc = Math.max(0, x);
+  return (1 + 2 * xc) / (1 + 2 * xc * gamma);
+}
+function hapkeFactor173(mu0, mu, w, strength) {
+  var a = num(mu0, NaN), b = num(mu, NaN),
+      ww = num(w, NaN), st = num(strength, NaN);
+  if (![a, b, ww, st].every(Number.isFinite) || st <= 0) return 1;
+  ww = clamp(ww, 0.01, 0.95); st = clamp01(st);
+  var m0 = clamp(a, 0, 1), m = clamp(b, 0.02, 1);
+  var norm = 8 / Math.pow(hapkeH173(1, ww), 2);
+  var f = norm / (4 * (m0 + m)) * hapkeH173(m0, ww) * hapkeH173(m, ww);
+  f = clamp(f, 0.3, 12);
+  return 1 + st * (f - 1);
+}
+/* Earthshine multiplier on (directLight colour x albedo):
+ * mu = dot(normal, sun), muEarth = dot(normal, earthDir),
+ * cosG = dot(sunDir, viewDir) phase cosine. */
+function earthshine173(mu, muEarth, cosG, peak) {
+  var a = num(mu, NaN), e = num(muEarth, NaN),
+      c = num(cosG, NaN), pk = num(peak, NaN);
+  if (![a, e, c, pk].every(Number.isFinite) || pk <= 0) return 0;
+  var phase = Math.pow(clamp01((1 - clamp(c, -1, 1)) / 2), 1.5);
+  var night = 1 - smoothstep(-0.10, 0.20, a);
+  return pk * phase * night * clamp01(e);
+}
+
 /* ---- GLSL: one patched variant family for every body material ----
  * Injected at material creation, so the program count is unchanged:
  * each existing MeshStandardMaterial variant (map / no-map /
@@ -338,6 +435,8 @@ var SHADOW_GLSL_COMMON = [
   'uniform float uKmPerLocalUnit;',
   'uniform vec3 uUmbraGlow;',
   'uniform float uOpposition;',
+  'uniform vec2 uRegolith173;',
+  'uniform float uEarthshine173;',
   'uniform float uNightEmissive;',
   'uniform vec4 uOccluders[' + SHADOW_MAX_OCCLUDERS + '];',
   'uniform vec3 uRingNormal;',
@@ -429,6 +528,19 @@ var SHADOW_GLSL_DISC_WRAPPER = [
   '  const in PhysicalMaterial material, inout ReflectedLight reflectedLight){',
   ' float mu = dot(geometryNormal, directLight.direction);',
   ' float s = uSunDiscSin;',
+  /* deep-local-173 earthshine: night side only, phase-derived
+   * (Earth full at new Moon), view-direction proxy for the
+   * Earth direction, blue-grey tint. Scaled by this light's
+   * colour so the earthshine/sunlight ratio is preserved
+   * however many sun lights reach the body. */
+  ' if(uEarthshine173 > 0.0){',
+  '  float cosG173 = clamp(dot(directLight.direction, geometryViewDir), -1.0, 1.0);',
+  '  float ph173 = pow(clamp((1.0 - cosG173) * 0.5, 0.0, 1.0), 1.5);',
+  '  float night173 = 1.0 - smoothstep(-0.10, 0.20, mu);',
+  '  float muE173 = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);',
+  '  reflectedLight.directDiffuse += material.diffuseColor * directLight.color',
+  '    * (uEarthshine173 * ph173 * night173 * muE173) * vec3(0.75, 0.85, 1.0);',
+  ' }',
   ' if(mu <= -s) return;',
   ' vec3 n2 = geometryNormal;',
   ' if(s > 0.0 && mu < s){',
@@ -441,6 +553,21 @@ var SHADOW_GLSL_DISC_WRAPPER = [
   ' }',
   ' RE_Direct_Physical(directLight, geometryPosition, n2, geometryViewDir,',
   '   geometryClearcoatNormal, material, reflectedLight);',
+  /* deep-local-173 Hapke-style regolith (LS + H functions,
+   * normalised at disc centre; see hapkeFactor173 mirror).
+   * Diffuse only: specular and indirect untouched. */
+  ' if(uRegolith173.y > 0.0){',
+  '  float w173 = clamp(uRegolith173.x, 0.01, 0.95);',
+  '  float gam173 = sqrt(max(0.0, 1.0 - w173));',
+  '  float m0173 = clamp(mu, 0.0, 1.0);',
+  '  float m173 = clamp(dot(geometryNormal, geometryViewDir), 0.02, 1.0);',
+  '  float h0173 = (1.0 + 2.0*m0173) / (1.0 + 2.0*m0173*gam173);',
+  '  float hm173 = (1.0 + 2.0*m173) / (1.0 + 2.0*m173*gam173);',
+  '  float h1173 = 3.0 / (1.0 + 2.0*gam173);',
+  '  float f173 = (8.0 / (h1173*h1173)) / (4.0*(m0173+m173)) * h0173 * hm173;',
+  '  f173 = clamp(f173, 0.3, 12.0);',
+  '  reflectedLight.directDiffuse *= 1.0 + clamp(uRegolith173.y, 0.0, 1.0) * (f173 - 1.0);',
+  ' }',
   /* Polish28 opposition surge (Hapke shadow-hiding): regolith bodies
    * brighten sharply near zero phase angle, where the phase angle
    * is between the Sun direction and the view direction — the same
@@ -473,6 +600,8 @@ function makeShadowUniforms(THREE) {
     uKmPerLocalUnit: { value: 1 },
     uUmbraGlow: { value: new THREE.Vector3(0, 0, 0) },
     uOpposition: { value: 0 },
+    uRegolith173: { value: new THREE.Vector2(0, 0) },
+    uEarthshine173: { value: 0 },
     uNightEmissive: { value: 0 },
     uOccluders: { value: occluders },
     uRingNormal: { value: new THREE.Vector3(0, 1, 0) },
@@ -506,7 +635,7 @@ function patchBodyMaterial(material, options) {
   var chunk = (THREE && THREE.ShaderChunk &&
                THREE.ShaderChunk.lights_fragment_begin) || '';
   material.userData.shadowUniforms = uniforms;
-  material.customProgramCacheKey = function () { return 'polish28-sky-v1'; };
+  material.customProgramCacheKey = function () { return 'body-regolith-173'; };
   material.onBeforeCompile = function (shader) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -620,6 +749,76 @@ function starVisibility(magnitude, limitMag) {
 /* Representative magnitude of each HYG display bin (app.js bins:
  * <0, 0-1.5, 1.5-3, 3-4.5, 4.5-6.5). */
 var STAR_BIN_MAG = [-0.5, 0.75, 2.25, 3.75, 5.5];
+
+/* deep-local-169 catalogue sky: OpenNGC extended objects carry a
+ * total V magnitude spread over a real major-axis disc, so their
+ * per-pixel brightness is surface brightness mu (mag/arcmin^2),
+ * not the point-source magnitude. mu = m + 2.5log10(area). The
+ * display alpha reuses the star shoulder exponent (0.16/mag,
+ * flux^0.4) calibrated mu=14.4 (Andromeda) -> 0.05 faint glow;
+ * surface brightness is focal-invariant, so alpha does not grow
+ * on zoom, only the true angular diameter does. No colour is
+ * catalogued for these objects: neutral scotopic grey in app.js,
+ * never a painted type colour. Missing mag/size -> null (the
+ * object is skipped, never fabricated). */
+function deepSkySurfaceBrightness169(mag, sizeArcmin) {
+  var m = num(mag, NaN), d = num(sizeArcmin, NaN);
+  if (!Number.isFinite(m) || !(d > 0)) return null;
+  return m + 2.5 * Math.log10(Math.PI * (d / 2) * (d / 2));
+}
+function deepSkyDisplay169(mag, sizeArcmin, focalPx) {
+  var mu = deepSkySurfaceBrightness169(mag, sizeArcmin);
+  if (mu == null) return null;
+  var f = Math.max(1, num(focalPx, 1000));
+  var diameterPx = sizeArcmin / 60 * D2R * f;
+  return {
+    mu: mu,
+    diameterPx: diameterPx,
+    /* gl_PointSize hardware cap disclosed: discs wider than
+     * 512 device px clip to 512 (only SMC/LMC-class at high
+     * zoom; alpha stays surface-brightness true). */
+    pointPx: clamp(diameterPx, 1.6, 512),
+    alpha: clamp(0.05 * Math.pow(10, -0.16 * (mu - 14.4)), 0.004, 0.6),
+    /* Twilight visibility magnitude: extended glow needs a
+     * darker sky than a point of the same total mag. */
+    visMag: clamp(mu - 8, num(mag, 6.5), 9)
+  };
+}
+/* Continuous star PSF (device px at DPR 1) replacing the five
+ * magnitude bins: Sirius 5.2, mag 3 ~2.8, mag 6.5 floor 1.6.
+ * A PSF footprint, not the star's physical angular disc. */
+function starPsfPx169(mag) {
+  return clamp(5.2 - 0.55 * (num(mag, 6.5) + 1.44), 1.6, 5.2);
+}
+/* Atmospheric extinction of catalogue light by direction:
+ * exp(-tau * airmass * airColumn), tau RGB = the same env
+ * scattering total the 168 terminator uses (Mars/Titan dust
+ * taus from SKY_TAU_RGB). airColumn = exp(-alt/H) of the air
+ * still above the eye (H 8.5 km Earth, 11.1 km Mars); airless
+ * or orbit -> 0, no extinction, same sky climb -> orbit.
+ * Airmass 1/max(cosZ,0.04) capped 25, as in 168. */
+function skyTau169(kind) {
+  if (kind === 'airless') return [0, 0, 0];
+  if (SKY_TAU_RGB[kind]) return SKY_TAU_RGB[kind];
+  /* 171: Earth extinction = Rayleigh+Mie + ozone Chappuis. */
+  var t = scatteringCoefficients({}).tauTotal;
+  return [t[0] + OZONE171.tau[0], t[1] + OZONE171.tau[1],
+          t[2] + OZONE171.tau[2]];
+}
+function skyAirColumn169(altitudeM, kind) {
+  if (kind === 'airless') return 0;
+  var h = kind === 'mars' ? 11100 : 8500;
+  return Math.exp(-Math.max(0, num(altitudeM, 0)) / h);
+}
+function skyExtinction169(cosZenith, airColumn, kind) {
+  var col = clamp01(num(airColumn, 0));
+  if (!col) return [1, 1, 1];
+  var tau = skyTau169(kind);
+  var am = Math.min(1 / Math.max(num(cosZenith, 1), 0.04), 25);
+  return [Math.exp(-tau[0] * am * col),
+          Math.exp(-tau[1] * am * col),
+          Math.exp(-tau[2] * am * col)];
+}
 /* deep-local-125 one sky rig for both worlds: exposure, limiting
  * magnitude and deep-sky (Milky Way/catalogue) visibility from
  * Sun elevation + altitude + body kind. Before, exposure was a
@@ -680,7 +879,10 @@ function skyTau(bodyId) {
   var key = skyTauKey(bodyId);
   var tau = _skyTauCache[key];
   if (!tau) {
-    tau = key ? SKY_TAU_RGB[key] : scatteringCoefficients({}).tauTotal;
+    if (key) tau = SKY_TAU_RGB[key];
+    else { var t0 = scatteringCoefficients({}).tauTotal;
+      tau = [t0[0] + OZONE171.tau[0], t0[1] + OZONE171.tau[1],
+             t0[2] + OZONE171.tau[2]]; } /* 171 ozone */
     _skyTauCache[key] = tau;
   }
   return tau;
@@ -745,6 +947,10 @@ var UniverseEnv = {
   rayleighCoefficient: rayleighCoefficient,
   mieCoefficient: mieCoefficient,
   scatteringCoefficients: scatteringCoefficients,
+  OZONE171: OZONE171, ozoneDensity171: ozoneDensity171,
+  ozoneTau171: ozoneTau171,
+  multipleScattering171: multipleScattering171,
+  msStrength171: msStrength171,
   airmass: airmass,
   starDisplayBrightness: starDisplayBrightness,
   bvTemperatureK: bvTemperatureK,
@@ -752,6 +958,12 @@ var UniverseEnv = {
   limitingMagnitude: limitingMagnitude,
   starVisibility: starVisibility,
   STAR_BIN_MAG: STAR_BIN_MAG,
+  deepSkySurfaceBrightness169: deepSkySurfaceBrightness169,
+  deepSkyDisplay169: deepSkyDisplay169,
+  starPsfPx169: starPsfPx169,
+  skyTau169: skyTau169,
+  skyAirColumn169: skyAirColumn169,
+  skyExtinction169: skyExtinction169,
   skyRig: skyRig,
   SKY_BASE_EXPOSURE: SKY_BASE_EXPOSURE,
   sunTransmittanceRgb: sunTransmittanceRgb,
@@ -761,6 +973,8 @@ var UniverseEnv = {
   eclipseShadow: eclipseShadow,
   shadowCanReach: shadowCanReach,
   pointShadowFactor: pointShadowFactor,
+  REGOLITH173: REGOLITH173, hapkeH173: hapkeH173,
+  hapkeFactor173: hapkeFactor173, earthshine173: earthshine173,
   makeShadowUniforms: makeShadowUniforms,
   patchBodyMaterial: patchBodyMaterial,
   SHADOW_MAX_OCCLUDERS: SHADOW_MAX_OCCLUDERS,

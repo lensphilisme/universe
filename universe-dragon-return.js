@@ -356,6 +356,8 @@ const Components=root.UniverseComponents||
  (typeof require==='function'?require('./universe-components.js'):null);
 const Draco=root.UniverseDraco||
  (typeof require==='function'?require('./universe-draco.js'):null);
+const EntryAero=root.UniverseEntryAero|| /*161*/
+ (typeof require==='function'?require('./universe-entry-aero.js'):null);
 function create(initial,opts={}){
  if(!opts||typeof opts!=='object')opts={}; /* deep-local-101: null opts threw on .profile */
  if(!initial||!Array.isArray(initial.position)||!Array.isArray(initial.velocity)||initial.position.length!==3||initial.velocity.length!==3||![...initial.position,...initial.velocity].every(Number.isFinite))throw Error('Invalid orbital state'); /* deep-local-101 */
@@ -411,6 +413,11 @@ function create(initial,opts={}){
   * command pre-entry. Vented kg recorded, never burned dv. */
  const VENT_TRIGGER_KG=Math.floor(.85*VEHICLE.drogueMaxQM2*VEHICLE.capsuleCdA/G);
  let ventedKg=0,entryMassWarning=null,ventHold=opts.ventHold===true;
+ /* deep-local-160 vent jet rate: the debit is instant in the
+  * solver; the gas jet is shown over a modelled 10 s vent window
+  * at ventKg/10 kg/s, thrust reaction labelled thrustless-unknown
+  * (vent balancing unknown, never a silent force). */
+ let ventRateKgS=0,ventUntilT=-1;
  const entryMassKg=()=>Math.min(dryKg,9500)+fuelKg;
  /* deep-local-102 skip-out vent: entryAt is a first-entry
   * latch (entryElapsed and the single 'entry' event keep
@@ -432,7 +439,7 @@ function create(initial,opts={}){
   const targetFuel=Math.min(1500,Math.max(0,VENT_TRIGGER_KG-Math.min(dryKg,9500)));
   const ventKg=Math.max(0,fuelKg-targetFuel);
   if(!(ventKg>0))return 0;
-  fuelKg-=ventKg;ventedKg+=ventKg;
+  fuelKg-=ventKg;ventedKg+=ventKg;ventRateKgS=ventKg/10;ventUntilT=t+10;
   entryMassWarning='Entry mass '+Math.round(entryMass)+
    ' kg exceeds the parachute envelope (drogue gate 180 m/s, '+
    '12 kPa) — vented '+Math.round(ventKg)+
@@ -542,7 +549,7 @@ function create(initial,opts={}){
    for(const f of debris.fragments)fragments.push({positionM:f.positionM.slice(),velocityMps:f.velocityMps.slice(),massKg:f.massKg,beta:f.beta,phase:f.phase,altitudeM:Math.max(0,norm(f.positionM)-R),speedMps:groundSpeed(f.positionM,f.velocityMps),heatLoadJm2:f.heatLoadJm2,peakHeatWm2:f.peakHeatWm2,glow:f.glow,impactSpeedMps:f.impactSpeedMps});
    debrisSnap={falling:sum.falling,burned:sum.burned,impacted:sum.impacted,total:sum.total,spawnedAt:debris.spawnedAt,fragments};}
   const eventsSnap=[];for(const e of events)eventsSnap.push({...e});
-  return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed,flightPathAngleDeg:Math.asin(clamp(radialSpeed/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{spacecraft:prop.spacecraft||'crew-dragon',jetMode:'aft',dryKg,fuelKg,onboardKg:Math.min(onboardKg0,fuelKg),kitKg:Math.max(0,fuelKg-Math.min(onboardKg0,fuelKg)),ispS,thrustN,availableThrustN,actualThrustN,massFlowKgS,fuelSource,dracoAllocation,ports:dracoAllocation?.ports||Draco?.portSummary(componentHolder)||[]} /* deep-local-101 */,massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure?.includes('breakup')?0:smooth01((t-mainAt)/VEHICLE.mainReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:smooth01((t-drogueAt)/VEHICLE.drogueReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,components:Components?{capsule:Components.summary(capsuleAssembly),trunk:Components.summary(trunkAssembly)}:null /* visual canopy = reefed CdA fraction */,chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',deployQueued:commandChute&&mainAt===null&&!chuteFailed&&!done&&!failure, /* deep-local-101 */ventedKg,entryMassKg:entryMassKg(),entryMassWarning,failure,failedAt,destroyed,debris:debrisSnap,events:eventsSnap};}
+  return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed,flightPathAngleDeg:Math.asin(clamp(radialSpeed/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{spacecraft:prop.spacecraft||'crew-dragon',jetMode:'aft',dryKg,fuelKg,onboardKg:Math.min(onboardKg0,fuelKg),kitKg:Math.max(0,fuelKg-Math.min(onboardKg0,fuelKg)),ispS,thrustN,availableThrustN,actualThrustN,massFlowKgS,fuelSource,dracoAllocation,ports:dracoAllocation?.ports||Draco?.portSummary(componentHolder)||[]} /* deep-local-101 */,massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,densityKgM3:m.rho,entryAero:EntryAero?EntryAero.entryState({densityKgM3:m.rho,speedMps:m.speed,heatWm2:m.heat,qPa:m.q,altitudeM:m.h,aoaDeg:12,orientation:'shield',shieldRemaining}):null,canopy:EntryAero?EntryAero.canopyState({phase:mainAt!==null?'main':drogueAt!==null?'drogue':'capsule',phaseTimeS:mainAt!==null?t-mainAt:drogueAt!==null?t-drogueAt:0,qPa:m.q,canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,contact:!!contact,elapsedS:t,destroyed:chuteFailed}):null, /*161*/peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure?.includes('breakup')?0:smooth01((t-mainAt)/VEHICLE.mainReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:smooth01((t-drogueAt)/VEHICLE.drogueReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,components:Components?{capsule:Components.summary(capsuleAssembly),trunk:Components.summary(trunkAssembly)}:null /* visual canopy = reefed CdA fraction */,chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',deployQueued:commandChute&&mainAt===null&&!chuteFailed&&!done&&!failure, /* deep-local-101 */ventedKg,ventRateKgS:t<=ventUntilT?ventRateKgS:0,ventThrustReaction:'thrustless-unknown',entryMassKg:entryMassKg(),entryMassWarning,failure,failedAt,destroyed,debris:debrisSnap,events:eventsSnap};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  /* Breakup debris, same model as UniversePhysics.breakupDebris
   * (this solver also runs standalone in the flight worker, so it
@@ -607,7 +614,7 @@ function create(initial,opts={}){
     vel[0]=fv0+pos[0]*gS*(h/2);vel[1]=fv1+pos[1]*gS*(h/2);vel[2]=fv2+pos[2]*gS*(h/2);
     const heat=(heat1+heat2)/2;
     f.heatLoadJm2+=heat*h;f.peakHeatWm2=Math.max(f.peakHeatWm2,heat);
-    const target=clamp((Math.log10(Math.max(1,heat))-4)/1.9)*clamp((speed2-800)/4500);
+    const target=EntryAero?EntryAero.shockGlowFor(heat,speed2,.78,0):clamp((Math.log10(Math.max(1,heat))-4)/1.9)*clamp((speed2-800)/4500); /*161*/
     f.glow+=(target-f.glow)*(1-Math.exp(-h/1.8));
     if(f.heatLoadJm2>=f.heatCapacityJm2){f.phase='burned';continue;}
     if(groundClearance(pos,t)<=0){f.phase='impact';
@@ -638,7 +645,7 @@ function create(initial,opts={}){
    * and does not consume; a long decaying graze must not burn
    * the whole shield before the real entry pulse. */
   damage+=dt*(Math.max(0,h-9e4)+3*Math.max(0,h-1.2e7))/SHIELD_CAPACITY_JM2;shieldRemaining=clamp(condition-damage);
-  const targetGlow=clamp((Math.log10(Math.max(1,h))-4.0)/1.9)*clamp((m1.speed-800)/4500);
+  const targetGlow=EntryAero?EntryAero.shockGlowFor(h,m1.speed,1,0):clamp((Math.log10(Math.max(1,h))-4.0)/1.9)*clamp((m1.speed-800)/4500); /*161 scalar hot loop*/
   glow+=(targetGlow-glow)*(1-Math.exp(-dt/1.8));
   if(shieldRemaining<=0&&failure!=='thermal-breakup'&&failure!=='structural-breakup'){failure='thermal-breakup';failedAt=t;phase='breakup';emit('thermal-breakup');spawnDebris();}
   /* Structural limit ~28 g felt load, same as physics solver:
