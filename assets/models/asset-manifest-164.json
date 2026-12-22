@@ -1,0 +1,4844 @@
+{
+ "stamp": "2026-12-21-deep-local-164",
+ "generatedBy": "tools/audit-assets.mjs (own code; Sculta GPL external-only, not run/embedded/copied; FlightGear GPL not copied; Visualize MIT labelling adapted)",
+ "policy": "originals authoritative; unmapped flown node = build failure; lossy variant never replaces hero; LOD admitted only through round-trip + subpixel gate",
+ "assets": [
+  {
+   "id": "falcon-v60",
+   "present": true,
+   "path": "assets/models/falcon-v60",
+   "kind": "glb-parts",
+   "role": "master",
+   "assembly": "stack",
+   "authoritative": true,
+   "flown": true,
+   "bytes": 348943524,
+   "declaredLength": 348943524,
+   "lengthMatches": true,
+   "sha256": "46bfa74f65fecb80efd3ec90ede4f8d4b71f4d74826b0cf8d7329e74483213bc",
+   "declaredSha256": "46bfa74f65fecb80efd3ec90ede4f8d4b71f4d74826b0cf8d7329e74483213bc",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/falcon-v60/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-001.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-002.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-003.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-004.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-005.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-006.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-007.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60/part-008.bin",
+     "size": 13399204,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "https://github.com/mikedh/trimesh",
+   "extensionsUsed": [
+    "KHR_lights_punctual",
+    "KHR_materials_ior",
+    "KHR_materials_unlit",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_specular",
+    "KHR_materials_sheen",
+    "KHR_materials_clearcoat"
+   ],
+   "compressedExtensions": [],
+   "scenes": [
+    "launch_complex",
+    "V46 full textured human reference (static)",
+    "V46 low-poly human reference (static)",
+    "V47 anatomical rig reference - not visible in launch scene",
+    "Imported Raptor — independent visual inspection",
+    "Baba — refined source-proportion visual inspection",
+    "Legacy V56 visual engine cluster — isolated"
+   ],
+   "nodes": 10211,
+   "meshNodes": 4020,
+   "unnamedNodes": 0,
+   "duplicateNames": 724,
+   "meshes": 3157,
+   "primitives": 3192,
+   "materials": 320,
+   "textures": 418,
+   "images": 418,
+   "animations": 42,
+   "skins": 9,
+   "uvPrimitives": 2581,
+   "normalPrimitives": 2771,
+   "tangentPrimitives": 203,
+   "baseColorSlots": 186,
+   "metallicRoughnessSlots": 137,
+   "normalSlots": 129,
+   "occlusionSlots": 2,
+   "emissiveSlots": 10,
+   "instancedTriangles": 5154058,
+   "worldAabb": {
+    "min": [
+     -9.8,
+     -0.24,
+     -12
+    ],
+    "max": [
+     61,
+     70.355,
+     12
+    ],
+    "size": [
+     70.8,
+     70.595,
+     24
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "V45 engineer tablet pivot",
+     "world": [
+      24.1,
+      1.16,
+      -5.44
+     ]
+    },
+    {
+     "name": "V45 engineer head pivot",
+     "world": [
+      24.1,
+      1.65,
+      -5.6
+     ]
+    },
+    {
+     "name": "Lower_support_arm_HINGE",
+     "world": [
+      2.12,
+      36.8,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_-1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Crew_access_arm_HINGE",
+     "world": [
+      2.1,
+      66.85,
+      0
+     ]
+    },
+    {
+     "name": "Crew_arm_pivot",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Tower_Cabinet_Hinge_Details",
+     "world": [
+      0,
+      0.46,
+      0
+     ]
+    },
+    {
+     "name": "V26_Recovery_pack_cover_PIVOT",
+     "world": [
+      14,
+      70.18,
+      0
+     ]
+    },
+    {
+     "name": "Nose_cone_HINGE",
+     "world": [
+      14,
+      69,
+      -0.55
+     ]
+    },
+    {
+     "name": "Side_hatch_HINGE",
+     "world": [
+      12.65,
+      67.35,
+      -0.52
+     ]
+    },
+    {
+     "name": "V45 Astronaut 01 helmet pivot",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 02 helmet pivot",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 03 helmet pivot",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 Astronaut 04 helmet pivot",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "leg_1_HINGE",
+     "world": [
+      12.967,
+      6.33,
+      -1.028
+     ]
+    },
+    {
+     "name": "leg_2_HINGE",
+     "world": [
+      15.026,
+      6.33,
+      -1.033
+     ]
+    },
+    {
+     "name": "leg_3_HINGE",
+     "world": [
+      15.031,
+      6.33,
+      1.026
+     ]
+    },
+    {
+     "name": "leg_4_HINGE",
+     "world": [
+      12.972,
+      6.33,
+      1.031
+     ]
+    },
+    {
+     "name": "grid_fin_1_HINGE",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot_0",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "grid_fin_2_HINGE",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.001_0",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "grid_fin_3_HINGE",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.002_0",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "grid_fin_4_HINGE",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.003_0",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    }
+   ],
+   "pivotCount": 35,
+   "componentManifest": {
+    "mapped": 2245,
+    "excluded": 1660,
+    "unmapped": 115,
+    "unmappedSample": [
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     }
+    ],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:site": 780,
+     "exclude:interior-or-exhibit": 880,
+     "mains": 52,
+     "shell": 30,
+     "nose": 2,
+     "mvac": 4,
+     "octaweb": 11,
+     "feed": 9,
+     "structure": 232,
+     "tank": 4,
+     "interstage": 16,
+     "merlin-9": 204,
+     "merlin-8": 204,
+     "merlin-7": 204,
+     "merlin-6": 204,
+     "merlin-5": 204,
+     "merlin-4": 204,
+     "merlin-3": 204,
+     "merlin-2": 204,
+     "merlin-1": 204,
+     "legs": 33,
+     "grid-fins": 16
+    },
+    "ok": false,
+    "gate": false
+   },
+   "geometry": {
+    "primitives": 3192,
+    "triangles": 3314641,
+    "vertices": 2445868,
+    "degenerate": 136,
+    "boundaryEdges": 876141,
+    "nonManifoldEdges": 61,
+    "watertightPrimitives": 2178,
+    "openPrimitives": 1014,
+    "volumeM3": 39260.156,
+    "areaM2": 73663.513,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 3314641
+  },
+  {
+   "id": "falcon-v60-runtime",
+   "present": true,
+   "path": "assets/models/falcon-v60-runtime",
+   "kind": "glb-parts",
+   "role": "variant",
+   "assembly": "stack",
+   "authoritative": false,
+   "flown": true,
+   "bytes": 157135456,
+   "declaredLength": 157135456,
+   "lengthMatches": true,
+   "sha256": "0deba9e1bcd84661a430df3d3c29b90784e759c004cf5805ad9f6d87ddbd0d9f",
+   "declaredSha256": "0deba9e1bcd84661a430df3d3c29b90784e759c004cf5805ad9f6d87ddbd0d9f",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/falcon-v60-runtime/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-runtime/part-001.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-runtime/part-002.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-runtime/part-003.bin",
+     "size": 31306336,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "https://github.com/mikedh/trimesh",
+   "extensionsUsed": [
+    "KHR_lights_punctual",
+    "KHR_materials_ior",
+    "KHR_materials_unlit",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_specular",
+    "KHR_materials_sheen",
+    "KHR_materials_clearcoat"
+   ],
+   "compressedExtensions": [],
+   "scenes": [
+    "launch_complex",
+    "V46 full textured human reference (static)",
+    "V46 low-poly human reference (static)",
+    "V47 anatomical rig reference - not visible in launch scene",
+    "Imported Raptor — independent visual inspection",
+    "Baba — refined source-proportion visual inspection",
+    "Legacy V56 visual engine cluster — isolated"
+   ],
+   "nodes": 10211,
+   "meshNodes": 4020,
+   "unnamedNodes": 0,
+   "duplicateNames": 724,
+   "meshes": 3157,
+   "primitives": 3192,
+   "materials": 320,
+   "textures": 418,
+   "images": 418,
+   "animations": 42,
+   "skins": 9,
+   "uvPrimitives": 2581,
+   "normalPrimitives": 2771,
+   "tangentPrimitives": 203,
+   "baseColorSlots": 186,
+   "metallicRoughnessSlots": 137,
+   "normalSlots": 129,
+   "occlusionSlots": 2,
+   "emissiveSlots": 10,
+   "instancedTriangles": 5154058,
+   "worldAabb": {
+    "min": [
+     -9.8,
+     -0.24,
+     -12
+    ],
+    "max": [
+     61,
+     70.355,
+     12
+    ],
+    "size": [
+     70.8,
+     70.595,
+     24
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "V45 engineer tablet pivot",
+     "world": [
+      24.1,
+      1.16,
+      -5.44
+     ]
+    },
+    {
+     "name": "V45 engineer head pivot",
+     "world": [
+      24.1,
+      1.65,
+      -5.6
+     ]
+    },
+    {
+     "name": "Lower_support_arm_HINGE",
+     "world": [
+      2.12,
+      36.8,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_-1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Crew_access_arm_HINGE",
+     "world": [
+      2.1,
+      66.85,
+      0
+     ]
+    },
+    {
+     "name": "Crew_arm_pivot",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Tower_Cabinet_Hinge_Details",
+     "world": [
+      0,
+      0.46,
+      0
+     ]
+    },
+    {
+     "name": "V26_Recovery_pack_cover_PIVOT",
+     "world": [
+      14,
+      70.18,
+      0
+     ]
+    },
+    {
+     "name": "Nose_cone_HINGE",
+     "world": [
+      14,
+      69,
+      -0.55
+     ]
+    },
+    {
+     "name": "Side_hatch_HINGE",
+     "world": [
+      12.65,
+      67.35,
+      -0.52
+     ]
+    },
+    {
+     "name": "V45 Astronaut 01 helmet pivot",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 02 helmet pivot",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 03 helmet pivot",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 Astronaut 04 helmet pivot",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "leg_1_HINGE",
+     "world": [
+      12.967,
+      6.33,
+      -1.028
+     ]
+    },
+    {
+     "name": "leg_2_HINGE",
+     "world": [
+      15.026,
+      6.33,
+      -1.033
+     ]
+    },
+    {
+     "name": "leg_3_HINGE",
+     "world": [
+      15.031,
+      6.33,
+      1.026
+     ]
+    },
+    {
+     "name": "leg_4_HINGE",
+     "world": [
+      12.972,
+      6.33,
+      1.031
+     ]
+    },
+    {
+     "name": "grid_fin_1_HINGE",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot_0",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "grid_fin_2_HINGE",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.001_0",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "grid_fin_3_HINGE",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.002_0",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "grid_fin_4_HINGE",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.003_0",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    }
+   ],
+   "pivotCount": 35,
+   "componentManifest": {
+    "mapped": 2245,
+    "excluded": 1660,
+    "unmapped": 115,
+    "unmappedSample": [
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     }
+    ],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:site": 780,
+     "exclude:interior-or-exhibit": 880,
+     "mains": 52,
+     "shell": 30,
+     "nose": 2,
+     "mvac": 4,
+     "octaweb": 11,
+     "feed": 9,
+     "structure": 232,
+     "tank": 4,
+     "interstage": 16,
+     "merlin-9": 204,
+     "merlin-8": 204,
+     "merlin-7": 204,
+     "merlin-6": 204,
+     "merlin-5": 204,
+     "merlin-4": 204,
+     "merlin-3": 204,
+     "merlin-2": 204,
+     "merlin-1": 204,
+     "legs": 33,
+     "grid-fins": 16
+    },
+    "ok": false,
+    "gate": false
+   },
+   "geometry": {
+    "primitives": 3192,
+    "triangles": 3314641,
+    "vertices": 2445868,
+    "degenerate": 136,
+    "boundaryEdges": 876141,
+    "nonManifoldEdges": 61,
+    "watertightPrimitives": 2178,
+    "openPrimitives": 1014,
+    "volumeM3": 39260.156,
+    "areaM2": 73663.513,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 3314641
+  },
+  {
+   "id": "falcon-v60-mobile",
+   "present": true,
+   "path": "assets/models/falcon-v60-mobile",
+   "kind": "glb-parts",
+   "role": "variant",
+   "assembly": "stack",
+   "authoritative": false,
+   "flown": false,
+   "bytes": 107075968,
+   "declaredLength": 107075968,
+   "lengthMatches": true,
+   "sha256": "66d1c83aee0e538e7eb24ec9abe414738acce1e519404de23bdb1144f61c9ea9",
+   "declaredSha256": "66d1c83aee0e538e7eb24ec9abe414738acce1e519404de23bdb1144f61c9ea9",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/falcon-v60-mobile/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-mobile/part-001.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-mobile/part-002.bin",
+     "size": 23189888,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "glTF-Transform v4.5.1",
+   "extensionsUsed": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+   ],
+   "compressedExtensions": [
+    "EXT_meshopt_compression",
+    "KHR_texture_basisu"
+   ],
+   "scenes": [
+    "launch_complex",
+    "V46 full textured human reference (static)",
+    "V46 low-poly human reference (static)",
+    "V47 anatomical rig reference - not visible in launch scene",
+    "Imported Raptor — independent visual inspection",
+    "Baba — refined source-proportion visual inspection",
+    "Legacy V56 visual engine cluster — isolated"
+   ],
+   "nodes": 10211,
+   "meshNodes": 4020,
+   "unnamedNodes": 0,
+   "duplicateNames": 724,
+   "meshes": 3157,
+   "primitives": 3192,
+   "materials": 313,
+   "textures": 328,
+   "images": 418,
+   "animations": 42,
+   "skins": 9,
+   "uvPrimitives": 2581,
+   "normalPrimitives": 2771,
+   "tangentPrimitives": 203,
+   "baseColorSlots": 185,
+   "metallicRoughnessSlots": 136,
+   "normalSlots": 128,
+   "occlusionSlots": 2,
+   "emissiveSlots": 10,
+   "instancedTriangles": 3935081,
+   "worldAabb": {
+    "min": [
+     -9.8,
+     -0.24,
+     -11.974
+    ],
+    "max": [
+     61,
+     70.355,
+     11.974
+    ],
+    "size": [
+     70.8,
+     70.595,
+     23.949
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "V45 engineer tablet pivot",
+     "world": [
+      24.1,
+      1.16,
+      -5.44
+     ]
+    },
+    {
+     "name": "V45 engineer head pivot",
+     "world": [
+      24.1,
+      1.65,
+      -5.6
+     ]
+    },
+    {
+     "name": "Lower_support_arm_HINGE",
+     "world": [
+      2.12,
+      36.8,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_-1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Crew_access_arm_HINGE",
+     "world": [
+      2.1,
+      66.85,
+      0
+     ]
+    },
+    {
+     "name": "Crew_arm_pivot",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Tower_Cabinet_Hinge_Details",
+     "world": [
+      0,
+      0.46,
+      0
+     ]
+    },
+    {
+     "name": "V26_Recovery_pack_cover_PIVOT",
+     "world": [
+      14,
+      70.18,
+      0
+     ]
+    },
+    {
+     "name": "Nose_cone_HINGE",
+     "world": [
+      14,
+      69,
+      -0.55
+     ]
+    },
+    {
+     "name": "Side_hatch_HINGE",
+     "world": [
+      12.65,
+      67.35,
+      -0.52
+     ]
+    },
+    {
+     "name": "V45 Astronaut 01 helmet pivot",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 02 helmet pivot",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 03 helmet pivot",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 Astronaut 04 helmet pivot",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "leg_1_HINGE",
+     "world": [
+      12.967,
+      6.33,
+      -1.028
+     ]
+    },
+    {
+     "name": "leg_2_HINGE",
+     "world": [
+      15.026,
+      6.33,
+      -1.033
+     ]
+    },
+    {
+     "name": "leg_3_HINGE",
+     "world": [
+      15.031,
+      6.33,
+      1.026
+     ]
+    },
+    {
+     "name": "leg_4_HINGE",
+     "world": [
+      12.972,
+      6.33,
+      1.031
+     ]
+    },
+    {
+     "name": "grid_fin_1_HINGE",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot_0",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "grid_fin_2_HINGE",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.001_0",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "grid_fin_3_HINGE",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.002_0",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "grid_fin_4_HINGE",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.003_0",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    }
+   ],
+   "pivotCount": 35,
+   "componentManifest": {
+    "mapped": 2245,
+    "excluded": 1660,
+    "unmapped": 115,
+    "unmappedSample": [
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     }
+    ],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:site": 780,
+     "exclude:interior-or-exhibit": 880,
+     "mains": 52,
+     "shell": 30,
+     "nose": 2,
+     "mvac": 4,
+     "octaweb": 11,
+     "feed": 9,
+     "structure": 232,
+     "tank": 4,
+     "interstage": 16,
+     "merlin-9": 204,
+     "merlin-8": 204,
+     "merlin-7": 204,
+     "merlin-6": 204,
+     "merlin-5": 204,
+     "merlin-4": 204,
+     "merlin-3": 204,
+     "merlin-2": 204,
+     "merlin-1": 204,
+     "legs": 33,
+     "grid-fins": 16
+    },
+    "ok": false,
+    "gate": false
+   },
+   "geometry": {
+    "skipped": "compressed extensions EXT_meshopt_compression,KHR_texture_basisu — geometry stats not decoded, original authoritative"
+   },
+   "triangles": null
+  },
+  {
+   "id": "falcon-v60-compressed",
+   "present": true,
+   "path": "assets/models/falcon-v60-compressed",
+   "kind": "glb-parts",
+   "role": "variant",
+   "assembly": "stack",
+   "authoritative": false,
+   "flown": false,
+   "bytes": 144319272,
+   "declaredLength": 144319272,
+   "lengthMatches": true,
+   "sha256": "a706f40bfaf35eab9ca2ada387d60b6bf927fc92483e3722afe30f2d503dde89",
+   "declaredSha256": "a706f40bfaf35eab9ca2ada387d60b6bf927fc92483e3722afe30f2d503dde89",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/falcon-v60-compressed/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-compressed/part-001.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-compressed/part-002.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/falcon-v60-compressed/part-003.bin",
+     "size": 18490152,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "glTF-Transform v4.5.1",
+   "extensionsUsed": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+   ],
+   "compressedExtensions": [
+    "EXT_meshopt_compression",
+    "KHR_texture_basisu"
+   ],
+   "scenes": [
+    "launch_complex",
+    "V46 full textured human reference (static)",
+    "V46 low-poly human reference (static)",
+    "V47 anatomical rig reference - not visible in launch scene",
+    "Imported Raptor — independent visual inspection",
+    "Baba — refined source-proportion visual inspection",
+    "Legacy V56 visual engine cluster — isolated"
+   ],
+   "nodes": 10211,
+   "meshNodes": 4020,
+   "unnamedNodes": 0,
+   "duplicateNames": 724,
+   "meshes": 3157,
+   "primitives": 3192,
+   "materials": 320,
+   "textures": 328,
+   "images": 418,
+   "animations": 42,
+   "skins": 9,
+   "uvPrimitives": 2581,
+   "normalPrimitives": 2771,
+   "tangentPrimitives": 203,
+   "baseColorSlots": 186,
+   "metallicRoughnessSlots": 137,
+   "normalSlots": 129,
+   "occlusionSlots": 2,
+   "emissiveSlots": 10,
+   "instancedTriangles": 5154058,
+   "worldAabb": {
+    "min": [
+     -9.8,
+     -0.24,
+     -12
+    ],
+    "max": [
+     61,
+     70.355,
+     12
+    ],
+    "size": [
+     70.8,
+     70.595,
+     24
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "V45 engineer tablet pivot",
+     "world": [
+      24.1,
+      1.16,
+      -5.44
+     ]
+    },
+    {
+     "name": "V45 engineer head pivot",
+     "world": [
+      24.1,
+      1.65,
+      -5.6
+     ]
+    },
+    {
+     "name": "Lower_support_arm_HINGE",
+     "world": [
+      2.12,
+      36.8,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_-1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Crew_access_arm_HINGE",
+     "world": [
+      2.1,
+      66.85,
+      0
+     ]
+    },
+    {
+     "name": "Crew_arm_pivot",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Tower_Cabinet_Hinge_Details",
+     "world": [
+      0,
+      0.46,
+      0
+     ]
+    },
+    {
+     "name": "V26_Recovery_pack_cover_PIVOT",
+     "world": [
+      14,
+      70.18,
+      0
+     ]
+    },
+    {
+     "name": "Nose_cone_HINGE",
+     "world": [
+      14,
+      69,
+      -0.55
+     ]
+    },
+    {
+     "name": "Side_hatch_HINGE",
+     "world": [
+      12.65,
+      67.35,
+      -0.52
+     ]
+    },
+    {
+     "name": "V45 Astronaut 01 helmet pivot",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 02 helmet pivot",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 03 helmet pivot",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 Astronaut 04 helmet pivot",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "leg_1_HINGE",
+     "world": [
+      12.967,
+      6.33,
+      -1.028
+     ]
+    },
+    {
+     "name": "leg_2_HINGE",
+     "world": [
+      15.026,
+      6.33,
+      -1.033
+     ]
+    },
+    {
+     "name": "leg_3_HINGE",
+     "world": [
+      15.031,
+      6.33,
+      1.026
+     ]
+    },
+    {
+     "name": "leg_4_HINGE",
+     "world": [
+      12.972,
+      6.33,
+      1.031
+     ]
+    },
+    {
+     "name": "grid_fin_1_HINGE",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot_0",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "grid_fin_2_HINGE",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.001_0",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "grid_fin_3_HINGE",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.002_0",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "grid_fin_4_HINGE",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.003_0",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    }
+   ],
+   "pivotCount": 35,
+   "componentManifest": {
+    "mapped": 2245,
+    "excluded": 1660,
+    "unmapped": 115,
+    "unmappedSample": [
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     }
+    ],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:site": 780,
+     "exclude:interior-or-exhibit": 880,
+     "mains": 52,
+     "shell": 30,
+     "nose": 2,
+     "mvac": 4,
+     "octaweb": 11,
+     "feed": 9,
+     "structure": 232,
+     "tank": 4,
+     "interstage": 16,
+     "merlin-9": 204,
+     "merlin-8": 204,
+     "merlin-7": 204,
+     "merlin-6": 204,
+     "merlin-5": 204,
+     "merlin-4": 204,
+     "merlin-3": 204,
+     "merlin-2": 204,
+     "merlin-1": 204,
+     "legs": 33,
+     "grid-fins": 16
+    },
+    "ok": false,
+    "gate": false
+   },
+   "geometry": {
+    "skipped": "compressed extensions EXT_meshopt_compression,KHR_texture_basisu — geometry stats not decoded, original authoritative"
+   },
+   "triangles": null
+  },
+  {
+   "id": "lunx-booster-v60",
+   "present": true,
+   "path": "assets/models/lunx-booster-v60",
+   "kind": "glb-parts",
+   "role": "partition",
+   "assembly": "core",
+   "authoritative": false,
+   "flown": true,
+   "bytes": 68965716,
+   "declaredLength": 68965716,
+   "lengthMatches": true,
+   "sha256": "1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf",
+   "declaredSha256": "1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/lunx-booster-v60/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/lunx-booster-v60/part-001.bin",
+     "size": 27022676,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "https://github.com/mikedh/trimesh",
+   "extensionsUsed": [
+    "KHR_lights_punctual",
+    "KHR_materials_ior",
+    "KHR_materials_unlit",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_specular",
+    "KHR_materials_sheen",
+    "KHR_materials_clearcoat"
+   ],
+   "compressedExtensions": [],
+   "scenes": [
+    "Original V60 booster"
+   ],
+   "nodes": 4556,
+   "meshNodes": 2053,
+   "unnamedNodes": 0,
+   "duplicateNames": 483,
+   "meshes": 437,
+   "primitives": 445,
+   "materials": 56,
+   "textures": 56,
+   "images": 56,
+   "animations": 18,
+   "skins": 0,
+   "uvPrimitives": 387,
+   "normalPrimitives": 425,
+   "tangentPrimitives": 202,
+   "baseColorSlots": 43,
+   "metallicRoughnessSlots": 43,
+   "normalSlots": 43,
+   "occlusionSlots": 2,
+   "emissiveSlots": 0,
+   "instancedTriangles": 3700414,
+   "worldAabb": {
+    "min": [
+     11.353,
+     4.008,
+     -2.566
+    ],
+    "max": [
+     16.564,
+     52.566,
+     2.564
+    ],
+    "size": [
+     5.211,
+     48.558,
+     5.131
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "leg_1_HINGE",
+     "world": [
+      12.967,
+      6.33,
+      -1.028
+     ]
+    },
+    {
+     "name": "leg_2_HINGE",
+     "world": [
+      15.026,
+      6.33,
+      -1.033
+     ]
+    },
+    {
+     "name": "leg_3_HINGE",
+     "world": [
+      15.031,
+      6.33,
+      1.026
+     ]
+    },
+    {
+     "name": "leg_4_HINGE",
+     "world": [
+      12.972,
+      6.33,
+      1.031
+     ]
+    },
+    {
+     "name": "grid_fin_1_HINGE",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot_0",
+     "world": [
+      12.639,
+      48.18,
+      -1.355
+     ]
+    },
+    {
+     "name": "grid_fin_2_HINGE",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.001_0",
+     "world": [
+      15.354,
+      48.18,
+      -1.361
+     ]
+    },
+    {
+     "name": "grid_fin_3_HINGE",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.002_0",
+     "world": [
+      15.36,
+      48.18,
+      1.354
+     ]
+    },
+    {
+     "name": "grid_fin_4_HINGE",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    },
+    {
+     "name": "Falcon_grid fin pivot.003_0",
+     "world": [
+      12.645,
+      48.18,
+      1.36
+     ]
+    }
+   ],
+   "pivotCount": 12,
+   "componentManifest": {
+    "mapped": 2038,
+    "excluded": 15,
+    "unmapped": 0,
+    "unmappedSample": [],
+    "unknownComponent": [],
+    "counts": {
+     "interstage": 16,
+     "exclude:interior-or-exhibit": 15,
+     "feed": 8,
+     "structure": 117,
+     "merlin-9": 204,
+     "merlin-8": 204,
+     "merlin-7": 204,
+     "merlin-6": 204,
+     "merlin-5": 204,
+     "merlin-4": 204,
+     "merlin-3": 204,
+     "merlin-2": 204,
+     "merlin-1": 204,
+     "octaweb": 10,
+     "tank": 2,
+     "legs": 33,
+     "grid-fins": 16
+    },
+    "ok": true,
+    "gate": true
+   },
+   "geometry": {
+    "primitives": 445,
+    "triangles": 559430,
+    "vertices": 627316,
+    "degenerate": 0,
+    "boundaryEdges": 375470,
+    "nonManifoldEdges": 14,
+    "watertightPrimitives": 159,
+    "openPrimitives": 286,
+    "volumeM3": 36304,
+    "areaM2": 56421.982,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 559430
+  },
+  {
+   "id": "lunx-upper-v60",
+   "present": true,
+   "path": "assets/models/lunx-upper-v60",
+   "kind": "glb-parts",
+   "role": "partition",
+   "assembly": "upper",
+   "authoritative": false,
+   "flown": true,
+   "bytes": 78370272,
+   "declaredLength": 78370272,
+   "lengthMatches": true,
+   "sha256": "947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78",
+   "declaredSha256": "947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/lunx-upper-v60/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/lunx-upper-v60/part-001.bin",
+     "size": 36427232,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "https://github.com/mikedh/trimesh",
+   "extensionsUsed": [
+    "KHR_lights_punctual",
+    "KHR_materials_ior",
+    "KHR_materials_unlit",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_specular",
+    "KHR_materials_sheen",
+    "KHR_materials_clearcoat"
+   ],
+   "compressedExtensions": [],
+   "scenes": [
+    "Original V60 upper"
+   ],
+   "nodes": 1390,
+   "meshNodes": 1084,
+   "unnamedNodes": 0,
+   "duplicateNames": 60,
+   "meshes": 1066,
+   "primitives": 1082,
+   "materials": 99,
+   "textures": 84,
+   "images": 84,
+   "animations": 16,
+   "skins": 8,
+   "uvPrimitives": 956,
+   "normalPrimitives": 1067,
+   "tangentPrimitives": 0,
+   "baseColorSlots": 44,
+   "metallicRoughnessSlots": 22,
+   "normalSlots": 23,
+   "occlusionSlots": 2,
+   "emissiveSlots": 9,
+   "instancedTriangles": 1259932,
+   "worldAabb": {
+    "min": [
+     11.173,
+     47.859,
+     -2.503
+    ],
+    "max": [
+     16.483,
+     70.355,
+     2.503
+    ],
+    "size": [
+     5.31,
+     22.496,
+     5.007
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "V26_Recovery_pack_cover_PIVOT",
+     "world": [
+      14,
+      70.18,
+      0
+     ]
+    },
+    {
+     "name": "Nose_cone_HINGE",
+     "world": [
+      14,
+      69,
+      -0.55
+     ]
+    },
+    {
+     "name": "Side_hatch_HINGE",
+     "world": [
+      12.65,
+      67.35,
+      -0.52
+     ]
+    },
+    {
+     "name": "V45 Astronaut 01 helmet pivot",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 02 helmet pivot",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 03 helmet pivot",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 Astronaut 04 helmet pivot",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    }
+   ],
+   "pivotCount": 15,
+   "componentManifest": {
+    "mapped": 207,
+    "excluded": 877,
+    "unmapped": 0,
+    "unmappedSample": [],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:interior-or-exhibit": 865,
+     "mains": 52,
+     "shell": 30,
+     "nose": 2,
+     "exclude:site": 12,
+     "mvac": 4,
+     "octaweb": 1,
+     "feed": 1,
+     "structure": 115,
+     "tank": 2
+    },
+    "ok": true,
+    "gate": true
+   },
+   "geometry": {
+    "primitives": 1082,
+    "triangles": 1204408,
+    "vertices": 656811,
+    "degenerate": 6,
+    "boundaryEdges": 22454,
+    "nonManifoldEdges": 8,
+    "watertightPrimitives": 963,
+    "openPrimitives": 119,
+    "volumeM3": 164.773,
+    "areaM2": 1079.711,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 1204408
+  },
+  {
+   "id": "lunx-dragon-v60",
+   "present": true,
+   "path": "assets/models/lunx-dragon-v60",
+   "kind": "glb-parts",
+   "role": "partition",
+   "assembly": "capsule",
+   "authoritative": false,
+   "flown": true,
+   "bytes": 53493624,
+   "declaredLength": 53493624,
+   "lengthMatches": true,
+   "sha256": "087aabd43786a77942d9a3b6366123180f6d8a390abc313d7cb87a0e2cf34d29",
+   "declaredSha256": "087aabd43786a77942d9a3b6366123180f6d8a390abc313d7cb87a0e2cf34d29",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/lunx-dragon-v60/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/lunx-dragon-v60/part-001.bin",
+     "size": 11550584,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "https://github.com/mikedh/trimesh",
+   "extensionsUsed": [
+    "KHR_lights_punctual",
+    "KHR_materials_ior",
+    "KHR_materials_unlit",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_specular",
+    "KHR_materials_sheen",
+    "KHR_materials_clearcoat"
+   ],
+   "compressedExtensions": [],
+   "scenes": [
+    "Original V60 isolated Crew Dragon"
+   ],
+   "nodes": 1241,
+   "meshNodes": 950,
+   "unnamedNodes": 0,
+   "duplicateNames": 47,
+   "meshes": 932,
+   "primitives": 944,
+   "materials": 84,
+   "textures": 57,
+   "images": 57,
+   "animations": 16,
+   "skins": 8,
+   "uvPrimitives": 836,
+   "normalPrimitives": 929,
+   "tangentPrimitives": 0,
+   "baseColorSlots": 35,
+   "metallicRoughnessSlots": 13,
+   "normalSlots": 14,
+   "occlusionSlots": 0,
+   "emissiveSlots": 9,
+   "instancedTriangles": 1167384,
+   "worldAabb": {
+    "min": [
+     11.516,
+     62.51,
+     -2.484
+    ],
+    "max": [
+     16.483,
+     70.355,
+     2.484
+    ],
+    "size": [
+     4.967,
+     7.845,
+     4.968
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "V26_Recovery_pack_cover_PIVOT",
+     "world": [
+      14,
+      70.18,
+      0
+     ]
+    },
+    {
+     "name": "Nose_cone_HINGE",
+     "world": [
+      14,
+      69,
+      -0.55
+     ]
+    },
+    {
+     "name": "Side_hatch_HINGE",
+     "world": [
+      12.65,
+      67.35,
+      -0.52
+     ]
+    },
+    {
+     "name": "V45 Astronaut 01 helmet pivot",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.3,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 02 helmet pivot",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.7,
+      67.16,
+      -0.749
+     ]
+    },
+    {
+     "name": "V45 Astronaut 03 helmet pivot",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      13.37,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 Astronaut 04 helmet pivot",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    },
+    {
+     "name": "V45 helmet side hinge",
+     "world": [
+      14.63,
+      67.398,
+      0.256
+     ]
+    }
+   ],
+   "pivotCount": 15,
+   "componentManifest": {
+    "mapped": 84,
+    "excluded": 866,
+    "unmapped": 0,
+    "unmappedSample": [],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:interior-or-exhibit": 854,
+     "mains": 52,
+     "shell": 30,
+     "nose": 2,
+     "exclude:site": 12
+    },
+    "ok": true,
+    "gate": true
+   },
+   "geometry": {
+    "primitives": 944,
+    "triangles": 1111860,
+    "vertices": 608655,
+    "degenerate": 6,
+    "boundaryEdges": 19828,
+    "nonManifoldEdges": 0,
+    "watertightPrimitives": 836,
+    "openPrimitives": 108,
+    "volumeM3": 75.989,
+    "areaM2": 488.43,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 1111860
+  },
+  {
+   "id": "lunx-site-v60",
+   "present": true,
+   "path": "assets/models/lunx-site-v60",
+   "kind": "glb-parts",
+   "role": "partition",
+   "assembly": "site",
+   "authoritative": false,
+   "flown": false,
+   "bytes": 24202780,
+   "declaredLength": 24202780,
+   "lengthMatches": true,
+   "sha256": "136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b",
+   "declaredSha256": "136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/lunx-site-v60/part-000.bin",
+     "size": 24202780,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "https://github.com/mikedh/trimesh",
+   "extensionsUsed": [
+    "KHR_lights_punctual",
+    "KHR_materials_ior",
+    "KHR_materials_unlit",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_specular",
+    "KHR_materials_sheen",
+    "KHR_materials_clearcoat"
+   ],
+   "compressedExtensions": [],
+   "scenes": [
+    "Original V60 site"
+   ],
+   "nodes": 1072,
+   "meshNodes": 883,
+   "unnamedNodes": 0,
+   "duplicateNames": 32,
+   "meshes": 883,
+   "primitives": 883,
+   "materials": 63,
+   "textures": 49,
+   "images": 49,
+   "animations": 14,
+   "skins": 0,
+   "uvPrimitives": 578,
+   "normalPrimitives": 562,
+   "tangentPrimitives": 0,
+   "baseColorSlots": 23,
+   "metallicRoughnessSlots": 15,
+   "normalSlots": 11,
+   "occlusionSlots": 0,
+   "emissiveSlots": 0,
+   "instancedTriangles": 193712,
+   "worldAabb": {
+    "min": [
+     -9.8,
+     -0.24,
+     -12
+    ],
+    "max": [
+     61,
+     70.15,
+     12
+    ],
+    "size": [
+     70.8,
+     70.39,
+     24
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [
+    {
+     "name": "V45 engineer tablet pivot",
+     "world": [
+      24.1,
+      1.16,
+      -5.44
+     ]
+    },
+    {
+     "name": "V45 engineer head pivot",
+     "world": [
+      24.1,
+      1.65,
+      -5.6
+     ]
+    },
+    {
+     "name": "Lower_support_arm_HINGE",
+     "world": [
+      2.12,
+      36.8,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_-1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Arm_hinge_1",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Crew_access_arm_HINGE",
+     "world": [
+      2.1,
+      66.85,
+      0
+     ]
+    },
+    {
+     "name": "Crew_arm_pivot",
+     "world": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Tower_Cabinet_Hinge_Details",
+     "world": [
+      0,
+      0.46,
+      0
+     ]
+    }
+   ],
+   "pivotCount": 8,
+   "componentManifest": {
+    "mapped": 0,
+    "excluded": 768,
+    "unmapped": 115,
+    "unmappedSample": [
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_center_mark",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_center_mark"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     },
+     {
+      "name": "V26_Landing_zone_ring",
+      "path": "/world/V26_Landing_zone_visual_ASSEMBLY/V26_Landing_zone_ring"
+     }
+    ],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:site": 768
+    },
+    "ok": false,
+    "gate": false
+   },
+   "geometry": {
+    "primitives": 883,
+    "triangles": 193712,
+    "vertices": 123888,
+    "degenerate": 0,
+    "boundaryEdges": 20818,
+    "nonManifoldEdges": 0,
+    "watertightPrimitives": 519,
+    "openPrimitives": 364,
+    "volumeM3": 1305.41,
+    "areaM2": 9416.088,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 193712
+  },
+  {
+   "id": "launchpad",
+   "present": true,
+   "path": "assets/models/launchpad",
+   "kind": "glb-parts",
+   "role": "site",
+   "assembly": "site",
+   "authoritative": false,
+   "flown": false,
+   "bytes": 49223152,
+   "declaredLength": 49223152,
+   "lengthMatches": true,
+   "sha256": "64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022",
+   "declaredSha256": "64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022",
+   "shaMatches": true,
+   "parts": [
+    {
+     "path": "assets/models/launchpad/part-000.bin",
+     "size": 41943040,
+     "sizeMatches": true
+    },
+    {
+     "path": "assets/models/launchpad/part-001.bin",
+     "size": 7280112,
+     "sizeMatches": true
+    }
+   ],
+   "gltfVersion": "2.0",
+   "generator": "forma-strongback-merge",
+   "extensionsUsed": [
+    "KHR_mesh_quantization"
+   ],
+   "compressedExtensions": [],
+   "scenes": [
+    null
+   ],
+   "nodes": 2875,
+   "meshNodes": 1169,
+   "unnamedNodes": 0,
+   "duplicateNames": 225,
+   "meshes": 206,
+   "primitives": 214,
+   "materials": 191,
+   "textures": 80,
+   "images": 80,
+   "animations": 0,
+   "skins": 0,
+   "uvPrimitives": 40,
+   "normalPrimitives": 214,
+   "tangentPrimitives": 0,
+   "baseColorSlots": 37,
+   "metallicRoughnessSlots": 22,
+   "normalSlots": 27,
+   "occlusionSlots": 0,
+   "emissiveSlots": 0,
+   "instancedTriangles": 2758343,
+   "worldAabb": {
+    "min": [
+     -35973.148,
+     -65592.194,
+     -29479.205
+    ],
+    "max": [
+     35941.161,
+     65595.345,
+     29495.255
+    ],
+    "size": [
+     71914.309,
+     131187.539,
+     58974.46
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [],
+   "pivotCount": 0,
+   "componentManifest": {
+    "mapped": 14,
+    "excluded": 47,
+    "unmapped": 1108,
+    "unmappedSample": [
+     {
+      "name": "Mesh",
+      "path": "/env_dl_pickup/Mesh"
+     },
+     {
+      "name": "Mesh",
+      "path": "/env_dl_office_container/Mesh"
+     },
+     {
+      "name": "Mesh",
+      "path": "/env_dl_generator_2/Mesh"
+     },
+     {
+      "name": "Mesh",
+      "path": "/env_dl_generator_1/Mesh"
+     },
+     {
+      "name": "Mesh",
+      "path": "/env_dl_forklift/Mesh"
+     }
+    ],
+    "unknownComponent": [],
+    "counts": {
+     "exclude:site": 47,
+     "tank": 14
+    },
+    "ok": false,
+    "gate": false
+   },
+   "geometry": {
+    "primitives": 214,
+    "triangles": 319769,
+    "vertices": 451379,
+    "degenerate": 2,
+    "boundaryEdges": 401865,
+    "nonManifoldEdges": 32,
+    "watertightPrimitives": 0,
+    "openPrimitives": 214,
+    "volumeM3": -7937.143,
+    "areaM2": 62949.816,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 319769
+  },
+  {
+   "id": "dragon-propulsion",
+   "present": true,
+   "path": "assets/models/dragon-propulsion.glb",
+   "kind": "glb",
+   "role": "overlay",
+   "assembly": "capsule",
+   "authoritative": false,
+   "flown": true,
+   "bytes": 128792,
+   "declaredLength": 128792,
+   "lengthMatches": true,
+   "sha256": "732561834670743c1c6fd8cde5134e7f6ff8b4fdef10555565d14b26e451d43f",
+   "declaredSha256": null,
+   "shaMatches": null,
+   "gltfVersion": "2.0",
+   "generator": "Universe • Crew Dragon quad overlay",
+   "extensionsUsed": [],
+   "compressedExtensions": [],
+   "scenes": [
+    null
+   ],
+   "nodes": 33,
+   "meshNodes": 29,
+   "unnamedNodes": 0,
+   "duplicateNames": 0,
+   "meshes": 3,
+   "primitives": 3,
+   "materials": 3,
+   "textures": 0,
+   "images": 0,
+   "animations": 0,
+   "skins": 0,
+   "uvPrimitives": 0,
+   "normalPrimitives": 3,
+   "tangentPrimitives": 0,
+   "baseColorSlots": 0,
+   "metallicRoughnessSlots": 0,
+   "normalSlots": 0,
+   "occlusionSlots": 0,
+   "emissiveSlots": 0,
+   "instancedTriangles": 64608,
+   "worldAabb": {
+    "min": [
+     -1.875,
+     -1.673,
+     0.248
+    ],
+    "max": [
+     1.875,
+     1.673,
+     1.798
+    ],
+    "size": [
+     3.75,
+     3.346,
+     1.55
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [],
+   "pivotCount": 0,
+   "componentManifest": {
+    "mapped": 29,
+    "excluded": 0,
+    "unmapped": 0,
+    "unmappedSample": [],
+    "unknownComponent": [],
+    "counts": {
+     "shell": 5,
+     "quad4_draco_tan_pos": 1,
+     "quad4_draco_tan_neg": 1,
+     "quad4_draco_axial_fore": 1,
+     "quad4_draco_axial_aft": 1,
+     "quad4_superdraco_b": 1,
+     "quad4_superdraco_a": 1,
+     "quad3_draco_tan_pos": 1,
+     "quad3_draco_tan_neg": 1,
+     "quad3_draco_axial_fore": 1,
+     "quad3_draco_axial_aft": 1,
+     "quad3_superdraco_b": 1,
+     "quad3_superdraco_a": 1,
+     "quad2_draco_tan_pos": 1,
+     "quad2_draco_tan_neg": 1,
+     "quad2_draco_axial_fore": 1,
+     "quad2_draco_axial_aft": 1,
+     "quad2_superdraco_b": 1,
+     "quad2_superdraco_a": 1,
+     "quad1_draco_tan_pos": 1,
+     "quad1_draco_tan_neg": 1,
+     "quad1_draco_axial_fore": 1,
+     "quad1_draco_axial_aft": 1,
+     "quad1_superdraco_b": 1,
+     "quad1_superdraco_a": 1
+    },
+    "ok": true,
+    "gate": true
+   },
+   "geometry": {
+    "primitives": 3,
+    "triangles": 4272,
+    "vertices": 2316,
+    "degenerate": 60,
+    "boundaryEdges": 412,
+    "nonManifoldEdges": 0,
+    "watertightPrimitives": 0,
+    "openPrimitives": 3,
+    "volumeM3": 5.669,
+    "areaM2": 34.069,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 4272
+  },
+  {
+   "id": "flame-plume",
+   "present": true,
+   "path": "assets/flame-plume.glb",
+   "kind": "glb",
+   "role": "effect",
+   "assembly": "effect",
+   "authoritative": false,
+   "flown": false,
+   "bytes": 204084,
+   "declaredLength": 204084,
+   "lengthMatches": true,
+   "sha256": "d24713d60305dc3cf1226941867125df952a7a4778c1f97e44e12d9ac812d006",
+   "declaredSha256": null,
+   "shaMatches": null,
+   "gltfVersion": "2.0",
+   "generator": "build-flame-plume-glb.mjs (BlendSwap-equivalent plume)",
+   "extensionsUsed": [],
+   "compressedExtensions": [],
+   "scenes": [
+    null
+   ],
+   "nodes": 3,
+   "meshNodes": 3,
+   "unnamedNodes": 0,
+   "duplicateNames": 0,
+   "meshes": 3,
+   "primitives": 3,
+   "materials": 3,
+   "textures": 1,
+   "images": 1,
+   "animations": 0,
+   "skins": 0,
+   "uvPrimitives": 3,
+   "normalPrimitives": 3,
+   "tangentPrimitives": 0,
+   "baseColorSlots": 3,
+   "metallicRoughnessSlots": 0,
+   "normalSlots": 0,
+   "occlusionSlots": 0,
+   "emissiveSlots": 0,
+   "instancedTriangles": 3072,
+   "worldAabb": {
+    "min": [
+     -1.21,
+     -0.5,
+     -1.111
+    ],
+    "max": [
+     1.252,
+     0.5,
+     1.105
+    ],
+    "size": [
+     2.462,
+     1,
+     2.216
+    ]
+   },
+   "units": "metres (glTF convention); bounds consistent with authored stack height, not a units proof",
+   "axes": "+Y up (glTF convention); stack axis along +Y in bounds",
+   "pivots": [],
+   "pivotCount": 0,
+   "componentManifest": {
+    "mapped": 1,
+    "excluded": 0,
+    "unmapped": 2,
+    "unmappedSample": [
+     {
+      "name": "flame plume sheath",
+      "path": "/flame plume sheath"
+     },
+     {
+      "name": "flame plume outer",
+      "path": "/flame plume outer"
+     }
+    ],
+    "unknownComponent": [],
+    "counts": {
+     "structure": 1
+    },
+    "ok": false,
+    "gate": false
+   },
+   "geometry": {
+    "primitives": 3,
+    "triangles": 3072,
+    "vertices": 1675,
+    "degenerate": 0,
+    "boundaryEdges": 272,
+    "nonManifoldEdges": 0,
+    "watertightPrimitives": 0,
+    "openPrimitives": 3,
+    "volumeM3": -3.539,
+    "areaM2": 16.942,
+    "skipped": [],
+    "space": "local primitive space; node matrices may scale volume/area (booster local coords are matrix-scaled)"
+   },
+   "triangles": 3072
+  },
+  {
+   "id": "service-module",
+   "present": false,
+   "path": null,
+   "role": "modelled-kit",
+   "assembly": "service",
+   "note": "no GLB in tree; modelled kit only, hull estimated",
+   "hull": {
+    "id": "service",
+    "assembly": "service",
+    "componentId": "structure",
+    "shape": "capsule",
+    "a": [
+     0,
+     58.5,
+     0
+    ],
+    "b": [
+     0,
+     62.2,
+     0
+    ],
+    "r": 2,
+    "kind": "estimated",
+    "note": "no GLB; ESM-class modelled kit dimensions"
+   }
+  }
+ ],
+ "roundTripDiffsVsMaster": {
+  "falcon-v60-runtime": {
+   "lossless": true,
+   "losses": [],
+   "deltas": {
+    "nodes": 0,
+    "meshes": 0,
+    "materials": 0,
+    "textures": 0,
+    "images": 0,
+    "animations": 0,
+    "uvPrimitives": 0,
+    "normalPrimitives": 0,
+    "baseColorSlots": 0,
+    "metallicRoughnessSlots": 0,
+    "normalSlots": 0,
+    "occlusionSlots": 0,
+    "emissiveSlots": 0,
+    "triangles": 0
+   },
+   "boundsDriftM": 0,
+   "admittedForHero": true,
+   "policy": "original authoritative; lossy copy never replaces hero"
+  },
+  "falcon-v60-mobile": {
+   "lossless": false,
+   "losses": [
+    "materials 320->313",
+    "textures 418->328",
+    "baseColorSlots 186->185",
+    "metallicRoughnessSlots 137->136",
+    "normalSlots 129->128",
+    "boundsDriftM 0.026 > 0.02"
+   ],
+   "deltas": {
+    "nodes": 0,
+    "meshes": 0,
+    "materials": -7,
+    "textures": -90,
+    "images": 0,
+    "animations": 0,
+    "uvPrimitives": 0,
+    "normalPrimitives": 0,
+    "baseColorSlots": -1,
+    "metallicRoughnessSlots": -1,
+    "normalSlots": -1,
+    "occlusionSlots": 0,
+    "emissiveSlots": 0
+   },
+   "boundsDriftM": 0.0259999999999998,
+   "admittedForHero": false,
+   "policy": "original authoritative; lossy copy never replaces hero"
+  },
+  "falcon-v60-compressed": {
+   "lossless": false,
+   "losses": [
+    "textures 418->328"
+   ],
+   "deltas": {
+    "nodes": 0,
+    "meshes": 0,
+    "materials": 0,
+    "textures": -90,
+    "images": 0,
+    "animations": 0,
+    "uvPrimitives": 0,
+    "normalPrimitives": 0,
+    "baseColorSlots": 0,
+    "metallicRoughnessSlots": 0,
+    "normalSlots": 0,
+    "occlusionSlots": 0,
+    "emissiveSlots": 0
+   },
+   "boundsDriftM": 0,
+   "admittedForHero": false,
+   "policy": "original authoritative; lossy copy never replaces hero"
+  }
+ },
+ "partitions": {
+  "lunx-booster-v60": {
+   "subsetOf": "falcon-v60",
+   "nodes": 4556,
+   "meshNodes": 2053,
+   "triangles": 559430
+  },
+  "lunx-upper-v60": {
+   "subsetOf": "falcon-v60",
+   "nodes": 1390,
+   "meshNodes": 1084,
+   "triangles": 1204408
+  },
+  "lunx-dragon-v60": {
+   "subsetOf": "falcon-v60",
+   "nodes": 1241,
+   "meshNodes": 950,
+   "triangles": 1111860
+  },
+  "lunx-site-v60": {
+   "subsetOf": "falcon-v60",
+   "nodes": 1072,
+   "meshNodes": 883,
+   "triangles": 193712
+  }
+ },
+ "lodTrial": {
+  "asset": "dragon-propulsion",
+  "originalTriangles": 2592,
+  "trials": [
+   {
+    "cellM": 0.02,
+    "keptTriangles": 2500,
+    "removedTriangles": 92,
+    "errorM": 0.001414,
+    "errorPxAt100m": 0.012728,
+    "gateOk": true,
+    "reason": "admitted: lossless slots, subpixel error"
+   },
+   {
+    "cellM": 0.05,
+    "keptTriangles": 2492,
+    "removedTriangles": 100,
+    "errorM": 0.049706,
+    "errorPxAt100m": 0.447357,
+    "gateOk": true,
+    "reason": "admitted: lossless slots, subpixel error"
+   },
+   {
+    "cellM": 0.1,
+    "keptTriangles": 2008,
+    "removedTriangles": 584,
+    "errorM": 0.136015,
+    "errorPxAt100m": 1.224133,
+    "gateOk": false,
+    "reason": "rejected: silhouette error/span over gate"
+   }
+  ],
+  "policy": "derived indices only; original vertices/UV/materials unchanged; no file replaced"
+ },
+ "hulls": [
+  {
+   "id": "core",
+   "assembly": "core",
+   "componentId": "structure",
+   "shape": "capsule",
+   "a": [
+    0,
+    0,
+    0
+   ],
+   "b": [
+    0,
+    42.6,
+    0
+   ],
+   "r": 1.83,
+   "kind": "known"
+  },
+  {
+   "id": "interstage",
+   "assembly": "core",
+   "componentId": "interstage",
+   "shape": "capsule",
+   "a": [
+    0,
+    42.6,
+    0
+   ],
+   "b": [
+    0,
+    48.56,
+    0
+   ],
+   "r": 1.83,
+   "kind": "known"
+  },
+  {
+   "id": "stage2",
+   "assembly": "stage2",
+   "componentId": "structure",
+   "shape": "capsule",
+   "a": [
+    0,
+    43.85,
+    0
+   ],
+   "b": [
+    0,
+    58.5,
+    0
+   ],
+   "r": 1.83,
+   "kind": "known"
+  },
+  {
+   "id": "trunk",
+   "assembly": "trunk",
+   "componentId": "structure",
+   "shape": "capsule",
+   "a": [
+    0,
+    58.5,
+    0
+   ],
+   "b": [
+    0,
+    62.2,
+    0
+   ],
+   "r": 1.85,
+   "kind": "estimated",
+   "note": "no named trunk nodes in GLB; split from Dragon bounds"
+  },
+  {
+   "id": "capsule",
+   "assembly": "capsule",
+   "componentId": "shell",
+   "shape": "capsule",
+   "a": [
+    0,
+    62.2,
+    0
+   ],
+   "b": [
+    0,
+    66.35,
+    0
+   ],
+   "r": 1.85,
+   "kind": "known"
+  },
+  {
+   "id": "heat-shield",
+   "assembly": "capsule",
+   "componentId": "heat-shield",
+   "shape": "disc",
+   "a": [
+    0,
+    62.2,
+    0
+   ],
+   "b": [
+    0,
+    62.45,
+    0
+   ],
+   "r": 1.85,
+   "kind": "known"
+  },
+  {
+   "id": "nose",
+   "assembly": "capsule",
+   "componentId": "nose",
+   "shape": "capsule",
+   "a": [
+    0,
+    64.5,
+    0
+   ],
+   "b": [
+    0,
+    66.35,
+    0
+   ],
+   "r": 0.85,
+   "kind": "estimated"
+  },
+  {
+   "id": "chute-bay",
+   "assembly": "capsule",
+   "componentId": "parachute-compartment",
+   "shape": "capsule",
+   "a": [
+    0,
+    64.9,
+    0
+   ],
+   "b": [
+    0,
+    65.9,
+    0
+   ],
+   "r": 1.15,
+   "kind": "estimated"
+  },
+  {
+   "id": "service",
+   "assembly": "service",
+   "componentId": "structure",
+   "shape": "capsule",
+   "a": [
+    0,
+    58.5,
+    0
+   ],
+   "b": [
+    0,
+    62.2,
+    0
+   ],
+   "r": 2,
+   "kind": "estimated",
+   "note": "no GLB; ESM-class modelled kit dimensions"
+  },
+  {
+   "id": "grid-fin",
+   "assembly": "core",
+   "componentId": "grid-fins",
+   "shape": "box",
+   "center": [
+    2.15,
+    44.5,
+    0
+   ],
+   "half": [
+    0.5,
+    0.85,
+    0.75
+   ],
+   "count": 4,
+   "kind": "estimated",
+   "note": "hinge pivots authored in GLB"
+  },
+  {
+   "id": "leg",
+   "assembly": "core",
+   "componentId": "legs",
+   "shape": "box",
+   "center": [
+    2.05,
+    3.6,
+    0
+   ],
+   "half": [
+    0.35,
+    3.6,
+    0.45
+   ],
+   "count": 4,
+   "deployedHalf": [
+    1.6,
+    3.2,
+    0.45
+   ],
+   "kind": "estimated",
+   "note": "hinge pivots authored in GLB"
+  },
+  {
+   "id": "heavy-strut",
+   "assembly": "core",
+   "componentId": "structure",
+   "shape": "box",
+   "center": [
+    2.135,
+    4.2,
+    0
+   ],
+   "half": [
+    0.31,
+    0.35,
+    0.35
+   ],
+   "count": 4,
+   "stationsY": [
+    4.2,
+    46.7
+   ],
+   "spacingM": 4.27,
+   "gapM": 0.61,
+   "kind": "estimated"
+  }
+ ],
+ "planes": [
+  {
+   "id": "stage1-stage2",
+   "y": 48.56,
+   "between": [
+    "interstage",
+    "stage2"
+   ],
+   "kind": "known"
+  },
+  {
+   "id": "stage2-dragon",
+   "y": 58.5,
+   "between": [
+    "stage2",
+    "trunk"
+   ],
+   "kind": "estimated"
+  },
+  {
+   "id": "trunk-capsule",
+   "y": 62.2,
+   "between": [
+    "trunk",
+    "capsule"
+   ],
+   "kind": "estimated"
+  },
+  {
+   "id": "capsule-service",
+   "y": 62.2,
+   "between": [
+    "service",
+    "capsule"
+   ],
+   "kind": "estimated"
+  },
+  {
+   "id": "heavy-side-centre",
+   "y": null,
+   "between": [
+    "core",
+    "core"
+   ],
+   "lateralM": 4.27,
+   "kind": "known"
+  }
+ ],
+ "pairs": [
+  {
+   "id": "trunk-capsule",
+   "a": "trunk",
+   "b": "capsule",
+   "plane": "trunk-capsule",
+   "requiredM": 0.05
+  },
+  {
+   "id": "capsule-service",
+   "a": "service",
+   "b": "capsule",
+   "plane": "capsule-service",
+   "requiredM": 0.05
+  },
+  {
+   "id": "stage-separation",
+   "a": "interstage",
+   "b": "stage2",
+   "plane": "stage1-stage2",
+   "requiredM": 0.1
+  },
+  {
+   "id": "dragon-stage2",
+   "a": "stage2",
+   "b": "trunk",
+   "plane": "stage2-dragon",
+   "requiredM": 0.1
+  },
+  {
+   "id": "heavy-cores",
+   "a": "core",
+   "b": "core",
+   "plane": "heavy-side-centre",
+   "requiredM": 0.2,
+   "lateralM": 4.27
+  },
+  {
+   "id": "fin-interstage",
+   "a": "grid-fin",
+   "b": "interstage",
+   "requiredM": 0,
+   "relation": "attached"
+  },
+  {
+   "id": "leg-core",
+   "a": "leg",
+   "b": "core",
+   "requiredM": 0,
+   "relation": "attached"
+  },
+  {
+   "id": "chute-bay-capsule",
+   "a": "chute-bay",
+   "b": "capsule",
+   "requiredM": 0,
+   "relation": "contained"
+  },
+  {
+   "id": "strut-cores",
+   "a": "heavy-strut",
+   "b": "core",
+   "requiredM": 0,
+   "relation": "attached"
+  }
+ ],
+ "clearancesAt1m": [
+  {
+   "pair": "trunk-capsule",
+   "clearanceM": 1,
+   "requiredM": 0.05,
+   "relation": "separation",
+   "clear": true,
+   "recontact": false,
+   "plane": "trunk-capsule"
+  },
+  {
+   "pair": "capsule-service",
+   "clearanceM": 1,
+   "requiredM": 0.05,
+   "relation": "separation",
+   "clear": true,
+   "recontact": false,
+   "plane": "capsule-service"
+  },
+  {
+   "pair": "stage-separation",
+   "clearanceM": -3.66,
+   "requiredM": 0.1,
+   "relation": "separation",
+   "clear": false,
+   "recontact": true,
+   "plane": "stage1-stage2"
+  },
+  {
+   "pair": "dragon-stage2",
+   "clearanceM": 1,
+   "requiredM": 0.1,
+   "relation": "separation",
+   "clear": true,
+   "recontact": false,
+   "plane": "stage2-dragon"
+  },
+  {
+   "pair": "heavy-cores",
+   "clearanceM": 1.6099999999999994,
+   "requiredM": 0.2,
+   "relation": "separation",
+   "clear": true,
+   "recontact": false,
+   "plane": "heavy-side-centre"
+  },
+  {
+   "pair": "fin-interstage",
+   "clearanceM": -0.5813878188659976,
+   "requiredM": 0,
+   "relation": "attached",
+   "clear": true,
+   "recontact": false,
+   "plane": null
+  },
+  {
+   "pair": "leg-core",
+   "clearanceM": -0.3500877125495694,
+   "requiredM": 0,
+   "relation": "attached",
+   "clear": true,
+   "recontact": false,
+   "plane": null
+  },
+  {
+   "pair": "chute-bay-capsule",
+   "clearanceM": -1.4499999999999886,
+   "requiredM": 0,
+   "relation": "contained",
+   "clear": true,
+   "recontact": false,
+   "plane": null
+  },
+  {
+   "pair": "strut-cores",
+   "clearanceM": -0.1625467891024388,
+   "requiredM": 0,
+   "relation": "attached",
+   "clear": true,
+   "recontact": false,
+   "plane": null
+  }
+ ],
+ "components": [
+  {
+   "assembly": "core",
+   "componentId": "tank",
+   "kind": "coreTank",
+   "label": "Core propellant tanks",
+   "massKg": 15000,
+   "role": "tank",
+   "thresholds": {
+    "doseJm2": 60000000,
+    "softK": 650,
+    "failK": 1000,
+    "qPa": 120000,
+    "g": 35
+   },
+   "hullId": null,
+   "inertiaKgM2": 2188,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-tank"
+  },
+  {
+   "assembly": "core",
+   "componentId": "structure",
+   "kind": "structure",
+   "label": "Core airframe / LUNX skin",
+   "massKg": 5200,
+   "role": "structure",
+   "thresholds": {
+    "doseJm2": 60000000,
+    "softK": 700,
+    "failK": 1200,
+    "qPa": 120000,
+    "g": 35
+   },
+   "hullId": "core",
+   "inertiaKgM2": 790750,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-structure"
+  },
+  {
+   "assembly": "core",
+   "componentId": "interstage",
+   "kind": "interstage",
+   "label": "Interstage",
+   "massKg": 1800,
+   "role": "structure",
+   "thresholds": {
+    "doseJm2": 22000000,
+    "softK": 650,
+    "failK": 1150,
+    "qPa": 65000,
+    "g": 26
+   },
+   "hullId": "interstage",
+   "inertiaKgM2": 6835,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-interstage"
+  },
+  {
+   "assembly": "core",
+   "componentId": "octaweb",
+   "kind": "octaweb",
+   "label": "Octaweb engine mount",
+   "massKg": 1200,
+   "role": "engineBay",
+   "thresholds": {
+    "doseJm2": 28000000,
+    "softK": 700,
+    "failK": 1200,
+    "qPa": 80000,
+    "g": 30
+   },
+   "hullId": null,
+   "inertiaKgM2": 175,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-octaweb"
+  },
+  {
+   "assembly": "core",
+   "componentId": "feed",
+   "kind": "feed",
+   "label": "Core feed plumbing",
+   "massKg": 900,
+   "role": "feed",
+   "thresholds": {
+    "doseJm2": 120000000,
+    "softK": 1200,
+    "failK": 1800,
+    "qPa": 220000,
+    "g": 48
+   },
+   "hullId": null,
+   "inertiaKgM2": 131,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-feed"
+  },
+  {
+   "assembly": "core",
+   "componentId": "grid-fins",
+   "kind": "gridFin",
+   "label": "Grid fins",
+   "massKg": 420,
+   "role": "appendage",
+   "thresholds": {
+    "doseJm2": 30000000,
+    "softK": 800,
+    "failK": 1400,
+    "qPa": 90000,
+    "g": 30
+   },
+   "hullId": "grid-fin",
+   "inertiaKgM2": 120,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-grid-fins"
+  },
+  {
+   "assembly": "core",
+   "componentId": "legs",
+   "kind": "leg",
+   "label": "Landing legs",
+   "massKg": 1800,
+   "role": "appendage",
+   "thresholds": {
+    "doseJm2": 24000000,
+    "softK": 650,
+    "failK": 1100,
+    "qPa": 70000,
+    "g": 28
+   },
+   "hullId": "leg",
+   "inertiaKgM2": 296,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-legs"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-1",
+   "kind": "engine",
+   "label": "Merlin 1",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-1"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-2",
+   "kind": "engine",
+   "label": "Merlin 2",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-2"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-3",
+   "kind": "engine",
+   "label": "Merlin 3",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-3"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-4",
+   "kind": "engine",
+   "label": "Merlin 4",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-4"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-5",
+   "kind": "engine",
+   "label": "Merlin 5",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-5"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-6",
+   "kind": "engine",
+   "label": "Merlin 6",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-6"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-7",
+   "kind": "engine",
+   "label": "Merlin 7",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-7"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-8",
+   "kind": "engine",
+   "label": "Merlin 8",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-8"
+  },
+  {
+   "assembly": "core",
+   "componentId": "merlin-9",
+   "kind": "engine",
+   "label": "Merlin 9",
+   "massKg": 470,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 69,
+   "inertiaKind": "estimated",
+   "severPlane": "stage1-stage2",
+   "debrisVariant": "core-merlin-9"
+  },
+  {
+   "assembly": "stage2",
+   "componentId": "tank",
+   "kind": "stage2Tank",
+   "label": "Stage 2 propellant tanks",
+   "massKg": 2100,
+   "role": "tank",
+   "thresholds": {
+    "doseJm2": 7000000,
+    "softK": 440,
+    "failK": 700,
+    "qPa": 22000,
+    "g": 14
+   },
+   "hullId": null,
+   "inertiaKgM2": 306,
+   "inertiaKind": "estimated",
+   "severPlane": "stage2-dragon",
+   "debrisVariant": "stage2-tank"
+  },
+  {
+   "assembly": "stage2",
+   "componentId": "structure",
+   "kind": "structure",
+   "label": "Stage 2 airframe / skin",
+   "massKg": 900,
+   "role": "structure",
+   "thresholds": {
+    "doseJm2": 60000000,
+    "softK": 700,
+    "failK": 1200,
+    "qPa": 120000,
+    "g": 35
+   },
+   "hullId": "stage2",
+   "inertiaKgM2": 16850,
+   "inertiaKind": "estimated",
+   "severPlane": "stage2-dragon",
+   "debrisVariant": "stage2-structure"
+  },
+  {
+   "assembly": "stage2",
+   "componentId": "feed",
+   "kind": "feed",
+   "label": "Stage 2 feed plumbing",
+   "massKg": 320,
+   "role": "feed",
+   "thresholds": {
+    "doseJm2": 120000000,
+    "softK": 1200,
+    "failK": 1800,
+    "qPa": 220000,
+    "g": 48
+   },
+   "hullId": null,
+   "inertiaKgM2": 47,
+   "inertiaKind": "estimated",
+   "severPlane": "stage2-dragon",
+   "debrisVariant": "stage2-feed"
+  },
+  {
+   "assembly": "stage2",
+   "componentId": "mvac",
+   "kind": "mvac",
+   "label": "Merlin Vacuum engine",
+   "massKg": 490,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 38000000,
+    "softK": 900,
+    "failK": 1800,
+    "qPa": 45000,
+    "g": 20
+   },
+   "hullId": null,
+   "inertiaKgM2": 71,
+   "inertiaKind": "estimated",
+   "severPlane": "stage2-dragon",
+   "debrisVariant": "stage2-mvac"
+  },
+  {
+   "assembly": "trunk",
+   "componentId": "structure",
+   "kind": "trunk",
+   "label": "Trunk structure",
+   "massKg": 650,
+   "role": "tank",
+   "thresholds": {
+    "doseJm2": 6000000,
+    "softK": 430,
+    "failK": 680,
+    "qPa": 18000,
+    "g": 12
+   },
+   "hullId": "trunk",
+   "inertiaKgM2": 1298,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "trunk-structure"
+  },
+  {
+   "assembly": "trunk",
+   "componentId": "solar",
+   "kind": "solar",
+   "label": "Trunk solar surface",
+   "massKg": 180,
+   "role": "appendage",
+   "thresholds": {
+    "doseJm2": 3500000,
+    "softK": 400,
+    "failK": 620,
+    "qPa": 9000,
+    "g": 10
+   },
+   "hullId": null,
+   "inertiaKgM2": 26,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "trunk-solar"
+  },
+  {
+   "assembly": "trunk",
+   "componentId": "feed",
+   "kind": "feed",
+   "label": "Trunk umbilicals",
+   "massKg": 90,
+   "role": "feed",
+   "thresholds": {
+    "doseJm2": 120000000,
+    "softK": 1200,
+    "failK": 1800,
+    "qPa": 220000,
+    "g": 48
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "trunk-feed"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "heat-shield",
+   "kind": "heatShield",
+   "label": "Crew Dragon heat shield",
+   "massKg": 320,
+   "role": "heatShield",
+   "thresholds": {
+    "doseJm2": 300000000,
+    "softK": 2400,
+    "failK": 3400,
+    "qPa": 220000,
+    "g": 40
+   },
+   "hullId": "heat-shield",
+   "inertiaKgM2": 275,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-heat-shield"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "shell",
+   "kind": "capsuleShell",
+   "label": "Crew Dragon pressure shell / outer panels",
+   "massKg": 5200,
+   "role": "capsuleShell",
+   "thresholds": {
+    "doseJm2": 600000000,
+    "softK": 1150,
+    "failK": 1900,
+    "qPa": 220000,
+    "g": 48
+   },
+   "hullId": "capsule",
+   "inertiaKgM2": 11912,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-shell"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "nose",
+   "kind": "nose",
+   "label": "Nose cone / docking cover",
+   "massKg": 420,
+   "role": "nose",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1200,
+    "failK": 2000,
+    "qPa": 90000,
+    "g": 28
+   },
+   "hullId": "nose",
+   "inertiaKgM2": 196,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-nose"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "feed",
+   "kind": "feed",
+   "label": "Dragon propellant feed",
+   "massKg": 260,
+   "role": "feed",
+   "thresholds": {
+    "doseJm2": 120000000,
+    "softK": 1200,
+    "failK": 1800,
+    "qPa": 220000,
+    "g": 48
+   },
+   "hullId": null,
+   "inertiaKgM2": 38,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-feed"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "parachute-compartment",
+   "kind": "parachute",
+   "label": "Parachute compartment",
+   "massKg": 180,
+   "role": "parachute",
+   "thresholds": {
+    "doseJm2": 20000000,
+    "softK": 700,
+    "failK": 1200,
+    "qPa": 12000,
+    "g": 14
+   },
+   "hullId": "chute-bay",
+   "inertiaKgM2": 75,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-parachute-compartment"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "drogue",
+   "kind": "parachute",
+   "label": "Drogue parachutes",
+   "massKg": 90,
+   "role": "parachute",
+   "thresholds": {
+    "doseJm2": 20000000,
+    "softK": 700,
+    "failK": 1200,
+    "qPa": 12000,
+    "g": 14
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-drogue"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "mains",
+   "kind": "parachute",
+   "label": "Main parachutes",
+   "massKg": 320,
+   "role": "parachute",
+   "thresholds": {
+    "doseJm2": 20000000,
+    "softK": 700,
+    "failK": 1200,
+    "qPa": 12000,
+    "g": 14
+   },
+   "hullId": null,
+   "inertiaKgM2": 47,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-mains"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad1_superdraco_a",
+   "kind": "port",
+   "label": "SuperDraco quad 1a",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad1_superdraco_a"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad1_superdraco_b",
+   "kind": "port",
+   "label": "SuperDraco quad 1b",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad1_superdraco_b"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad1_draco_axial_aft",
+   "kind": "port",
+   "label": "Draco quad 1 axial aft",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad1_draco_axial_aft"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad1_draco_axial_fore",
+   "kind": "port",
+   "label": "Draco quad 1 axial fore",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad1_draco_axial_fore"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad1_draco_tan_neg",
+   "kind": "port",
+   "label": "Draco quad 1 tangential neg",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad1_draco_tan_neg"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad1_draco_tan_pos",
+   "kind": "port",
+   "label": "Draco quad 1 tangential pos",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad1_draco_tan_pos"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad2_superdraco_a",
+   "kind": "port",
+   "label": "SuperDraco quad 2a",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad2_superdraco_a"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad2_superdraco_b",
+   "kind": "port",
+   "label": "SuperDraco quad 2b",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad2_superdraco_b"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad2_draco_axial_aft",
+   "kind": "port",
+   "label": "Draco quad 2 axial aft",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad2_draco_axial_aft"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad2_draco_axial_fore",
+   "kind": "port",
+   "label": "Draco quad 2 axial fore",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad2_draco_axial_fore"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad2_draco_tan_neg",
+   "kind": "port",
+   "label": "Draco quad 2 tangential neg",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad2_draco_tan_neg"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad2_draco_tan_pos",
+   "kind": "port",
+   "label": "Draco quad 2 tangential pos",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad2_draco_tan_pos"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad3_superdraco_a",
+   "kind": "port",
+   "label": "SuperDraco quad 3a",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad3_superdraco_a"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad3_superdraco_b",
+   "kind": "port",
+   "label": "SuperDraco quad 3b",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad3_superdraco_b"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad3_draco_axial_aft",
+   "kind": "port",
+   "label": "Draco quad 3 axial aft",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad3_draco_axial_aft"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad3_draco_axial_fore",
+   "kind": "port",
+   "label": "Draco quad 3 axial fore",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad3_draco_axial_fore"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad3_draco_tan_neg",
+   "kind": "port",
+   "label": "Draco quad 3 tangential neg",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad3_draco_tan_neg"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad3_draco_tan_pos",
+   "kind": "port",
+   "label": "Draco quad 3 tangential pos",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad3_draco_tan_pos"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad4_superdraco_a",
+   "kind": "port",
+   "label": "SuperDraco quad 4a",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad4_superdraco_a"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad4_superdraco_b",
+   "kind": "port",
+   "label": "SuperDraco quad 4b",
+   "massKg": 90,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 13,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad4_superdraco_b"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad4_draco_axial_aft",
+   "kind": "port",
+   "label": "Draco quad 4 axial aft",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad4_draco_axial_aft"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad4_draco_axial_fore",
+   "kind": "port",
+   "label": "Draco quad 4 axial fore",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad4_draco_axial_fore"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad4_draco_tan_neg",
+   "kind": "port",
+   "label": "Draco quad 4 tangential neg",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad4_draco_tan_neg"
+  },
+  {
+   "assembly": "capsule",
+   "componentId": "quad4_draco_tan_pos",
+   "kind": "port",
+   "label": "Draco quad 4 tangential pos",
+   "massKg": 12,
+   "role": "port",
+   "thresholds": {
+    "doseJm2": 200000000,
+    "softK": 1400,
+    "failK": 2400,
+    "qPa": 100000,
+    "g": 34
+   },
+   "hullId": null,
+   "inertiaKgM2": 2,
+   "inertiaKind": "estimated",
+   "severPlane": "trunk-capsule",
+   "debrisVariant": "capsule-quad4_draco_tan_pos"
+  },
+  {
+   "assembly": "service",
+   "componentId": "tank",
+   "kind": "serviceTank",
+   "label": "Service module tanks",
+   "massKg": 2600,
+   "role": "tank",
+   "thresholds": {
+    "doseJm2": 10000000,
+    "softK": 460,
+    "failK": 740,
+    "qPa": 30000,
+    "g": 16
+   },
+   "hullId": null,
+   "inertiaKgM2": 379,
+   "inertiaKind": "estimated",
+   "severPlane": "capsule-service",
+   "debrisVariant": "service-tank"
+  },
+  {
+   "assembly": "service",
+   "componentId": "structure",
+   "kind": "structure",
+   "label": "Service module structure",
+   "massKg": 1400,
+   "role": "structure",
+   "thresholds": {
+    "doseJm2": 60000000,
+    "softK": 700,
+    "failK": 1200,
+    "qPa": 120000,
+    "g": 35
+   },
+   "hullId": "service",
+   "inertiaKgM2": 2997,
+   "inertiaKind": "estimated",
+   "severPlane": "capsule-service",
+   "debrisVariant": "service-structure"
+  },
+  {
+   "assembly": "service",
+   "componentId": "feed",
+   "kind": "feed",
+   "label": "Service module feed",
+   "massKg": 300,
+   "role": "feed",
+   "thresholds": {
+    "doseJm2": 120000000,
+    "softK": 1200,
+    "failK": 1800,
+    "qPa": 220000,
+    "g": 48
+   },
+   "hullId": null,
+   "inertiaKgM2": 44,
+   "inertiaKind": "estimated",
+   "severPlane": "capsule-service",
+   "debrisVariant": "service-feed"
+  },
+  {
+   "assembly": "service",
+   "componentId": "main-engine",
+   "kind": "engine",
+   "label": "Service module main engine",
+   "massKg": 450,
+   "role": "engine",
+   "thresholds": {
+    "doseJm2": 55000000,
+    "softK": 1100,
+    "failK": 2100,
+    "qPa": 90000,
+    "g": 32
+   },
+   "hullId": null,
+   "inertiaKgM2": 66,
+   "inertiaKind": "estimated",
+   "severPlane": "capsule-service",
+   "debrisVariant": "service-main-engine"
+  },
+  {
+   "assembly": "service",
+   "componentId": "solar",
+   "kind": "solar",
+   "label": "Service module solar wings",
+   "massKg": 500,
+   "role": "appendage",
+   "thresholds": {
+    "doseJm2": 3500000,
+    "softK": 400,
+    "failK": 620,
+    "qPa": 9000,
+    "g": 10
+   },
+   "hullId": null,
+   "inertiaKgM2": 73,
+   "inertiaKind": "estimated",
+   "severPlane": "capsule-service",
+   "debrisVariant": "service-solar"
+  }
+ ],
+ "gateFailures": [],
+ "knownGaps": [
+  "no service-module GLB in tree (modelled kit, hull estimated)",
+  "no named trunk/solar/heat-shield/drogue nodes in upper/Dragon GLB; those components map via shell/structure fallback",
+  "mobile/compressed variants drop textures vs master (see roundTripDiffsVsMaster); not admitted as hero replacement",
+  "master/site/launchpad/flame are not component-gated (site/effect geometry); unmapped counts reported honestly",
+  "launchpad world AABB is ~72x131x59 km as authored/quantized — not metre-scale vehicle geometry; site dressing only",
+  "most booster primitives are open shells (boundary edges), not watertight solids; hulls, not GLB shells, carry contact"
+ ]
+}
