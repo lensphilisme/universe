@@ -100,7 +100,7 @@ test('entry honesty: LEO shield still breaks up, LEO entry passes', () => {
 test('panel: lunar orbit selector wired, honesty stated', () => {
   assert.match(index, /id="lcLunarOrbit"/);
   assert.match(index, /Circular 100 km \(Apollo-style\)/);
-  assert.match(app, /lunarOrbitAltKm:st\.lunarOrbitAltKm/);
+  assert.match(app, /lunarOrbitAltKm:id\.lunarOrbitAltKm/); /*154 identity-captured*/
   assert.match(app, /only proven recoverable round trip/);
   assert.match(app, /~61,000 kg declared/);
 });

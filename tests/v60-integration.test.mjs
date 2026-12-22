@@ -18,6 +18,7 @@ class Vec{
  add(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this;}
  sub(v){this.x-=v.x;this.y-=v.y;this.z-=v.z;return this;}
  multiplyScalar(s){this.x*=s;this.y*=s;this.z*=s;return this;}
+ setScalar(s){this.x=s;this.y=s;this.z=s;return this;}
  min(v){this.x=Math.min(this.x,v.x);this.y=Math.min(this.y,v.y);this.z=Math.min(this.z,v.z);return this;}
  max(v){this.x=Math.max(this.x,v.x);this.y=Math.max(this.y,v.y);this.z=Math.max(this.z,v.z);return this;}
  applyMatrix4(m){const e=m.elements,x=this.x,y=this.y,z=this.z;
@@ -41,7 +42,7 @@ class Mat{
 }
 class Obj{
  constructor(name=''){this.name=name;this.children=[];this.parent=null;
-  this.position=new Vec();this.quaternion={x:0,y:0,z:0,w:1,clone(){return{x:0,y:0,z:0,w:1};}};this.scale=new Vec(1,1,1);
+  this.position=new Vec();this.quaternion={x:0,y:0,z:0,w:1,clone(){return{x:0,y:0,z:0,w:1,identity(){return this;},copy(){return this;}};},identity(){return this;},copy(){return this;}};this.scale=new Vec(1,1,1);
   this.visible=true;this.userData={};this.matrixWorld=new Mat();this.matrix=new Mat();
   this.matrixAutoUpdate=true;this.matrixWorldAutoUpdate=true;this.matrixWorldNeedsUpdate=false;}
  updateMatrix(){}
@@ -63,7 +64,7 @@ function fakeAction(clip){
   getClip(){return clip;}};
 }
 const fakeTHREE={
- LoopOnce:1,LoopRepeat:2,Vector3:Vec,Matrix4:Mat,Sphere:class{constructor(){this.center=new Vec();this.radius=1;}},
+ LoopOnce:1,LoopRepeat:2,Vector3:Vec,Group:Obj,Matrix4:Mat,Sphere:class{constructor(){this.center=new Vec();this.radius=1;}},
  Box3:class{
   constructor(){this.min=new Vec(Infinity,Infinity,Infinity);this.max=new Vec(-Infinity,-Infinity,-Infinity);}
   makeEmpty(){this.min.set(Infinity,Infinity,Infinity);this.max.set(-Infinity,-Infinity,-Infinity);return this;}

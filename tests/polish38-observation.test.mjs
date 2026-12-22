@@ -244,7 +244,7 @@ test('mode separation + connected travel pins intact', () => {
   assert.match(app, /function observationTeleport\(to,opts\)/);
   assert.match(app, /S\.flight\.simOrbit=null;S\.flight\.physicalTransfer=null;observerTransit=null;simLocationId=to;\s*\n\s*enterOrbit/);
   /* Simulation never degrades into cinematic travel. */
-  assert.match(app, /never degrade into/);
+  assert.match(app, /No powered maneuver available/); /*162 code anchor: bundle comments stripped*/
   /* deep-local-98: voyage table deleted with dead flight stack;
    * connected travel is teleport/fly, no voyage distances. */
   assert.doesNotMatch(app, /var VOYAGES=/); /* inert name deleted */

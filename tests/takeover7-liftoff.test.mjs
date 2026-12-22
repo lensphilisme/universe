@@ -11,7 +11,9 @@ test('pad idle before count still allowed; post-handoff settle allowed',()=>{
  assert.equal(A.heavyLoadDecision({...base,launchT:-60},'capsule').allow,true);
  assert.equal(A.heavyLoadDecision({...base,launchT:700,airborne:true,handedOff:true,phase:'departure',warp:1000},'capsule').allow,true);
 });
-test('warp10000 liftoff admission minimum',()=>{
+test('warp10000 admission by warp, not liftoff phase (158)',()=>{
  const a=A.admission({...base,launchT:0,phase:'liftoff-ascent',warp:10000});
- assert.ok(a.tileAdmission<=3);assert.equal(a.deferHeavy,true);assert.equal(a.holdPlanetIdle,true);
+ const b=A.admission({...base,launchT:600,phase:'departure',warp:10000});
+ assert.equal(a.tileAdmission,b.tileAdmission,'phase does not change admission');
+ assert.ok(a.tileAdmission<=3);assert.equal(a.holdPlanetIdle,true);
 });

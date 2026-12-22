@@ -57,18 +57,19 @@ test('governor shadows off releases the pad map; re-enable is lazy', async () =>
   // Deep auto step / performance preset: shadows off.
   quality.shadows = false; quality.shadowSize = 1024;
   C.updateLiveShadows(renderer, L, 1000, true, false);
-  assert.equal(sun.castShadow, false);
+  assert.equal(sun.castShadow, true, '157 cast state constant');
+  assert.equal(sun.shadow.intensity, 0, 'governor off via intensity');
   assert.equal(map.disposed, 1, 'unsampled map released, not retained');
   assert.equal(sun.shadow.map, null);
   assert.equal(Runtime.shadowMapBytes(sun.shadow), 0, 'census reads the release');
   // Repeated off frames do not double-dispose.
   C.updateLiveShadows(renderer, L, 2000, true, false);
   assert.equal(map.disposed, 1);
-  // Recovery: castShadow back on, map stays null until three
+  // Recovery: intensity back on, map stays null until three
   // reallocates at first shadow render (lazy, first visible need).
   quality.shadows = true;
   C.updateLiveShadows(renderer, L, 3000, true, false);
-  assert.equal(sun.castShadow, true);
+  assert.equal(sun.castShadow, true);assert.equal(sun.shadow.intensity, 1);
   assert.equal(sun.shadow.map, null, 'no eager reallocation');
   assert.equal(sun.shadow.needsUpdate, true);
 });
@@ -160,14 +161,14 @@ test('app wiring pins: handoff + X-exit release, census buckets', () => {
   const handoff = app.slice(app.indexOf("name:'activate-transfer'"), app.indexOf("name:'engage-chase'"));
   assert.ok(handoff.includes('releaseLiveShadowMap'), 'pad map released at orbit handoff');
   const exit = app.slice(app.indexOf('function exitLaunch()'), app.indexOf('function exitLaunch()') + 3000);
-  assert.ok(exit.includes('disposeShadowMap?.(destinationSun.shadow)'), 'destination map released on X-exit');
-  assert.ok(exit.includes('endLive(renderer,surfScene,lcSurf())'), 'endLive still the pad release path');
+  assert.ok(exit.includes('disposeShadowMap?.(worldSun.shadow)'), '157 one sun map released on X-exit');
+  assert.ok(exit.includes('endLive(renderer,worldScene,lcSurf())'), '157 endLive pad release path');
   for (const f of ['transmissionTargetMiBEstimate', 'msaaExtraMiBEstimate', 'drawingBufferSamples',
     'orbitalEnvironmentTarget', 'transmissionTargetEstimate'])
     assert.ok(app.includes(f), `census field/wiring ${f}`);
   const cinematic = readFileSync(new URL('../universe-cinematic.js', import.meta.url), 'utf8');
   assert.ok(cinematic.includes('if(!wantShadows)disposeShadowMap(shadow)'), 'governor-off release wired');
   // Phone pad shadows still none: small-screen return before shadow setup.
-  assert.ok(cinematic.indexOf('if(small)return;') < cinematic.indexOf('sun.castShadow=st.applied.shadows'),
+  assert.ok(cinematic.indexOf('if(small)return;') < cinematic.indexOf('sun.castShadow=true; /* deep-local-157 cast state constant once live'), /* 157 */
     'small-screen return precedes pad shadow allocation');
 });

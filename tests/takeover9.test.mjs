@@ -4,23 +4,20 @@ import { readFileSync } from 'node:fs';
 const read=(p)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const app=read('app.js'),model=read('lunx-model.js');
 test('takeover-9 stamp',()=>{
- assert.match(read('universe-build.js'),/2026-12-21-deep-local-153/);
- assert.match(read('index.html'),/universe-build" content="2026-12-21-deep-local-153"/);
+ assert.match(read('universe-build.js'),/2026-12-22-deep-local-175/);
+ assert.match(read('index.html'),/universe-build" content="2026-12-22-deep-local-175"/);
 });
-test('duplicate capsule preload removed entirely',()=>{
- assert.match(app,/function preloadCapsuleVisual\(reason\)\{capsulePreloadDeferred=false;return;\}/);
- assert.doesNotMatch(app,/proven-idle-window/);
- assert.doesNotMatch(app,/capsule-load-window/);
+test('duplicate capsule preload deleted entirely (158)',()=>{
+ assert.doesNotMatch(app,/preloadCapsuleVisual|capsulePreloadDeferred/);
 });
-test('destination capsule is adopted launch capsule, no second parse',()=>{
- assert.match(app,/adoptCapsule\?\.\(\)/);
- assert.match(app,/state:'ready',adopted:true,loadMs:0/);
- assert.match(model,/adoptCapsule\(\)\{/);
- assert.match(model,/group\.add\(upper\)/);
- assert.match(model,/releaseAdoptedCapsule\(\)/);
- assert.match(model,/reset\(\)\{resetComponentRegistry\(\);this\.releaseAdoptedCapsule\(\)/);
+test('destination capsule is flown launch capsule, no second parse/adoption (158)',()=>{
+ assert.doesNotMatch(app,/adoptCapsule/);
+ assert.match(app,/flownCapsule/);
+ assert.match(model,/Flown Crew Dragon \(one model\)/);
+ assert.doesNotMatch(model,/adoptCapsule|releaseAdoptedCapsule/);
+ assert.match(model,/reset\(\)\{resetComponentRegistry\(\);resetFlownCapsule\(\)/);
 });
-test('adopted capsule never released as duplicate; cleared on pad reset',()=>{
- assert.match(app,/if\(destinationReturnModel\?\.adopted\)return;if\(launchDuplicateReleased/);
- assert.match(app,/destinationReturnModel\?\.adopted\)destinationReturnModel=null/);
+test('flown capsule never released as duplicate; reference cleared on pad reset (158)',()=>{
+ assert.doesNotMatch(app,/launchDuplicateReleased|releaseLaunchDuplicate/);
+ assert.match(app,/destinationReturnModel\?\.flown\)destinationReturnModel=null/);
 });

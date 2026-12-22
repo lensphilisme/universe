@@ -314,7 +314,7 @@ test('no procedural height path remains in the ground code', () => {
   // The walk clamps a grounded camera to terrain + eye height every frame.
   assert.match(appSrc, /surfGrounded\)eyeY=terrY\+1\.7\+\(walkBob\|\|0\)/);
   // The per-frame tile update hook is wired next to the regional tiles.
-  assert.match(appSrc, /terrainTiles\?\.update\?\.?\(surfCamera\)/);
+  assert.match(appSrc, /terrainTiles\?\.update\?\.?\(worldCamera\)/); /* 157 one camera */
   // The re-seat covers groundSeated (all ground props), not just the
   // early-sliced syntheticProps.
   assert.match(terrainSrc, /groundSeated\|\|group\.userData\.syntheticProps/);

@@ -74,7 +74,8 @@ test('dragon return accepts packed Float32 DEM heights', () => {
 
 test('mode residency: observatory catalogues gated, Phobos behind entry', () => {
   assert.match(app, /observatoryBootLoad\(function\(\)\{return fetchBounded89\('assets\/shape\/asteroids\.json'\)/);
-  assert.match(app, /observatoryBootLoad\(function\(\)\{return fetchBounded89\('assets\/data\/deepsky\.json'\)/);
+  assert.match(app, /bootLoad\(function\(\)\{return fetchBounded89\('assets\/data\/deepsky\.json'\)/,
+    '169: OpenNGC sky in both worlds; chart shell obs-only');
   assert.match(app, /entryBootLoad\(function\(\)\{return fetchBounded89\('assets\/shape\/phobos\.json'\)/);
   assert.match(app, /bootLoad\(function\(\)\{return fetchBounded89\('assets\/data\/stars\.json'\)/,
     'star sky stays eager: both modes draw it');
@@ -82,9 +83,8 @@ test('mode residency: observatory catalogues gated, Phobos behind entry', () => 
   assert.match(choose, /__releaseBootQueues\?\.\(kind\)/, 'choice releases the queues');
   assert.match(app, /if\(kind==='observation'\|\|kind==='qa'\)\{observatoryBootReleased=true/,
     'Simulation never releases observatory catalogues');
-  const saved = statSync(new URL('../assets/shape/asteroids.json', import.meta.url)).size
-    + statSync(new URL('../assets/data/deepsky.json', import.meta.url)).size;
-  assert.ok(saved > 400000, `Simulation cold bytes saved by the gate: ${saved}`);
+  const saved = statSync(new URL('../assets/shape/asteroids.json', import.meta.url)).size;
+  assert.ok(saved > 300000, `Simulation cold bytes saved by the gate: ${saved}`);
 });
 
 test('earth-global fetched once (terrain module), callers share it', () => {
@@ -112,7 +112,7 @@ test('one hires-manifest fetch per session in app.js', () => {
   assert.match(app, /function loadHiresManifest\(\)/);
 });
 
-test('cold entry budget: each served world under 4.64 MiB', () => {
+test('cold entry budget: each served world under 4.70 MiB', () => {
   /* deep-local-52/53/54: tools/shell.html is a template, never served;
      it references the union of both worlds. Budget what a user actually
      downloads per world: simulation.html / observation.html + their
@@ -126,7 +126,7 @@ test('cold entry budget: each served world under 4.64 MiB', () => {
   };
   for (const page of ['simulation.html', 'observation.html']) {
     const bytes = worldBytes(page);
-    assert.ok(bytes < 4.64 * 1048576, /* deep-local-153 +0.08 MiB: canonical component/Draco physics module; pad destination prebuild+compile removed, no quality cut */ `${page} cold entry ${bytes} B (${(bytes / 1048576).toFixed(3)} MiB)`);
+    assert.ok(bytes < 4.70 * 1048576, /* deep-local-160 +0.06 MiB: shared plume family module (22 KB) + spine drive wiring, measured 4.673 MiB; deep-local-153 +0.08 MiB component module precedent, no quality cut */ `${page} cold entry ${bytes} B (${(bytes / 1048576).toFixed(3)} MiB)`);
   }
   /* deep-local-101: touch icon is a right-sized 180px asset, not
      the 193 KB catalogue image; full image stays for Observation. */

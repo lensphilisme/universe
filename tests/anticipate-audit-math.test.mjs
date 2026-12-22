@@ -70,13 +70,13 @@ test('math: bank guidance runs on app entry route, range 120 deg', () => {
   assert.ok(Math.abs(s.returnVehicle.bankCommandRad - 2*Math.PI/3) < 1e-12);
 });
 
-test('crash audit: separation release queues zero restores', () => {
-  assert.match(lunx, /releaseFarResidency\(moment\)\{[\s\S]*?coldScan\(now,true,new Map\(\)\)/);
-  assert.match(lunx, /restoresQueued:0/);
+test('crash audit: angular residency queues zero restores (158)', () => {
+  assert.match(lunx, /distanceResidency\(distanceM\)\{[\s\S]*?coldScan\(now,true,new Map\(\)\)/);
+  assert.doesNotMatch(lunx, /releaseFarResidency|releaseLaunchResidency/);
 });
 
 test('crash audit: tile shed budget, warmup pump, preview deferral', () => {
-  assert.match(app, /shedResident\(target,constrainedDevice\(\)\?16:64\)/);
+  assert.match(app, /policy:'angular-size-lod'/); /* deep-local-158 no moment tile shed */
   assert.match(app, /!terminalOrAscent\(\)\|\|launchState\.t>75&&launchState\.t<90\|\|performance\.now\(\)<\(window\.__contextRestoreUntil\|\|0\)\|\|\(launchState\.handedOff&&S\.clock\.speed<=10000\)\)[\s\S]{0,140}?&&window\.__anticipateLevel!=='pressure'[\s\S]*?&&window\.__anticipateLevel!=='critical'/); /* no sync compiles liftoff-MAXQ; deep-local-73 warmup pauses terminal/ascent; pad / 75-90s / restore / post-handoff only, never pressure/critical */
   assert.match(app, /setTimeout\(\(\)=>\{if\(launchState===st\)lcReturnPreview\(\);\},300\)/);
 });

@@ -16,7 +16,7 @@ const detached=H.launchData({snap:{...snap,phase:'dragon-coast',spentUpper:{mass
 assert.equal(H.pages(detached)[0].rows[3][1],'DETACHED');
 const prop={dryKg:9500,fuelKg:1000,ispS:300,thrustN:1600,actualThrustN:800};
 const obs={kind:'integrated',referenceAltitudeM:220000,relativeSpeedMps:7800,verticalSpeedMps:-10,apoapsisM:240000,periapsisM:210000,feltG:.1,epochMs:123};
-const t={to:'earth',state:{elapsed:25,missionElapsedOffset:500,propulsion:prop}};
+const t={to:'earth',state:{elapsed:525,propulsion:prop} /*154 one clock*/};
 const o=H.orbitalData(obs,t,null);assert.equal(o.elapsed,525);assert.equal(o.dragonFuelKg,1000);assert.equal(o.massKg,10500);assert.equal(o.throttle,.5);assert.ok(Math.abs(o.deltaVMps-300*9.80665*Math.log(10500/9500))<1e-9);
 const b=H.pages(o);assert.equal(b[0].rows[4][1],'1,000.0 kg');assert.equal(b[1].rows[1][0],'BODY-RELATIVE SPEED');assert.equal(b[1].rows[4][1],'240.00 km');assert.match(b[0].footer,/800 N/);
 const zero=H.orbitalData(obs,{...t,state:{...t.state,propulsion:{...prop,fuelKg:0,actualThrustN:0}}},null);assert.equal(zero.deltaVMps,0);assert.equal(zero.thrustN,0);

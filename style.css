@@ -753,6 +753,8 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-step #lcFx summary,.wt-step #lcReturnLab summary{width:auto;border-radius:12px;justify-content:flex-start;padding:10px 12px}
 /* Eye cycle dots under the single eye icon. */
 #lcCamEye{position:relative}
+/*162 cutaway inferred-internals tag: corner only, never over the ship*/
+.cutaway-label{position:fixed;left:10px;bottom:10px;z-index:40;pointer-events:none;font:italic 11px/1.35 system-ui,sans-serif;color:#cfe8ff;background:rgba(4,12,24,.55);padding:4px 8px;border-radius:8px;max-width:min(72vw,340px)}
 .wt-eye-dots{position:absolute;left:50%;transform:translateX(-50%);bottom:3px;display:flex;gap:1px;max-width:40px}
 .wt-eye-dot{width:3px;height:3px;flex:0 0 3px;border-radius:50%;background:#475569}
 .wt-eye-dot.on{background:#38bdf8}
@@ -1041,3 +1043,21 @@ body.entry-simulation #bubbleRail,body.entry-simulation .panel-show-tab{display:
 
 /* deep-local-150 owner iPhone: bottom nav never overflow-cut both sides */
 @media(max-width:480px){body.launching #launchBtns{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;max-width:100vw;padding-left:calc(4px + env(safe-area-inset-left));padding-right:calc(4px + env(safe-area-inset-right));scrollbar-width:none}body.launching #launchBtns>*{flex:0 0 auto}body.launching #launchBtns button.icon-btn,body.launching #launchBtns summary.icon-btn{width:40px;min-width:40px}}
+/*163 guided/meta*/
+#wtInfoMeta{font-size:11.5px;line-height:1.4;color:#7dd3fc;margin:8px 0 0;font-style:italic}
+.wt-hud-i{position:static;display:inline-grid;place-items:center;width:22px;height:22px;min-width:22px;min-height:22px;margin-left:2px;vertical-align:middle;color:#a9ddff;font:italic bold 13px Georgia,serif}
+#wtGuideBubble{position:fixed;right:calc(12px + env(safe-area-inset-right));top:calc(116px + env(safe-area-inset-top));z-index:83;width:44px;height:44px;border-radius:50%;background:rgba(8,15,30,.92);border:1px solid var(--line);font-size:19px;cursor:pointer}
+#wtGuideBubble[hidden]{display:none}
+body:not(.launching) #wtGuideBubble,body.wt-open #wtGuideBubble,body.wt-open #wtGuide{display:none!important}
+#wtGuide{position:fixed;left:8px;right:8px;bottom:calc(118px + env(safe-area-inset-bottom));z-index:85;background:rgba(8,15,30,.97);border:1px solid #38bdf8;border-radius:14px;padding:9px 11px;color:#e2e8f0;box-shadow:0 10px 34px #000c;max-height:38dvh;overflow:hidden}
+#wtGuide[hidden]{display:none}
+.wt-guide-head{display:flex;align-items:flex-start;gap:6px}
+.wt-guide-head b{flex:1;font-size:13.5px;line-height:1.3}
+.wt-guide-i{position:static;flex:none;width:26px;height:26px;min-width:26px;min-height:26px;color:#a9ddff;font:italic bold 15px Georgia,serif;background:transparent;border:0;cursor:pointer}
+#wtGuideOpts{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.wt-guide-opt{flex:1 1 30%;min-height:40px}
+#wtGuideCompare{font-size:12.5px;color:#a5f3fc;margin-top:7px;min-height:16px;line-height:1.35}
+.wt-guide-nav{display:flex;gap:8px;margin-top:7px}
+.wt-guide-nav button{flex:1;min-height:40px;border-radius:10px;border:1px solid var(--line);background:#0f172a;color:#fff;font-weight:700;font-size:13.5px;cursor:pointer}
+.wt-guide-nav #wtGuideDone{background:var(--accent,#38bdf8);color:#082f49;border-color:var(--accent,#38bdf8)}
+@media(min-width:701px){#wtGuide{left:auto;right:16px;width:min(430px,calc(100vw - 32px))}}

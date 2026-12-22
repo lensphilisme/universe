@@ -40,8 +40,8 @@ test('declaration is honoured exactly, never capped by capsule mass',()=>{
   assert.equal(handoff.target,'mars');
   assert.equal(handoff.parking,false);
   assert.equal(handoff.requestedDestination,'mars');
-  assert.equal(handoff.launchHandoff.propulsion.fuelKg,10000);
-  assert.equal(handoff.launchHandoff.propulsion.dryKg,9500);
+  assert.equal(handoff.flightState.propulsion.fuelKg,10000);
+  assert.equal(handoff.flightState.propulsion.dryKg,9500);
 });
 
 test('nominal declaration keeps prior accounting',()=>{
@@ -60,8 +60,8 @@ test('Mars-sufficient declaration path exists and departs',()=>{
   assert.equal(plan.sufficient,true);
   assert.equal(ctx.lcContinueDragon({done:true,snap:snap(plan.flownMassKg),missionDestination:'mars',declaredDragonFuel:20000,launchEpoch:100000}),true);
   assert.equal(handoff.target,'mars');
-  assert.equal(handoff.launchHandoff.propulsion.fuelKg,20000);
-  const dv=300*P.G0*Math.log((handoff.launchHandoff.propulsion.dryKg+20000)/handoff.launchHandoff.propulsion.dryKg);
+  assert.equal(handoff.flightState.propulsion.fuelKg,20000);
+  const dv=300*P.G0*Math.log((handoff.flightState.propulsion.dryKg+20000)/handoff.flightState.propulsion.dryKg);
   assert.ok(dv>=plan.requiredDvMps);
 });
 

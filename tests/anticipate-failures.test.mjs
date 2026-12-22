@@ -48,14 +48,14 @@ test('separation kill states (239 s / 243 s, warp 10,000x): load NOT stacked on 
   }
 });
 
-test('post-handoff settle window: departure, queue idle, warp 10,000x, healthy fps allows load', () => {
+test('airborne settle window: departure, queue idle, warp 10,000x, healthy fps allows load', () => {
   const state = { mobile: true, airborne: true, handedOff: true, phase: 'Departure — moon', warp: 10000, fps: 30,
     residency: { textureMiBEstimate: 347 }, programs: 198,
     queue: { running: 0, queued: 19 }, warmup: { complete: true },
     earthTiles: { resident: 64 } }; /* anticipate-2: resident shed before handoff, settle is watch */
   const d = A.heavyLoadDecision(state, 'capsule');
   assert.equal(d.allow, true);
-  assert.equal(d.reason, 'post-handoff-settle-window');
+  assert.equal(d.reason, 'airborne-settle-window');
 });
 
 test('warp churn + tiles at cap + wantedCold: critical, admission minimum, shed far detail', () => {
@@ -86,11 +86,11 @@ test('preflight at ignition/separation names unmet checks and actions before the
   const pf = A.preflight(state, 'ignition');
   assert.equal(pf.ready, false);
   const byName = Object.fromEntries(pf.checks.map(c => [c.name, c]));
-  assert.equal(byName['capsule-ready'].action, 'load-in-pad-idle-window');
+  assert.equal(byName['flown-capsule-resident'].action, 'flown-model-is-the-model-no-load');
   assert.equal(byName['queue-idle'].ok, false);
-  assert.equal(byName['tiles-below-cap'].action, 'shed-resident-tiles-before-transfer');
+  assert.equal(byName['tiles-below-cap'].action, 'angular-lod-sheds-far-tiles');
   const sep = A.preflight({ ...state, airborne: true }, 'separation');
-  assert.match(sep.checks.find(c => c.name === 'capsule-ready').action, /never-stack-on-separation/);
+  assert.match(sep.checks.find(c => c.name === 'flown-capsule-resident').action, /flown-model/);
 });
 
 test('watchdog: anticipation event on rise, hysteresis on recovery, burst coalescing', () => {
@@ -124,12 +124,12 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-21-deep-local-153/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-22-deep-local-175/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
   assert.match(app, /anticipatePreflight\('separation'\)/);
-  assert.match(app, /anticipatePreflight\('handoff'\)/);
+  assert.doesNotMatch(app, /anticipatePreflight\('handoff'\)/); /* deep-local-158 no handoff gate */
   assert.doesNotMatch(app, /action:'defer-capsule-load'/); /* takeover-9 */
   assert.match((readFileSync('universe-earth-tiles.js','utf8')+readFileSync('universe-earth-tiles-flight.js','utf8')), /__anticipateAdmission/);
   assert.match(readFileSync('universe-scene-lod.js', 'utf8'), /__anticipateAdmission/);
@@ -177,7 +177,7 @@ function harness({ queue, warmup, phase }) {
 
 test('route: takeover-9 separation trigger never parses duplicate capsule', async () => {
   const h = harness({ queue: { running: 0, queued: 19 }, warmup: { complete: true }, phase: 'Boostback burn' });
-  h.ctx.preloadCapsuleVisual('separation');
+  assert.equal(h.ctx.preloadCapsuleVisual, undefined, 'no capsule preload entry point');
   h.flush();
   await new Promise(r => setTimeout(r, 10));
   assert.equal(h.loads(), 0, 'no duplicate parse at separation or settle');
@@ -201,7 +201,7 @@ test('anticipate-2 handoff state: resident target shrinks below 110 before trans
   const pf = A.preflight(handoffState, 'handoff');
   const chk = pf.checks.find(c => c.name === 'tiles-below-safe-target');
   assert.equal(chk.ok, false);
-  assert.equal(chk.action, 'shed-resident-tiles-before-transfer');
+  assert.equal(chk.action, 'angular-lod-sheds-far-tiles');
 });
 
 test('anticipate-2 capsule: pressure state at pad-ready does NOT start parse (calm/watch only)', () => {
@@ -261,13 +261,12 @@ test('anticipate-2 tiles: shedResident evicts farthest subtrees to target, near 
   delete globalThis.UniverseRuntime;
 });
 
-test('anticipate-2 wiring: handoff sheds BEFORE startPhysicalTransfer; far residency release exists', () => {
-  const shedAt = app.indexOf("anticipatePreflight('handoff')");
-  const transferAt = app.indexOf('if(!startPhysicalTransfer(target,');
-  assert.ok(shedAt > 0 && transferAt > shedAt, 'shed must precede transfer');
+test('deep-local-158 wiring: angular residency, no handoff shed gate', () => {
+  assert.doesNotMatch(app, /anticipatePreflight\('handoff'\)/);
   assert.match(app, /function anticipateShed\(moment\)/);
   assert.match(app, /anticipation-shed/);
-  assert.match(readFileSync('lunx-model.js', 'utf8'), /releaseFarResidency/);
+  assert.match(app, /policy:'angular-size-lod'/);
+  assert.match(readFileSync('lunx-model.js', 'utf8'), /distanceResidency\(distanceM\)/);
   assert.match((readFileSync('universe-earth-tiles.js','utf8')+readFileSync('universe-earth-tiles-flight.js','utf8')), /shedResident\(anticipateTarget\)/);
 });
 
@@ -280,12 +279,12 @@ const anticipate3State = { mobile: true, airborne: true, phase: 'launch:Booster 
   queue: { running: 0, queued: 19 }, warmup: { complete: true },
   earthTiles: { resident: 76, cap: 112 }, restore: { wantedCold: 922 }, capsuleReady: true };
 
-test('anticipate-3: handoff plan stages release before activation, capsule kept', () => {
+test('deep-local-158: handoff plan gate-free, flown capsule kept', () => {
   const plan = A.handoffPlan(anticipate3State);
   assert.equal(plan.staged, true);
-  assert.deepEqual(plan.steps, ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
-  assert.ok(plan.release.includes('site') && plan.release.includes('stage2'));
-  assert.deepEqual(plan.keep, ['capsule-visual']);
+  assert.deepEqual(plan.steps, ['activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
+  assert.deepEqual(plan.release, []);
+  assert.deepEqual(plan.keep, ['flown-capsule']);
   assert.equal(A.handoffPlan({ ...anticipate3State, mobile: false }).staged, false, 'desktop proven route synchronous');
 });
 
@@ -297,22 +296,21 @@ test('anticipate-3: wantedCold site stops scoring after handoff', () => {
   assert.ok(after.score < before.score);
 });
 
-test('anticipate-3 wiring: staged steps in order, sample between, release before transfer', () => {
+test('deep-local-158 wiring: staged UI steps in order, no residency gates', () => {
   const fn = app.slice(app.indexOf('function lcContinueDragon'), app.indexOf('async function lcLoadWeatherPack'));
-  const order = ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']
+  const order = ['activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']
     .map(n => fn.indexOf("name:'" + n + "'"));
   assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), 'steps ordered: ' + order);
-  assert.ok(fn.indexOf("anticipatePreflight('handoff')") < fn.indexOf('startPhysicalTransfer(target'), 'release precedes activation');
+  assert.doesNotMatch(fn, /name:'(release-launch-residency|drain-evictions|capsule-ready)'/);
   assert.ok(fn.indexOf('startPhysicalTransfer(target') < fn.indexOf('ensureCapsuleChase(S.flight.physicalTransfer'), 'chase after activation, separate frame');
   assert.match(app, /function anticipateStageHandoff\(steps,onAbort,shouldContinue,onStale\)/);
   assert.match(app, /anticipateNextFrame\(run\)/);
   assert.match(app, /anticipation-stage/);
   assert.match(app, /anticipateSample\(anticipateState\(\)\)/);
-  assert.match(app, /releaseLaunchResidency\(moment\)/);
+  assert.doesNotMatch(app, /releaseLaunchResidency/);
   assert.match(app, /state\.handedOff=/);
   const lunx = readFileSync('lunx-model.js', 'utf8');
-  assert.match(lunx, /releaseLaunchResidency\(moment\)/);
-  assert.match(lunx, /retireAssemblies\(\['site','booster'\]\)/);
+  assert.match(lunx, /distanceResidency\(distanceM\)/);
   assert.match(lunx, /retiredAssemblies\.has\(id\)\)continue/);
   assert.match(lunx, /!retiredAssemblies\.has\(e\.assembly\)/);
 });

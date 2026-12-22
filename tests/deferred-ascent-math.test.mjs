@@ -116,8 +116,8 @@ test('M11: LC-39A rotation credit and azimuth/inclination geometry', () => {
   }
 });
 
-test('M11: handoff map is the ECI basis, panel setting is 30 t/core', () => {
-  assert.match(app, /Math\.cos\(lat\)\*v\[0\]\+Math\.sin\(lat\)\*v\[2\]/);
+test('M11: one-state map is the ECI basis, panel setting is 30 t/core', () => {
+  assert.match(app, /const a=b\.cosLat\*v\[0\]\+b\.sinLat\*v\[2\]/); /*154 exact rigid basis*/
   assert.match(app, /178x204 km/);
   assert.match(app, /Reserve ~30 t\/core/);
 });

@@ -21,7 +21,7 @@ test('owner log 1 settle state: warmup incomplete after handoff no longer deadlo
     earthTiles: { resident: 50, cap: 112 } };
   const d = A.heavyLoadDecision(state, 'capsule');
   assert.equal(d.allow, true, d.reason);
-  assert.equal(d.reason, 'post-handoff-settle-window');
+  assert.equal(d.reason, 'airborne-settle-window'); /* 158 */
   assert.ok(!A.assess(state).reasons.some(r => r.includes('warmup')), 'no warmup score after handoff');
 });
 
@@ -32,23 +32,20 @@ test('settle waiver is narrow: fps collapse, queue running, or pre-handoff still
     earthTiles: { resident: 50, cap: 112 } };
   assert.equal(A.heavyLoadDecision({ ...base, fps: 6.3 }, 'capsule').allow, false, 'fps collapse defers');
   assert.equal(A.heavyLoadDecision({ ...base, queue: { running: 1, queued: 19 } }, 'capsule').allow, false, 'queue running defers');
-  assert.equal(A.heavyLoadDecision({ ...base, handedOff: false }, 'capsule').allow, false, 'pre-handoff warmup still gates');
+  assert.equal(A.heavyLoadDecision({ ...base, handedOff: false }, 'capsule').allow, false, 'settle waiver stays narrow');
 });
 
-test('handoff clears a frozen streaming gate and releases the upper duplicate', () => {
+test('handoff clears a frozen streaming gate; no upper duplicate (158)', () => {
   assert.match(app, /st\.handedOff=true;st\.orbitTarget=target;\/\* deep-local-15: stage2 stays visible through disconnect[\s\S]*?\*\/try\{const _g=document\.getElementById\('launchAssetGate'\);if\(_g&&_g\.dataset\.state==='streaming'\)\{_g\.dataset\.state='ready';_g\.style\.display='none';\}\}/);
-  assert.match(app, /releaseLaunchDuplicate\(\);/);
-  assert.match(app, /function releaseLaunchDuplicate\(\)\{try\{if\(destinationReturnModel\?\.adopted\)return;if\(launchDuplicateReleased\|\|typeof destinationReturnModel==='undefined'\|\|!destinationReturnModel\|\|typeof launchState==='undefined'\|\|!launchState\|\|!launchState\.handedOff\)return;/);
-  assert.match(app, /shedResident\?\.\(18,16\)/, 'surface tiles shed after handoff');
+  assert.doesNotMatch(app, /releaseLaunchDuplicate|launchDuplicateReleased/);
+  assert.match(app, /flown capsule reference/, 'flown model is the model');
 });
 
-test('upper duplicate release: policy flip, protected shared data, retire, reset restores', () => {
-  assert.match(model, /let upperDuplicateReleased=false;const stage2Policy=\(g,source\)=>upperDuplicateReleased\|\|source\.assembly!=='upper'\|\|stage2Only\.has\(g\);/);
-  assert.match(model, /releaseUpperDuplicate\(keep\)\{if\(upperDuplicateReleased\)return\{already:true\};/);
-  assert.match(model, /sharedImagesReleased:shared/); /* takeover-8/9 */
-  assert.match(model, /retireAssemblies\(\['upper'\]\)/);
-  assert.match(model, /clearRetired\(\)\{retiredAssemblies\.clear\(\);wantedColdDirty=true;\}/); /* deep-local-89 O(1) counters */
-  assert.match(model, /upperDuplicateReleased=false;for\(const t of originalResources\.textures\)if\(t\.source\?\.v60StreamSource\?\.assembly==='upper'\)streamImages\.delete\(t\.source\);geometryResidency\?\.clearRetired\?\.\(\);/);
+test('no upper duplicate: flown wrapper permanent, reset re-homes (158)', () => {
+  assert.doesNotMatch(model, /upperDuplicateReleased|releaseUpperDuplicate|sharedImagesReleased/);
+  assert.match(model, /Flown Crew Dragon \(one model\)/);
+  assert.match(model, /clearRetired\(\)\{retiredAssemblies\.clear\(\);wantedColdDirty=true;\}/);
+  assert.match(model, /resetFlownCapsule\(\)/);
 });
 
 test('Watch booster uses the real camera select so culling targets the booster', () => {

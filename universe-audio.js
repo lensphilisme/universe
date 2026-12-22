@@ -79,7 +79,11 @@
   /* ---------------- named constants ---------------- */
   var RHO_EARTH_SL = 1.225;              // kg/m^3, US76 sea level
   var REF_DISTANCE_M = 300;              // chase-camera distance
-  var REF_THRUST_N = 9 * 845000;         // Falcon 9 stage 1, sea level
+  /* deep-local-159 spine constant (audio loads after spine in Simulation). */
+  var SPINE_C = (typeof globalThis !== 'undefined' && globalThis.UniverseSpine)
+    ? globalThis.UniverseSpine.CONSTANTS
+    : (typeof require === 'function' ? require('./universe-spine.js').CONSTANTS : null);
+  var REF_THRUST_N = 9 * SPINE_C.merlinSeaLevelN; // Falcon 9 stage 1, sea level
   var ENGINE_GAIN_AT_REF = 0.44;         // CALIBRATION: pre-polish35
                                          // full-throttle level, kept
   var MAX_GAIN = 0.85;                   // CALIBRATION: hearing cap
@@ -274,9 +278,9 @@
     var s = opts(source);
     var thrustN = num(s.thrustN, NaN);
     if (!Number.isFinite(thrustN)) {
-      /* Fallback from throttle x engines lit (845 kN per Merlin). */
+      /* Fallback from throttle x engines lit (spine Merlin rating). */
       thrustN = clamp01(num(s.throttle, 0)) *
-        Math.max(0, num(s.engines, 0)) * 845000;
+        Math.max(0, num(s.engines, 0)) * SPINE_C.merlinSeaLevelN;
     }
     if (!(thrustN > 0)) return 0;
     return Math.sqrt(thrustN / REF_THRUST_N);

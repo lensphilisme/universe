@@ -76,15 +76,18 @@ test('registry: budgeted disposeFn, hold/adopt, failure retry', async () => {
 function fakeTHREE(loads) {
   class Vec { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
     clone() { return new Vec(this.x, this.y, this.z); }
+    set(x,y,z){this.x=x;this.y=y;this.z=z;return this;} setScalar(v){return this.set(v,v,v);}
+    add(v){return this.set(this.x+v.x,this.y+v.y,this.z+v.z);} multiplyScalar(v){return this.set(this.x*v,this.y*v,this.z*v);} applyQuaternion(){return this;}
     sub(v) { return new Vec(this.x - v.x, this.y - v.y, this.z - v.z); }
     copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
     toArray() { return [this.x, this.y, this.z]; } }
   class Geo { setAttribute() {} setIndex() {} computeVertexNormals() {} computeBoundingSphere() {} dispose() {} }
   class Mat { constructor(o) { Object.assign(this, o); } dispose() {} }
-  class Mesh { constructor(g, m) { this.geometry = g; this.material = m; this.position = new Vec(); }
+  class Obj { constructor(){this.children=[];this.parent=null;this.visible=true;this.position=new Vec();this.quaternion={identity(){return this;},copy(){return this;},setFromAxisAngle(){return this;}};this.scale=new Vec(1,1,1);this.layers={mask:1,set(n){this.mask=1<<n;}};this.userData={};} add(c){c.parent=this;this.children.push(c);return this;} updateMatrix(){} }
+  class Mesh extends Obj { constructor(g, m) { super(); this.geometry = g; this.material = m; }
     updateMatrix() {} removeFromParent() {} }
   return {
-    Vector3: Vec, BufferGeometry: Geo, Float32BufferAttribute: class {},
+    Vector3: Vec, Group: Obj, Quaternion: class { identity(){return this;} copy(){return this;} setFromAxisAngle(){return this;} }, BufferGeometry: Geo, Float32BufferAttribute: class {},
     Mesh, MeshStandardMaterial: Mat, MeshLambertMaterial: Mat,
     SRGBColorSpace: 'srgb', NoColorSpace: '', DoubleSide: 2, BackSide: 1, FrontSide: 0,
     TextureLoader: class { load(path, ok) { loads.push(path);
@@ -118,7 +121,7 @@ test('continuous Earth shares globe daymap/clouds; promotion releases, never dis
   const CE = require('../universe-continuous-earth.js');
   const L = { padPos: new T.Vector3(0, 0, 0) };
   const group = { userData: {}, add() {} };
-  const scene = { background: { setRGB() {} }, fog: null };
+  const scene = { background: { setRGB() {} }, fog: null, add() {} };
   const state = await CE.attach(T, L, group, scene);
   assert.equal(state.atlas.texture, globeDay, 'continuous atlas IS the globe daymap object');
   assert.equal(state.atlas.shared, true);
@@ -138,7 +141,7 @@ test('continuous Earth shares globe daymap/clouds; promotion releases, never dis
 
   // Altitude promotion >25 km: hires acquired shared, daymap released.
   const cam = { position: new T.Vector3(0, 30000, 0), near: 0.3, far: 1000, updateProjectionMatrix() {} };
-  state.update(cam, 100);
+  state.updateAltitude(30000, 1766296800000); /* 157 one altitude update */
   await new Promise(r => setImmediate(r));
   assert.equal(state.atlas.high, true);
   assert.equal(state.atlas.texture.image.width, 4096);

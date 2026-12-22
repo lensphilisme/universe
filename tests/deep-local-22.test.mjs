@@ -25,9 +25,9 @@ test('watchdog true-stall 10000s perigee-only, burns from owner stall state',()=
 test('recorder snapshot carries guidance telemetry',()=>{
   assert.match(app,/lastBurnAgoS/);assert.match(app,/appliedWarp:f\.appliedWarp/);
 });
-test('nose/hatch clips reset closed in adopted pose',()=>{
-  assert.match(lunx,/noseClip=actions\['V26_Dragon_nose_cone_open'\]/);
-  assert.match(lunx,/noseReset/); /* deep-local-110 nose closed return */
+test('nose/hatch clips reset closed in flown pose (158)',()=>{
+  assert.match(lunx,/flownNoseClip=actions\['V26_Dragon_nose_cone_open'\]/);
+  assert.match(lunx,/flownNoseReset/); /* deep-local-110 nose closed return */
 });
 test('stage2 retires by 240s, drifts clear smoothly',()=>{
   /* deep-local-37/44: relative velocity eases 0->1.2 m/s (smooth, owner),

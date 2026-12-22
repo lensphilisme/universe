@@ -26,6 +26,9 @@ function harness() {
   });
   const sandbox = {
     console,
+    window:{UniverseRealism:{BODIES:{earth:{radiusKm:6371},mars:{radiusKm:3389.5},venus:{radiusKm:6051.8},moon:{radiusKm:1737.4},jupiter:{radiusKm:69911},saturn:{radiusKm:58232}}}},
+    UniverseResidency:{angularDeg:(r,d)=>2*Math.atan(Math.max(0,r||0)/Math.max(1,d||Infinity))*180/Math.PI,
+      decision:o=>o.pinned?'admit':(2*Math.atan((o.radiusM||0)/Math.max(1,o.distanceM||Infinity))*180/Math.PI<(o.resident?0.005:0.02)?(o.resident?'evict':'defer'):(o.resident?'keep':'admit'))},
     destinationMeshes: new Map(), destinationAtmospheres: new Map(),
     destinationRelief: new Map(), destinationTerrainReady: new Map(), destinationReliefAccess: new Map(), detachSharedSphereTopology: g => g,
     destinationCloseTerrain: new Map(), destinationPhotoLoads: new Map(),
@@ -33,9 +36,9 @@ function harness() {
     destinationCacheCap: () => 3, destinationPruneAt: 0,
     releaseDestinationDetail() { disposed.push('detail:' + sandbox.destinationDetail.id); sandbox.destinationDetail = null; },
   };
-  sandbox.addBody = (id, lastUsed, opts = {}) => {
+  sandbox.addBody = (id, lastRangeM, opts = {}) => {
     const mesh = { removeFromParent() { this.removed = true; } };
-    sandbox.destinationMeshes.set(id, { id, mesh, lastUsed, src: { geometry: { dispose: () => disposed.push(id + ':SHARED-GEO') }, material: { dispose: () => disposed.push(id + ':SHARED-MAT') } } });
+    sandbox.destinationMeshes.set(id, { id, mesh, lastRangeM, src: { geometry: { dispose: () => disposed.push(id + ':SHARED-GEO') }, material: { dispose: () => disposed.push(id + ':SHARED-MAT') } } });
     if (opts.atmo) sandbox.destinationAtmospheres.set(id, { mesh: mkMesh(id) });
     if (opts.relief) { sandbox.destinationRelief.set(id, Promise.resolve()); sandbox.destinationTerrainReady.set(id, { geometry: { dispose: () => disposed.push(id + ':relief') } }); }
     if (opts.reliefPending) sandbox.destinationRelief.set(id, new Promise(() => {}));
@@ -47,14 +50,14 @@ function harness() {
   return { sandbox, disposed };
 }
 
-test('stale LRU records evict down to cap; current + recent stay; only owned clones disposed', () => {
+test('small-angular records evict; current + large-angular stay; only owned clones disposed', () => {
   const { sandbox, disposed } = harness();
   const now = 100000;
-  sandbox.addBody('earth', now - 60000, { atmo: true, relief: true, patch: true });
-  sandbox.addBody('mars', now - 50000, { relief: true });
-  sandbox.addBody('venus', now - 40000, { atmo: true });
-  sandbox.addBody('moon', now - 60000, { relief: true }); // current target: never evicted
-  sandbox.addBody('jupiter', now - 1000); // recently drawn
+  sandbox.addBody('earth', 1e12, { atmo: true, relief: true, patch: true });
+  sandbox.addBody('mars', 1e11, { relief: true });
+  sandbox.addBody('venus', 1e8, { atmo: true });
+  sandbox.addBody('moon', 1e12, { relief: true }); // current target: never evicted
+  sandbox.addBody('jupiter', 1e9); // large angular size
   const evicted = sandbox.pruneDestinationCaches(now);
   assert.equal(evicted, 2, 'evicts down to cap=3');
   assert.deepEqual([...sandbox.destinationMeshes.keys()].sort(), ['jupiter', 'moon', 'venus']);
@@ -65,35 +68,35 @@ test('stale LRU records evict down to cap; current + recent stay; only owned clo
   assert.ok(sandbox.destinationTerrainReady.has('moon'), 'current target relief kept');
 });
 
-test('drawn set never thrashes: all-recent records survive over cap', () => {
+test('drawn set never thrashes: large-angular records survive over cap', () => {
   const { sandbox } = harness();
   const now = 100000;
-  for (const id of ['earth', 'mars', 'venus', 'jupiter', 'saturn']) sandbox.addBody(id, now - 500);
+  for (const id of ['earth', 'mars', 'venus', 'jupiter', 'saturn']) sandbox.addBody(id, 1e8);
   assert.equal(sandbox.pruneDestinationCaches(now), 0);
-  assert.equal(sandbox.destinationMeshes.size, 5, 'over cap but all recently drawn: no eviction, no rebuild churn');
+  assert.equal(sandbox.destinationMeshes.size, 5, 'over cap but all large-angular: no eviction, no rebuild churn');
 });
 
 test('in-flight relief and photo loads block eviction of their body', () => {
   const { sandbox } = harness();
   const now = 100000;
-  sandbox.addBody('earth', now - 60000, { reliefPending: true });
-  sandbox.addBody('mars', now - 60000, { patch: false });
+  sandbox.addBody('earth', 1e12, { reliefPending: true });
+  sandbox.addBody('mars', 1e12, { patch: false });
   sandbox.destinationPhotoLoads.set('photo-mars', new Promise(() => {}));
-  sandbox.addBody('venus', now - 60000);
-  sandbox.addBody('jupiter', now - 60000);
+  sandbox.addBody('venus', 1e12);
+  sandbox.addBody('jupiter', 1e13);
   sandbox.pruneDestinationCaches(now);
   assert.ok(sandbox.destinationMeshes.has('earth'), 'pending relief not evicted');
   assert.ok(sandbox.destinationMeshes.has('mars'), 'pending photo not evicted');
-  assert.equal(sandbox.destinationMeshes.size, 3, 'unblocked stale bodies evicted to cap');
+  assert.equal(sandbox.destinationMeshes.size, 2, 'unblocked small-angular bodies evicted');
 });
 
 test('evicting the detail body releases the detail clone first', () => {
   const { sandbox, disposed } = harness();
   const now = 100000;
-  sandbox.addBody('earth', now - 60000);
-  sandbox.addBody('mars', now - 50000);
-  sandbox.addBody('venus', now - 40000);
-  sandbox.addBody('jupiter', now - 1000);
+  sandbox.addBody('earth', 1e12);
+  sandbox.addBody('mars', 1e11);
+  sandbox.addBody('venus', 1e8);
+  sandbox.addBody('jupiter', 1e9);
   sandbox.destinationDetail = { id: 'earth' };
   sandbox.pruneDestinationCaches(now);
   assert.ok(disposed.includes('detail:earth'), 'detail released before its rec is removed');

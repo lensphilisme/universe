@@ -15,9 +15,9 @@ import test from 'node:test';
 
 const app = readFileSync('app.js', 'utf8');
 
-test('takeover-9: duplicate preload removed, adoption wired', () => {
-  assert.match(app, /duplicate capsule preload removed entirely/);
-  assert.match(app, /adoptCapsule/);
+test('deep-local-158: duplicate preload removed, flown capsule wired', () => {
+  assert.doesNotMatch(app, /preloadCapsuleVisual|adoptCapsule/);
+  assert.match(app, /flownCapsule/);
   assert.doesNotMatch(app, /capsule-load-window/);
 });
 
@@ -56,9 +56,7 @@ function harness({ mobile, queue, warmup }) {
 test('takeover-9: preload never parses duplicate capsule on any route', async () => {
   for (const mobile of [true, false]) {
     const h = harness({ mobile, queue: { running: 0, queued: 19 }, warmup: { complete: true } });
-    h.ctx.preloadCapsuleVisual('pad-ready');
-    h.ctx.preloadCapsuleVisual('ignition');
-    h.ctx.preloadCapsuleVisual('separation');
+    assert.equal(h.ctx.preloadCapsuleVisual, undefined);
     h.flushTimers();
     await new Promise(r => setTimeout(r, 10));
     assert.equal(h.loads(), 0, 'no second capsule parse');

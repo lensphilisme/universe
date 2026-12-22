@@ -7,12 +7,12 @@ test('clock lock DOM writes only on change',()=>assert.match(app,/_clockLocked!=
 test('destination detail hysteresis 2500/3200',()=>{assert.match(app,/destinationNearBand/);assert.match(app,/altKm<3200:altKm<2500/);});
 test('eye dots fit and open HUD scrolls',()=>{assert.match(css,/\.wt-eye-dot\{width:3px/);assert.match(css,/body\.launch-hud-open #launchHud\{pointer-events:auto\}/);});
 test('retarget resets guidance, staging throw recovers, chute controls on entry',()=>{assert.match(app,/to!=='earth'\)\{initial\.propulsion\.returnToEarth=false/);assert.match(app,/anticipation-stage-error/);assert.match(app,/chute anytime: controls appear/);});
-test('batch5 flames smoke struts',async()=>{const fs2=fs;const flame=fs2.readFileSync(new URL('../universe-flame.js',import.meta.url),'utf8');const smoke=fs2.readFileSync(new URL('../universe-smoke-water.js',import.meta.url),'utf8');const heavy=fs2.readFileSync(new URL('../universe-heavy.js',import.meta.url),'utf8');assert.match(flame,/uExitFrac/);assert.match(flame,/exitPressurePa\*thr/);assert.match(smoke,/renderOrder=10/);assert.match(smoke,/engines \* throttle \* 845e3/);assert.match(heavy,/side \* hardDx, y - dy, zSide/);});
+test('batch5 flames smoke struts',async()=>{const fs2=fs;const flame=fs2.readFileSync(new URL('../universe-flame.js',import.meta.url),'utf8');const smoke=fs2.readFileSync(new URL('../universe-smoke-water.js',import.meta.url),'utf8');const heavy=fs2.readFileSync(new URL('../universe-heavy.js',import.meta.url),'utf8');assert.match(flame,/uExitFrac/);assert.match(flame,/exitPressurePa\*thr/);assert.match(smoke,/renderOrder=10/);assert.match(smoke,/engines \* throttle \* SPINE_C\.merlinSeaLevelN/); /* deep-local-159 spine constant */assert.match(heavy,/side \* hardDx, y - dy, zSide/);});
 test('batch6 audio crackle cabin distance event tones',()=>{const a=fs.readFileSync(new URL('../universe-audio.js',import.meta.url),'utf8');assert.match(a,/crackleGain/);assert.match(a,/60 \/ \(30 \+ distanceM\)/);assert.match(a,/EVENT_TONE/);});
 test('batch7 debris physics wired to visuals',()=>{const v=fs.readFileSync(new URL('../universe-return-visual.js',import.meta.url),'utf8');const d=fs.readFileSync(new URL('../universe-dragon-return.js',import.meta.url),'utf8');assert.match(v,/pf\.phase==='burned'/);assert.match(v,/pf\.glow/);assert.match(d,/positionM:f\.positionM\.slice\(\)/);});
 test('batch8 cloud advection',()=>{const e=fs.readFileSync(new URL('../universe-continuous-earth.js',import.meta.url),'utf8');assert.match(e,/30\*86400/);assert.match(e,/_cloudAxis/);});
 test('batch9 smoke wind drift',()=>{const s=fs.readFileSync(new URL('../universe-smoke-water.js',import.meta.url),'utf8');assert.match(s,/windEastMps/);assert.match(s,/0\.6 \* st\.ageS/);});
-test('batch11 parking return, coasting latch, retarget carry',()=>{assert.match(app,/Earth enabled in parking/);assert.match(app,/top-up re-arms autopilot/);assert.match(app,/initial\.returnVehicle=old\.state\.returnVehicle/);assert.match(app,/stale guidance timestamps/);});
+test('batch11 parking return, coasting latch, retarget carry',()=>{assert.match(app,/Earth enabled in parking/);assert.match(app,/top-up re-arms autopilot/);assert.match(app,/initial=old\.state;/);assert.doesNotMatch(app,/initial\.returnVehicle=old\.state\.returnVehicle/);}); /*154 same state object carries returnVehicle*/
 test('batch15 dragon sep non-impact only',()=>{const f=fs.readFileSync(new URL('../universe-falcon.js',import.meta.url),'utf8');assert.match(f,/periapsisAltitude > 0/);assert.match(f,/impact trajectory stays attached/);assert.match(f,/bounded mission clock/);});
 test('batch12 perf fastLookup pmrem shadow cache',()=>{assert.match(app,/fastLookup:!qaMode/);assert.match(app,/shadow\.autoUpdate=false/);const c=fs.readFileSync(new URL('../universe-orbital-env.js',import.meta.url),'utf8');assert.match(c,/batch195 PMREM/);});
 test('batch13/15 handoff retry phasing skipout',()=>{assert.match(app,/_handoffRetries/);const ph=fs.readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8')+fs.readFileSync(new URL('../universe-guidance.js',import.meta.url),'utf8');assert.match(ph,/deep-local-41 skip-out\/still-orbiting: re-arm return/);assert.match(ph,/deep-local-52 phase-adjust only inside final plane gate, reserve preserved/);assert.match(ph,/_phasingSince\?\?s\.elapsed\)>\(planeAngle>0\.05\?5:pred\.dist>5e7\?2:5\)\*86400/);});
@@ -81,19 +81,18 @@ test('batch52 mobile depth warmup skipped + no compile liftoff-MAXQ',()=>{
  assert.match(app,/if\(window\.UniverseRuntime\?\.mobile\)return \[\]; \/\* batch52/);
  assert.match(app,/launchState\.t>75&&launchState\.t<90/);
 });
-test('batch53 SECO seam render ownership capsule-ready staging freeze dragonsep handoff',()=>{
+test('batch53/158 SECO seam render ownership, no capsule-ready gate, dragonsep handoff',()=>{
  assert.match(app,/\n if\(S\.flight\.physicalTransfer&&S\.view\.destinationView\)\{S\.frame\.route='destination';hideAllLabels\(\);hideInfoPanel\(\);renderDestinationFrame\(\)\}/); /* deep-local-101 dead approach route before it excised: transfer branch is now first */
  assert.doesNotMatch(app,/route='approach|_apprCentre=/); /* code forms; excision comment may name the route */
- assert.match(app,/name:'capsule-ready'.*prepareCleanDragon\(\)/);
- assert.match(app,/waitUntil\(\)\{return typeof destinationReturnModel==='undefined'\|\|destinationReturnModel\|\|capsuleAdoptionAvailable\(\)\?0:1;\}/); /* deep-local-32/44 adopt path counts ready */
- assert.match(app,/var launchStep=st\.handoffStaging\?0:launchClockStep\(dt\)/);
+ assert.doesNotMatch(app,/name:'capsule-ready'/);assert.match(app,/flown capsule reference/);
+ assert.match(app,/var launchStep=launchClockStep\(dt\)/);assert.doesNotMatch(app,/launchStep=st\.handoffStaging\?0/); /*154 staging never freezes mission*/
  assert.match(app,/if\(st\?\.handedOff\|\|st\?\.handoffStaging\)return true/);
  assert.match(app,/lcSeparationHandoffReady\(st,st\.snap\).*_handoffAttempts/); /* deep-local-89 single predicate */
  assert.doesNotMatch(app,/if\(!st\?\.done\|\|snap\?\.phase!=='dragon-coast'/);
 });
 test('batch54 return arm dry honesty hyperbolic exits',()=>{
  const ph=fs.readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8')+fs.readFileSync(new URL('../universe-guidance.js',import.meta.url),'utf8');
- assert.match(app,/batch54: return pressed before first guidance step/);
+ assert.match(app,/initial=opts\.flightState;/); /*154 return arms on the one state*/
  assert.match(ph,/prop\.noFuel=.*batch54/);
  assert.match(ph,/batch54 hyperbolic: kill excess energy/);
  assert.match(ph,/batch54: hyperbolic perilune pass will not recur/);
@@ -107,9 +106,9 @@ test('batch55 phasing stall gates',()=>{
  assert.match(ph,/_phasingSince\?\?s\.elapsed\)>\(planeAngle>0\.05\?5:pred\.dist>5e7\?2:5\)\*86400/);
  assert.match(ph,/bestDv!==0&&bestDist<3e7&&bestDist<pred\.dist\*0\.8&&\s*\n\s*bestTotalKg<\(pred\.fuelUsedKg\|\|0\)\+200/); /* deep-local-53 price adjust+final together */
 });
-test('batch56 capsule compile in place at pad idle',()=>{
- assert.match(app,/model\.inPlace/);assert.match(app,/upperRoot\?\.\(\)/);
- assert.match(app,/capsule-compile.*deferred-until-seco|deferred-until-seco/); /*153 pad residency: no destination compile on pad*/
+test('batch56/158 flown capsule in place, no destination compile',()=>{
+ assert.doesNotMatch(app,/compileCapsuleForDestination|deferred-until-seco/);
+ assert.match(app,/flownCapsule/);
  const lm=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
  assert.match(lm,/upperRoot:\(\)=>upper/);
 });
@@ -136,10 +135,9 @@ test('batch61 per-site landing dust',()=>{assert.match(app,/batch61 per-site lan
 test('batch62 crash fireball',()=>{const l=fs.readFileSync(new URL('../lunx-launch.js',import.meta.url),'utf8');assert.match(l,/batch62 crash fireball/);});
 test('batch63 side core audio q + booms',()=>{assert.match(app,/batch63 side-core booms/);const f=fs.readFileSync(new URL('../universe-falcon.js',import.meta.url),'utf8');assert.match(f,/batch63 side-core q/);});
 
-test('batch64 separation visible, adoption rollback, restart teardown',()=>{
+test('batch64/158 separation visible, no adoption rollback, restart teardown',()=>{
  assert.match(app,/function lcSeparationHandoffReady\(st,snap\)\{[\s\S]{0,300}snap\.t>=epoch\+30/); /* deep-local-44/89/113 separation watched 30 sim-s, single predicate, derived epoch */
- assert.match(app,/_rollbackAdoption=\(\)=>/);
- assert.match(app,/abort=\(\)=>\{_rollbackAdoption\(\)/);
+ assert.doesNotMatch(app,/_rollbackAdoption/);
  assert.match(app,/function startLaunch\(\)\{[\s\S]{0,900}exitLaunch\(\);S\.view\.surfaceActive=true;S\.view\.currentSurf=SURF\.earth/);
 });
 
@@ -174,15 +172,15 @@ test('batch67 mode separation leaks, chooser collapse, walkthrough dismissal, cl
 
 test('batch68 eye stop persists, cabin reachable, dots destination cycle',()=>{
  assert.match(app,/const cur=f\.eyeStop\|\|/);
- assert.match(app,/destinationEyeNext\(cur\)/);assert.match(app,/f\.eyeStop=nxt;window\.__destinationEyeStop=nxt/); /* deep-local-47 cabin reachable */
+ assert.match(app,/destinationEyeNext\(cur,f\.cutawayState/); /*162*/assert.match(app,/f\.eyeStop=nxt;window\.__destinationEyeStop=nxt/); /* deep-local-47 cabin reachable */
  const wt=fs.readFileSync(new URL('../universe-walkthrough.js',import.meta.url),'utf8');
  assert.match(wt,/DESTINATION_VIEWS/);assert.match(wt,/__destinationEyeStop/);
 });
 
-test('batch69 capsule compile state resets on context restore and pad return',()=>{
+test('batch69/158 vehicle compile state resets; no capsule compile state',()=>{
  assert.match(app,/vehicleDestinationCompile\[_k\]\.state='idle'/);
  assert.match(app,/launchState\.t>=-30&&!launchState\.done&&!launchState\.handedOff/);
- assert.match(app,/capsuleDestinationCompile\.state==='ready'\)capsuleDestinationCompile\.state='idle'/);
+ assert.doesNotMatch(app,/capsuleDestinationCompile/);
 });
 
 test('batch70 transit deleted, no private duplicate decode anywhere',()=>{
@@ -263,7 +261,7 @@ test('batch88 no invented micro grain',()=>{
 
 test('batch89 metre capsule shadow dirty-only',()=>{
  assert.match(app,/batch89 metre shadow dirty-only/);
- assert.match(app,/destinationSun\.shadow\.autoUpdate=false;const _shSz/);
+ assert.match(app,/worldSun\.shadow\.autoUpdate=false;const _shSz/);
 });
 
 test('batch91 handoff generation guard',()=>{
@@ -320,7 +318,7 @@ test('batch104 side-core airspeed reaches flame',async()=>{const H=(await import
 test('batch105 oversize upload held through handoff',()=>{assert.match(app,/UniverseUploadCritical=!!\(S\.flight\.launchActive&&launchState&&launchState\.t>=-30&&!launchState\.done&&!launchState\.handedOff\)/);assert.match(app,/criticalWindow=poweredWindow\|\|!!window\.UniverseUploadCritical/);assert.match(app,/_rotated\.has\(job\)/);});
 test('batch106 pmrem generator cached',()=>{const c=fs.readFileSync(new URL('../universe-orbital-env.js',import.meta.url),'utf8');assert.match(c,/batch106: generator cached per renderer/);assert.match(c,/pmrem=pmrem\|\|new T\.PMREMGenerator/);assert.doesNotMatch(c,/pmrem\.fromEquirectangular\(source,target\);\}\}finally\{pmrem\.dispose/);});
 test('batch107 flame spool + mvac density',async()=>{const F=(await import('../universe-flame.js')).default;const s1=F.denseExhaustProfile(1,1,70000,'s1'),s2=F.denseExhaustProfile(1,1,70000,'s2');assert.ok(s2.density<s1.density,'MVac paler');assert.ok(Math.abs(s2.engineWidthM-s1.engineWidthM)<0.6,'owner width rule approx');assert.equal(s2.engineLengthM,s1.engineLengthM,'s2 length = Merlin owner rule');const lo=F.denseExhaustProfile(.4,1,12000,'s1'),hi=F.denseExhaustProfile(1,1,12000,'s1');assert.ok(lo.engineWidthM<hi.engineWidthM,'throttled pinched');const src=fs.readFileSync(new URL('../universe-flame.js',import.meta.url),'utf8');assert.match(src,/batch107 spool transient/);});
-test('batch108 smoke advection + altitude gate',()=>{const s=fs.readFileSync(new URL('../universe-smoke-water.js',import.meta.url),'utf8');assert.match(s,/batch108 advection/);assert.match(s,/ph = ph - Math\.floor\(ph\)/);assert.match(app,/bAlt<600\?thrust:0; \/\* batch108/);});
+test('batch108 smoke advection + altitude gate',()=>{const s=fs.readFileSync(new URL('../universe-smoke-water.js',import.meta.url),'utf8');assert.match(s,/batch108 advection/);assert.match(s,/ph = ph - Math\.floor\(ph\)/);assert.match(app,/bAlt<600\?_spineThrust:0; \/\* batch108/);});
 test('batch109 heavy progressive release',async()=>{const vm=await import('node:vm');const ctx=vm.createContext({console});ctx.window=ctx;ctx.self=ctx;vm.runInContext(fs.readFileSync(new URL('../lib/three.min.js',import.meta.url),'utf8'),ctx);const H=(await import('../universe-heavy.js')).default;const g=H.buildStruts(ctx.THREE);g.userData.setAttached(false,0);assert.ok(g.children.filter(c=>!c.userData.stub).every(c=>c.visible),'linkage present at release start');g.userData.setAttached(false,0.5);const mid=g.children.find(c=>/strut (left|right)/.test(c.name));assert.ok(mid.visible&&mid.scale.y<mid.userData.homeScale.y,'retracting mid-release');g.userData.setAttached(false,1);assert.ok(g.children.filter(c=>c.visible).every(c=>c.userData.stub),'only stubs after release');g.userData.setAttached(true);assert.ok(g.children.every(c=>c.visible),'reattached restores');});
 test('batch110 plasma light never culled',()=>{const m=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');assert.match(m,/o\.name!=='V60_return_plasma_light'/);const v=fs.readFileSync(new URL('../universe-return-visual.js',import.meta.url),'utf8');assert.match(v,/light\.name='V60_return_plasma_light'/);});
 test('batch111 ring order + heavy exhaust light',()=>{const f=fs.readFileSync(new URL('../universe-flame.js',import.meta.url),'utf8');assert.match(f,/ringNodes\.forEach\(function\(m\)\{m\.renderOrder=10/);const l=fs.readFileSync(new URL('../lunx-launch.js',import.meta.url),'utf8');assert.match(l,/0\.35\+0\.65\*_eng\/9/);});
@@ -342,7 +340,7 @@ test('batch128 tiny i + eye dots resync',()=>{const css=fs.readFileSync(new URL(
 test('batch129 seamless audio loops',()=>{const a=fs.readFileSync(new URL('../universe-audio.js',import.meta.url),'utf8');assert.match(a,/batch129 seamless loop/);assert.match(a,/decorrelated wind/);assert.match(a,/bufferBytesTotal/);});
 test('batch130 plasma flow clock + constrained steps',()=>{const v=fs.readFileSync(new URL('../universe-return-visual.js',import.meta.url),'utf8');assert.match(v,/batch130 flow clock/);assert.match(v,/constrained\?24:48/);assert.doesNotMatch(v,/clock\.value=snapshot/);});
 test('batch131 one cloud altitude',()=>{assert.match(app,/6378\.137\+6\.5/);assert.doesNotMatch(app,/6378\.137\+12/);});
-test('batch132 star dpr psf',()=>{assert.match(app,/batch132 DPR-correct PSF/);});
+test('batch132 star dpr psf',()=>{assert.match(app,/uDpr169/);assert.match(app,/starPsfPx169|catalogue-sky-169/);}); /*169 continuous PSF, DPR uniform*/
 test('batch133 smoke sun tint',async()=>{const S=(await import('../universe-smoke-water.js')).default;const day=S.smokeProfile({throttle:1,engines:9,sunAltDeg:45}),night=S.smokeProfile({throttle:1,engines:9,sunAltDeg:-20});assert.equal(day.sunFactor,1);assert.equal(night.sunFactor,0);assert.match(app,/_smokeSunAlt/);});
 test('batch134 heavy linkage very-far lod',async()=>{const vm=await import('node:vm');const ctx=vm.createContext({console});ctx.window=ctx;ctx.self=ctx;vm.runInContext(fs.readFileSync(new URL('../lib/three.min.js',import.meta.url),'utf8'),ctx);const H=(await import('../universe-heavy.js')).default;const g=H.buildStruts(ctx.THREE);g.userData.setAttached(true);g.userData.setDetail(true,true);assert.ok(g.children.filter(c=>c.visible).every(c=>c.userData.stub),'only stubs very far');g.userData.setDetail(false,false);assert.ok(g.children.every(c=>c.visible));});
 test('batch135 skip-out return guidance steps',()=>{assert.match(app,/batch135 skip-out/);assert.match(app,/guidancePhase\?\.startsWith\('return-'\)/);assert.match(app,/state\.returnVehicle\.autoArmedEntry=true;/);});
@@ -357,7 +355,7 @@ test('batch144 clock ui cache',()=>assert.match(app,/batch144/));
 test('batch145 plume gimbal',()=>{const f=fs.readFileSync(new URL('../universe-flame.js',import.meta.url),'utf8');assert.match(f,/batch145 TVC/);});
 test('batch146 smoke flip',()=>{const f=fs.readFileSync(new URL('../universe-smoke-water.js',import.meta.url),'utf8');assert.match(f,/batch146/);});
 test('batch147 heavy flex',()=>{const f=fs.readFileSync(new URL('../universe-heavy.js',import.meta.url),'utf8');assert.match(f,/batch147 mm flex/);});
-test('batch148 milky way continuity',()=>assert.match(app,/batch148 band continuity/));
+test('batch148 milky way continuity',()=>{assert.match(app,/one MW opacity owner/);assert.ok(!app.includes('p.material.opacity=0.06'));}); /*169 batch148 continuity kept, one owner*/
 test('batch149 ocean glint',()=>{const f=fs.readFileSync(new URL('../universe-continuous-earth.js',import.meta.url),'utf8');assert.match(f,/batch149 sun glint/);});
 test('batch150 pad shed',()=>assert.match(app,/batch150 shed before pad peak/));
 test('batch151 startup cap constrained',()=>assert.match(app,/batch151 weak desktop/));

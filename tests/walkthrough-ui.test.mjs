@@ -37,7 +37,7 @@ test('teaching copy carries real formulas with live numbers', () => {
   // Single pricing source: cards delegate to UniverseVehicles.plan
   // (the flown accounting), never a mirrored copy that can drift.
   assert.match(wt, /root\.UniverseVehicles\.plan\(/);
-  assert.ok(wt.includes('p.craft.ispS * 9.80665'), 'burn-time flow uses craft Isp');
+  assert.ok(wt.includes('p.craft.ispS * C.g0Mps2'), 'burn-time flow uses craft Isp x spine g0 (deep-local-159)');
 });
 
 test('sheet fits a phone with no scroll and never traps the user', () => {

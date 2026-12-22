@@ -8,8 +8,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 
 test('takeover-9 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-21-deep-local-153/);
-  assert.match(read('index.html'), /universe-build" content="2026-12-21-deep-local-153"/);
+  assert.match(read('universe-build.js'), /2026-12-22-deep-local-175/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-22-deep-local-175"/);
 });
 
 test('SECO visibility: ground handoff keeps observer eye (deep-local-47)', () => {
@@ -19,18 +19,18 @@ test('SECO visibility: ground handoff keeps observer eye (deep-local-47)', () =>
 
 test('camera follow: return chase not gated on view.id, recorder uses destination camera', () => {
   assert.doesNotMatch(app, /returnVehicle&&\(destinationReturnModel\|\|destinationDragonX\)&&view\.id==='earth'/);
-  assert.match(app, /destinationCamera\.position\.length\(\)\/_gs/);
-  assert.match(app, /destinationCamera:_destCam/);
+  assert.match(app, /_gw\.distanceTo\(worldCamera\.position\.clone\(\)\.add\(worldRoot\.position\)\)/); /* deep-local-155/157 capsule distance metres */
+  assert.match(app, /worldCamera:_destCam/);
 });
 
-test('duplicate capsule: shared-image upper textures released', () => {
+test('no duplicate capsule to release (158)', () => {
   const m = read('lunx-model.js');
-  assert.match(m, /sharedImagesReleased:shared/);
-  assert.doesNotMatch(m, /assembly==='upper'&&!\(keep&&keep\.has\(s\.data\)\)/);
+  assert.doesNotMatch(m, /sharedImagesReleased|releaseUpperDuplicate/);
+  assert.match(m, /flownCapsule:flownCapsuleModel/);
 });
 
-test('exit sequencing: staged jobs serial, capsule compile deferred in restore burst, LOD quarter rate', () => {
-  assert.match(app, /deferred-restore-burst/);
+test('exit sequencing: staged jobs serial, no capsule compile, LOD quarter rate (158)', () => {
+  assert.doesNotMatch(app, /compileCapsuleForDestination|deferred-restore-burst/);
   assert.match(read('universe-scene-lod.js'), /__anticipateLevel === 'critical'/);
   const A = globalThis.UniverseAnticipate;
   const order = []; const queue = [];

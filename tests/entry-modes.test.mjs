@@ -192,7 +192,7 @@ test('iOS startup guard: picker gates rendering and heavy observatory imagery', 
   assert.match(app, /queuePlanetTexture\(dm\.img/, 'deep-sky photos wait for entry');
   assert.match(app, /capStartupTexture\(t,1024\)/, 'phone deep-sky photos are capped');
   assert.match(app, /acquireSharedTexture\(TEX_CLOUDS,'globe:earth-clouds'\)/, 'clouds use the gated queue (polish32: shared acquire decodes through it)');
-  assert.match(app, /queuePlanetTexture\(TEX_NIGHT/, 'night map uses the gated queue');
+  assert.match(app, /acquireSharedTexture\(TEX_NIGHT,'globe:earth-night'\)/, 'night map shared + gated queue (168)');
   assert.match(app, /queuePlanetTexture\(TEX_RING/, 'ring map uses the gated queue');
   assert.doesNotMatch(app, /\nglobeDemBoot\(\);\n/, 'globe DEMs do not boot before entry');
   assert.match(app, /function maybeStartGlobeDem\(\)/, 'globe DEM boot is entry-gated');

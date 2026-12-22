@@ -21,7 +21,7 @@ const anticipate7 = { mobile: true, airborne: true, phase: 'launch:handoff',
   gpuRelease: { disposeQueued: 904 }, restore: { evictQueued: 532 },
   capsuleReady: true };
 
-test('anticipate-7 replay: undrained evictions score, tile target 63, preflight blocks', () => {
+test('anticipate-7 replay: undrained evictions score, tile target 63, no drain gate (158)', () => {
   const g = A.signals(anticipate7);
   assert.equal(g.evictionPending, 1436, '904 dispose + 532 evict counted');
   const a = A.assess(anticipate7);
@@ -33,12 +33,12 @@ test('anticipate-7 replay: undrained evictions score, tile target 63, preflight 
   assert.equal(A.residentTarget(anticipate7), 63);
   assert.equal(A.admission(anticipate7).residentTarget, 63);
   const pf = A.preflight(anticipate7, 'handoff');
-  assert.equal(pf.checks.find(c => c.name === 'evictions-drained').ok, false);
-  assert.equal(pf.checks.find(c => c.name === 'evictions-drained').action,
-    'drain-evictions-before-activate');
+  assert.equal(pf.checks.find(c => c.name === 'eviction-backlog-bounded').ok, false);
+  assert.equal(pf.checks.find(c => c.name === 'eviction-backlog-bounded').action,
+    'budgeted-queues-drain-in-background');
   assert.equal(pf.checks.find(c => c.name === 'tiles-below-safe-target').ok, false);
   assert.deepEqual(A.handoffPlan(anticipate7).steps.slice(0, 4),
-    ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase']);
+    ['activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel']);
 });
 
 test('tile admission: committed ceiling, build-queued counted, eviction drain first', () => {
@@ -96,7 +96,7 @@ test('runStaged: abort releases via onAbort, done path does not', () => {
   assert.equal(done, 1); assert.equal(aborted, 0);
 });
 
-test('route: handoff drain gate holds activate-transfer until evictions drain', async () => {
+test('route: handoff steps frame-separated, never wait on evictions (158)', async () => {
   const start = app.indexOf('function anticipateNextFrame');
   const end = app.indexOf('function anticipateStaged', start);
   const events = [], order = [];
@@ -113,24 +113,18 @@ test('route: handoff drain gate holds activate-transfer until evictions drain', 
   const frames = setInterval(() => { ctx.renderedFrames++; }, 5);
   try {
     ctx.anticipateStageHandoff([
-      { name: 'release-launch-residency', run: () => order.push('release') },
-      { name: 'drain-evictions', maxWaitMs: 60000,
-        pump: () => { pending = Math.max(0, pending - 512); },
-        waitUntil: () => pending,
-        run: () => order.push('drained:' + pending) },
       { name: 'activate-transfer', run: () => order.push('activate:' + pending) },
       { name: 'engage-chase', run: () => order.push('engage') },
+      { name: 'departure-ui-hud', run: () => order.push('hud') },
     ]);
     const deadline = Date.now() + 5000;
-    while (order.length < 4 && Date.now() < deadline)
+    while (order.length < 3 && Date.now() < deadline)
       await new Promise(r => setTimeout(r, 10));
   } finally { clearInterval(frames); }
-  assert.deepEqual(order, ['release', 'drained:0', 'activate:0', 'engage'],
-    'activate never runs on undrained evictions');
-  assert.ok(events.some(([t, d]) => t === 'anticipation-stage-wait' && d.pending > 0),
-    'wait recorded with pending count');
-  assert.ok(events.some(([t, d]) => t === 'anticipation-stage-wait' && d.drained),
-    'drain completion recorded');
+  assert.deepEqual(order, ['activate:1436', 'engage', 'hud'],
+    'activate runs without draining evictions; queues drain in background');
+  assert.ok(!events.some(([t]) => t === 'anticipation-stage-wait'),
+    'no drain-wait recorded');
 });
 
 test('earth tiles: shed budget is per-call, cap reported, build-queued deduped', async () => {
@@ -193,16 +187,14 @@ test('earth tiles: shed budget is per-call, cap reported, build-queued deduped',
   assert.match(src, /__evictionPending/, 'eviction queue read before admission');
 });
 
-test('wiring: drain step, capsule visible at activate, central heavy gate', () => {
+test('wiring: gate-free steps, capsule visible at activate, central heavy gate (158)', () => {
   const fn = app.slice(app.indexOf('function lcContinueDragon'),
     app.indexOf('async function lcLoadWeatherPack'));
-  const order = ['release-launch-residency', 'drain-evictions', 'activate-transfer',
+  const order = ['activate-transfer',
     'engage-chase', 'departure-ui-hud'].map(n => fn.indexOf("name:'" + n + "'"));
   assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])),
-    'release -> drain -> activate -> engage ordered: ' + order);
-  assert.match(fn, /shedResident\(63,16\)/, 'drain step sheds tiles toward 63 per poll');
-  assert.match(fn, /waitUntil\(\)\{return window\.__evictionPending/,
-    'activate gated on eviction drain');
+    'activate -> engage -> hud ordered: ' + order);
+  assert.doesNotMatch(fn, /name:'(drain-evictions|capsule-ready|release-launch-residency)'/);
   /* Capsule visible in activate-transfer, before engage-chase. */
   const activate = fn.slice(fn.indexOf("name:'activate-transfer'"),
     fn.indexOf("name:'engage-chase'"));

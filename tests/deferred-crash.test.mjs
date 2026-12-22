@@ -408,7 +408,7 @@ test('priority: capsule preload gated — warmup unknown defers, pressure defers
   /* Proven window: calm/watch, queue idle, warmup complete. */
   d = A.heavyLoadDecision({ ...base, warmup: { complete: true } }, 'capsule');
   assert.equal(d.allow, true);
-  assert.match(app, /duplicate capsule preload removed entirely/, 'takeover-9: no preload to gate');
+  assert.doesNotMatch(app, /preloadCapsuleVisual/, '158: no preload to gate');
   assert.ok(app.indexOf("name:'effect-warmup'") < app.indexOf("name:'capsule-preload'"),
     'gate order: warmup exists before capsule decision');
 });
@@ -422,7 +422,7 @@ test('priority: wantedCold retired from separation; site restore suppressed unde
   const after = A.assess({ ...ascent, separated: true });
   assert.ok(!after.reasons.some((r) => r.startsWith('wantedCold')), 'separated: wantedCold retired, no restore pressure');
   const model = read('lunx-model.js');
-  assert.match(model, /moment==='separation'.*retireAssemblies\(\['site','pad'\]\)/s);
+  assert.match(model, /distanceResidency\(distanceM\)/); /* 158 angular, not separation moment */
   assert.match(model, /Suppress restore\+compile bursts under pressure/);
   assert.match(app, /state\.separated=/, 'separated fed to watchdog');
 });

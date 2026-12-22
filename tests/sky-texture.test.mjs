@@ -33,12 +33,12 @@ test('borrow registry exists and restores parent, transform and fog', () => {
   assert.match(app, /function skyRealObj\(target\)/);
   assert.match(app, /function skyMeshGeoR\(obj,target\)/);
   // Re-parenting records the original parent/position/scale/rotation.
-  assert.match(app, /parent:obj\.parent,pos:obj\.position\.clone\(\),scale:obj\.scale\.clone\(\),rot:obj\.rotation\.clone\(\)/);
+  assert.match(app, /parent:obj\.parent,kind:obj\.userData\?\.worldKind,pos:obj\.position\.clone\(\),scale:obj\.scale\.clone\(\),rot:obj\.rotation\.clone\(\)/); /* 157 home kind saved/restored */
   // Fog is switched off while borrowed (surface fog would swallow sky objects) and restored.
   assert.match(app, /m\.fog=false/);
   assert.match(app, /rec\.mats\[j\]\.m\.fog=rec\.mats\[j\]\.fog/);
   // The mesh is re-parented into the surface scene.
-  assert.match(app, /surfRoot\.add\(obj\);/);
+  assert.match(app, /worldAdd\(obj,'surface'\);/);
 });
 
 test('activateSurface borrows the Sun and every sky body; exitSurface returns them', () => {
@@ -87,12 +87,12 @@ test('surfSkyCompute places borrowed meshes at true angular size', () => {
   // height, below the horizon it hangs above); scale makes the relevant
   // half-extent subtend ang at that distance.
   assert.match(app, /var SKY_MESH_D=5000;/);
-  assert.match(app, /b\.mesh\.position\.copy\(dirYP\(-ab\.az,ab\.alt\)\.multiplyScalar\(SKY_MESH_D\)\)\.add\(surfCamera\.position\);/);
+  assert.match(app, /b\.mesh\.position\.copy\(dirYP\(-ab\.az,ab\.alt\)\.multiplyScalar\(SKY_MESH_D\)\)\.add\(worldCamera.position\);/);
   assert.match(app, /b\.mesh\.scale\.setScalar\(SKY_MESH_D\*Math\.sin\(ang\/2\)\/\(b\.geoR\*b\.extF\)\);/);
   // Saturn is still sized by the 140,000 km ring span (fix2 sizing).
   assert.match(app, /if\(b\.target==='saturn'\)rad=140000;/);
   // The Sun mesh is placed the same way, with the minimum-bright-point clamp.
-  assert.match(app, /sky\.sun\.position\.copy\(sd\.clone\(\)\.multiplyScalar\(SKY_MESH_D\)\)\.add\(surfCamera\.position\);/);
+  assert.match(app, /sky\.sun\.position\.copy\(sd\.clone\(\)\.multiplyScalar\(SKY_MESH_D\)\)\.add\(worldCamera.position\);/);
   assert.match(app, /sky\.sun\.scale\.setScalar\(SKY_MESH_D\*Math\.sin\(angUse\/2\)\/6\);/);
   // Below the horizon, the borrowed mesh is hidden, never rendered.
   assert.match(app, /b\.mesh\.visible=ab\.alt\+ang\/2>0;/);
@@ -105,12 +105,12 @@ test('borrowed globes have independent illumination in a depth-preserving render
   assert.match(app, /rec\.layers\.push\(\{o:o,mask:o\.layers\.mask\}\);o\.layers\.set\(1\);/);
   assert.match(app, /rec\.layers\[k\]\.o\.layers\.mask=rec\.layers\[k\]\.mask;/);
   // The surface camera renders layer 1 and the surface Sun light lights it.
-  assert.match(app, /surfCamera\.layers\.enable\(1\);/);
+  assert.match(app, /worldCamera\.layers\.enable\(1\);/);
   assert.match(app, /_sky\.sunLight\.layers\.set\(0\);/);
   assert.match(app, /globeSun\.layers\.set\(1\)/);
-  assert.match(app, /renderer\.autoClear=false;surfScene\.background=null;/);
-  assert.match(app, /surfCamera\.layers\.set\(1\);draw\('celestial'\);/);
-  assert.match(app, /surfCamera\.layers\.set\(0\);draw\('surface'\);/);
+  assert.match(app, /renderer\.autoClear=false;worldScene\.background=null;/);
+  assert.match(app, /worldCamera\.layers\.set\(1\);draw\('celestial'\);/);
+  assert.match(app, /worldCamera\.layers\.set\(0\);draw\('surface'\);/);
 });
 
 test('Pluto/Charon are wired as sky targets from each other', () => {
