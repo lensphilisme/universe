@@ -17,11 +17,11 @@ test('181 wiring: fail-open paths present', () => {
   assert.ok(model.includes("mode?.()!=='ground')"));
   assert.match(model, /camMode==='ground'&&!\(missionT>10\)/);
   assert.match(app, /181 layer0 only/);
-  assert.match(app, /worldCamera\.layers\.set\(0\);draw\('surface'\);\}finally\{worldCamera\.layers\.mask=_m181;\}/);
+  assert.match(app, /worldCamera\.layers\.set\(0\);draw\('surface'\);\}finally\{worldCamera\.layers\.mask=_m181;_restoreShells183\(\);\}/); /*183 shell restore*/
   assert.match(app, /worldCamera\.position\.x=surfPos\.x;worldCamera\.position\.z=surfPos\.z;/);
   assert.match(app, /atmosphere\?\.mesh\)L9\.continuous\.atmosphere\.mesh\.layers\.set\(2\)/);
   assert.match(app, /pad181:\(\(\)=>/);
-  assert.match(read('universe-build.js'), /2026-12-22-deep-local-182/);
+  assert.match(read('universe-build.js'), /2026-12-22-deep-local-183/);
 });
 
 // Real scene-LOD behaviour with mock THREE (cabin-residency harness shape)

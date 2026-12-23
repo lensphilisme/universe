@@ -24,7 +24,7 @@ test('155 deleted symbols/contracts absent from source and bundles',()=>{
  const W=require('../universe-simulation-world.js');
  assert.equal(W.frames,undefined);assert.equal(W.createFrameContract,undefined);
  assert.ok(!/worldRoot\.scale\.(set|setScalar)/.test(app),'root scale never written (157 one root)');
- assert.ok(r('universe-build.js').includes("STAMP = '2026-12-22-deep-local-182'"));
+ assert.ok(r('universe-build.js').includes("STAMP = '2026-12-22-deep-local-183'"));
 });
 
 test('155 metre frame: root offset only, absolute children, fixed stars',()=>{
@@ -107,5 +107,5 @@ test('155 destination frame touches no clock/state; Earth/camera continuity wiri
 
 test('155 stamp everywhere required',()=>{
  for(const f of ['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-182'),f);
+  assert.ok(r(f).includes('2026-12-22-deep-local-183'),f);
 });
