@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-22-deep-local-180/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-22-deep-local-181/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);

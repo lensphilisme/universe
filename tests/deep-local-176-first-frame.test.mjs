@@ -146,7 +146,7 @@ test('176 contract pinned in source; stamp bumped', () => {
   assert.ok(app.includes('_ec157.tangentAltitude(worldCamera)'),
     'frame caller unchanged: contract fixed, not call patched');
   assert.ok(read('universe-build.js')
-    .includes("STAMP = '2026-12-22-deep-local-180'"));
+    .includes("STAMP = '2026-12-22-deep-local-181'"));
   assert.ok(read('simulation.html')
-    .includes('content="2026-12-22-deep-local-180"'));
+    .includes('content="2026-12-22-deep-local-181"'));
 });
