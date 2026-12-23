@@ -4662,7 +4662,7 @@ if(window.UniverseFlightRecorder){
      S.view.surfaceActive?('surface:'+(S.view.currentSurf&&S.view.currentSurf.id)):('mode:'+S.view.mode),
    mode:S.view.mode,surface:S.view.currentSurf&&S.view.currentSurf.id||null,
    launchActive:typeof S.flight.launchActive!=='undefined'?!!S.flight.launchActive:false,paused:!!S.clock.paused,warp:S.clock.speed, /* pause freezes sim time; render/recorder continue so drag still works — log now says so */
-   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null,padNDC:(()=>{try{const v=L.padPos.clone();v.y+=30;v.project(worldCamera);return[+v.x.toFixed(2),+v.y.toFixed(2)]}catch(e){return null}})(),vis179:[L?.lunxRoot?.visible,L?.continuous?.clouds?.visible],
+   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null,padNDC:(()=>{try{const v=L.padPos.clone();v.y+=30;v.project(worldCamera);return[+v.x.toFixed(2),+v.y.toFixed(2)]}catch(e){return null}})(),vis179:[L?.lunxRoot?.visible,L?.continuous?.clouds?.visible],pad180:{userLook:typeof lcPadUserLook!=='undefined'?!!lcPadUserLook:null,launchT:typeof launchState!=='undefined'&&launchState?launchState.t:null,passErrors:window.__passErrors||0,passErrorLast:window.__passErrorLast||null,frameErrors:window.__frameErrors||0,fogNear:worldScene.fog?Math.round(worldScene.fog.near):null,fogFar:worldScene.fog?Math.round(worldScene.fog.far):null,passes:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.passes.map(p=>[p.name,p.calls,p.triangles]):null,sceneLod:(()=>{try{const r=rb?.sceneLod;return r?{managed:r.managed,hidden:r.hidden,pendingShow:r.pendingShow}:null}catch(e){return null}})(),gVisible:surfCache.earth?.visible??null,padVisible:L?.importedPad?.visible??null,groundVisible:surfCache.earth?.userData?.groundMesh?.visible??null},
      position:_destCam?worldCamera.position.toArray().map(function(v){return Math.round(v*1000)/1000}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),positionM:_destCam?worldCamera.position.clone().add(worldRoot.position).toArray().map(function(v){return Math.round(v*10)/10}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),worldCamera:_destCam,frame:_frame,units:'m',rootScale:worldRoot.scale.x,frameAudit:{activeFrame:_frame,ok:worldRoot.scale.x===1&&worldRoot.visible,rangeKm:(S.view.destinationView?S.view.destinationView.rangeKm:null),rootScale:worldRoot.scale.x,starScale:(typeof destinationStars!=='undefined'&&destinationStars)?destinationStars.scale.x:null}}, /* deep-local-155 camera pose metres both roots; positionM is root-offset relative, frameAudit ok=false means a root scale left identity */
    residency:Object.assign({
      textures:renderer.info&&renderer.info.memory?renderer.info.memory.textures:null,
@@ -5457,8 +5457,14 @@ function launchCabinPass(name){return !!(name==='surface'&&S.flight.launchActive
 /*@/world*/
 function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  selectWorldKind('surface');worldRoot.position.set(0,0,0); /* deep-local-157 one root, tangent offset zero */
- /*deep-local-179 pad framing owned per frame*/
- if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook&&(!launchState||launchState.t<=-2)){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){surfYawT=surfYaw=Math.atan2(surfPos.x-L9.padPos.x,surfPos.z-L9.padPos.z);surfPitchT=surfPitch=.14;worldCamera.rotation.set(.14,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true;}}
+ /*deep-local-180 ground camera owned per frame: pad framing until
+  * T-2, then direct trackPos framing through liftoff/ascent (179
+  * stopped at T-2 and handed to damped targets; a wrong pose at
+  * cutoff persisted). Pitch frames pad+16 so stack top, tower and
+  * ground all fit portrait (179 pitch .14 cut everything above
+  * ~39 m). Ownership releases only on a substantial drag (see
+  * pointermove latch) and re-arms at ignition / ground return. */
+ if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){const _tp=(launchState&&launchState.t>-2&&launchState.trackPos)?launchState.trackPos:null;const _tx=_tp?_tp.x:L9.padPos.x,_ty=_tp?_tp.y:L9.padPos.y+16,_tz=_tp?_tp.z:L9.padPos.z;surfYawT=surfYaw=Math.atan2(surfPos.x-_tx,surfPos.z-_tz);surfPitchT=surfPitch=Math.max(-0.2,Math.min(1.52,Math.atan2(_ty-worldCamera.position.y,Math.max(1,Math.hypot(_tx-surfPos.x,_tz-surfPos.z)))));worldCamera.rotation.set(surfPitch,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true;}}
  /* deep-local-157 one Earth group, one pose(): tangent centre
   * input + altitude LOD on Earth surface, hidden on other
   * bodies' surfaces. Scene state driven by altitude/cfg. */
@@ -5603,12 +5609,16 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  var autoM=worldScene.matrixWorldAutoUpdate;
  try{
   updateMatrixWorld98(worldScene);worldScene.matrixWorldAutoUpdate=false;
-  renderer.autoClear=true;worldCamera.layers.set(2);draw('atmosphere');
+  /*deep-local-180 pass isolation: a throw in the atmosphere or
+   * celestial pass must never skip the surface pass and leave the
+   * gradient as the final image. Errors are counted for the
+   * recorder, surface always attempted. */
+  renderer.autoClear=true;worldCamera.layers.set(2);try{draw('atmosphere');}catch(_pe){window.__passErrors=(window.__passErrors||0)+1;window.__passErrorLast='atmosphere:'+String(_pe&&_pe.message||_pe);}
   // The atmosphere pass is a background, not a full-screen overlay on the rocket.
   renderer.clearDepth?.();
   renderer.autoClear=false;worldScene.background=null;
   let borrowedVisible=false;for(let i=0;i<skyBorrowed.length;i++)if(skyBorrowed[i].obj.visible){borrowedVisible=true;break;}
-  if(borrowedVisible){worldCamera.layers.set(1);draw('celestial');}
+  if(borrowedVisible){worldCamera.layers.set(1);try{draw('celestial');}catch(_pe){window.__passErrors=(window.__passErrors||0)+1;window.__passErrorLast='celestial:'+String(_pe&&_pe.message||_pe);}}
   /* Celestial occlusion (owner screenshot 2026-12-14): borrowed Sun/Moon
      meshes sit SKY_MESH_D (5 km) from the camera, so during ascent the
      terrain behind them is FARTHER than 5 km and lost the depth test —
@@ -7524,8 +7534,8 @@ var lookDrag=null;
    ground mode; the surface look only runs in ground mode, so the two
    never fight over the same drag. */
 function lcCamGround(){return !(window.UniverseLaunchCam&&window.UniverseLaunchCam.mode&&window.UniverseLaunchCam.mode()!=='ground');}
-renderer.domElement.addEventListener('pointerdown',function(e){if(S.view.surfaceActive&&lcCamGround())lookDrag={x:e.clientX,y:e.clientY}});
-window.addEventListener('pointermove',function(e){if(lookDrag&&S.view.surfaceActive){if(typeof S.flight.launchActive!=='undefined'&&S.flight.launchActive){lcUserLookT=performance.now();lcPadUserLook=true;} surfYawT-=(e.clientX-lookDrag.x)*0.0046; surfPitchT=Math.max(-1.25,Math.min(1.35,surfPitchT-(e.clientY-lookDrag.y)*0.0046)); lookDrag={x:e.clientX,y:e.clientY}}});
+renderer.domElement.addEventListener('pointerdown',function(e){if(S.view.surfaceActive&&lcCamGround())lookDrag={x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY}});
+window.addEventListener('pointermove',function(e){if(lookDrag&&S.view.surfaceActive){/*deep-local-180: only a substantial drag releases pad ownership; a tap jitter/scroll touch must not latch it off for the whole pad stay (179: any pointermove latched, pitch-1.35 zenith pose then persisted) */if(typeof S.flight.launchActive!=='undefined'&&S.flight.launchActive&&Math.hypot(e.clientX-(lookDrag.ox??e.clientX),e.clientY-(lookDrag.oy??e.clientY))>28){lcUserLookT=performance.now();lcPadUserLook=true;} surfYawT-=(e.clientX-lookDrag.x)*0.0046; surfPitchT=Math.max(-1.25,Math.min(1.35,surfPitchT-(e.clientY-lookDrag.y)*0.0046)); lookDrag={x:e.clientX,y:e.clientY,ox:lookDrag.ox,oy:lookDrag.oy}}});
 /* zoom with your eyes on the ground: wheel / pinch narrows the surface
    camera's field of view, so you can lean in close on the Falcon, a rover,
    a lander — the close look the orbital zoom used to deny you */
@@ -12822,6 +12832,10 @@ function startLaunch(){
  launchState={escapeRequested:padEscape===true,t:padEscape===true?0:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0,reserveExplicitThisSetup:_reserveExplicitThisSetup};
  /*178 trackPos pad-init*/
  launchState.trackPos.copy(assetL.falcon?.position||assetL.padPos);launchState.trackPos.y+=30;
+ /*deep-local-180 ignition re-arms pad ownership: a pre-ignition
+  * drag/eye-cycle must not leave the countdown framed at the
+  * zenith (179 latch cleared only at pad entry). */
+ lcPadUserLook=false;lcUserLookT=0;
  /* Package 2, item 3 — a fresh cue engine per flight. The "do it"
     inputs call the real commands; nothing here renders prompts. */
  const preparingLaunch=launchState;preparingLaunch.surfacePreparing=true;preparingLaunch.weatherEpochMs=S.clock.simMs;
@@ -12994,12 +13008,12 @@ function beginLaunchAtPad(){
  resetSurfaceFalcon();
  /* stand on the land with the pad in view — unless you are already near
     it, in which case you watch from exactly where you stand */
- var dx=surfPos.x-L.padPos.x, dz=surfPos.z-L.padPos.z;
- if(Math.sqrt(dx*dx+dz*dz)>90){
-  var vx=L.padPos.x-0.42*55, vz=L.padPos.z+0.91*55;
-  surfPos.set(vx,0,vz);
- }
- surfYawT=Math.atan2(-(L.padPos.x-surfPos.x),-(L.padPos.z-surfPos.z)); surfPitchT=0.14;
+ /*deep-local-180: always stand at the intended 55 m viewpoint.
+  * The old >90 m condition never fired from spawn (37.6 m), leaving
+  * the eye inside the imported apron footprint with the tower out
+  * of the portrait frame. */
+ surfPos.set(L.padPos.x-0.42*55,0,L.padPos.z+0.91*55);
+ surfYawT=Math.atan2(-(L.padPos.x-surfPos.x),-(L.padPos.z-surfPos.z)); surfPitchT=Math.atan2(16,55);
  /*deep-local-178 snap*/
  surfYaw=surfYawT; surfPitch=surfPitchT;
  lcUserLookT=0;lcPadUserLook=false;
@@ -14068,6 +14082,10 @@ function lcSelectCamera(mode){
  for(const [id,name] of [['lcCamBooster','booster'],['lcCamDragon','dragon'],['lcCamScreens','screens']])document.getElementById(id)?.setAttribute('aria-pressed',String(view===name));
  document.getElementById('lcCamWindow')?.setAttribute('aria-pressed',String(view.startsWith('window-')));
  lcUserLookT=performance.now();lookDrag=null;
+ /*deep-local-180 returning to ground re-arms pad/track ownership
+  * immediately; before, the 2.6 s auto-track suppression plus the
+  * drag latch left the zenith pose (pitch 1.35) on screen. */
+ if(view==='ground'){lcPadUserLook=false;lcUserLookT=0;}
  cutawayLabelSync(view); /*162*/
  if(view==='cutaway')lcTrackS2=true;
 }

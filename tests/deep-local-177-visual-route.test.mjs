@@ -125,7 +125,7 @@ test('177 dragon framing: stale capsule anchor cannot frame empty sky', () => {
 test('177 surface frame drives sky; daylight background; stamp', () => {
   const app = read('app.js');
   const frame = app.slice(app.indexOf('function renderSurfaceFrame'),
-    app.indexOf('function renderSurfaceFrame') + 2600);
+    app.indexOf('function renderSurfaceFrame') + 3400);
   assert.ok(frame.includes('_ec157.updateAtmosphere?.(worldCamera)'),
     'surface frame updates atmosphere eye every frame');
   assert.ok(frame.includes('_ec157.setSun(dirYPTemp('),
@@ -140,7 +140,7 @@ test('177 surface frame drives sky; daylight background; stamp', () => {
   assert.ok(mix(0) === 0 && mix(400) < 0.03, 'pad/ascent daylight');
   assert.ok(mix(47800) > 0.95, 'MAX-Q background near space');
   assert.ok(read('universe-build.js')
-    .includes("STAMP = '2026-12-22-deep-local-179'"));
+    .includes("STAMP = '2026-12-22-deep-local-180'"));
   assert.ok(read('simulation.html')
-    .includes('content="2026-12-22-deep-local-179"'));
+    .includes('content="2026-12-22-deep-local-180"'));
 });

@@ -34,7 +34,7 @@ test('deep-local-60 one camera wiring + recorder frame + stamp',()=>{
  assert.ok(app.includes('worldRoot.position.set(-_destOriginM[0],-_destOriginM[1],-_destOriginM[2])'),'deep-local-155/157 root offset only');
  assert.ok(app.includes("S.frame.route==='destination'"),'recorder frame from render route');
  assert.ok(app.includes('multiplyScalar(20.6)'),'return offset true metres, deep-local-155');
- assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-179'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-180'));
  for(const b of ['simulation-app.js','observation-app.js']){const src=read(b);
   assert.ok(!src.includes('destinationCamera'),b);new vm.Script(src);}
  assert.ok(app.includes("cfg.id==='earth'&&typeof isSimulationEntry==='function'&&isSimulationEntry()"),'launch block sim-only');

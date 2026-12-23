@@ -179,8 +179,8 @@ test('app wiring: module loaded, diagnostic exposed, ctx built from live roots',
   assert.match(app, /if\(!vehicleLOD\)L\?\.vehicleLOD\?\.restore\(\);L\?\.vehicleBatch\?\.restore\(\);pruned\?\.restore\(\);/);
   assert.match(app, /prunedRoots:pruned\?pruned\.hidden:0/);
   // Layer order, clear behaviour and pass sequence unchanged.
-  assert.match(app, /renderer\.autoClear=true;worldCamera\.layers\.set\(2\);draw\('atmosphere'\);/); /* 157 */
-  assert.match(app, /worldCamera\.layers\.set\(1\);draw\('celestial'\);/); /* 157 */
+  assert.match(app, /renderer\.autoClear=true;worldCamera\.layers\.set\(2\);try\{draw\('atmosphere'\);\}catch/); /* 157 */
+  assert.match(app, /worldCamera\.layers\.set\(1\);try\{draw\('celestial'\);\}catch/); /* 157 */
   assert.match(app, /worldCamera\.layers\.set\(0\);draw\('surface'\);/); /* 157 */
   // One matrix update for the three passes, restored in finally.
   assert.match(app, /updateMatrixWorld98\(worldScene\);worldScene\.matrixWorldAutoUpdate=false;/); /* 157 one scene, deep-local-98 bounded */
