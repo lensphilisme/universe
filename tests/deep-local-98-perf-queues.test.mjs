@@ -94,5 +94,5 @@ test('98 parent walks and regional recursion are bounded', () => {
   assert.ok(!/children\.forEach\(collect\)/.test(regional));
   assert.ok(!/for\(const c of t\.children\|\|\[\]\)hide\(c\)/.test(regional));
   assert.match(regional, /Tile uri rejected/);
-  assert.match(read('tools/shell.html'), /2026-12-22-deep-local-184/);
+  assert.match(read('tools/shell.html'), /2026-12-23-deep-local-186/);
 });

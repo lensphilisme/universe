@@ -161,5 +161,5 @@ test('98 lod + orbital env invalid input', () => {
     [1, 0, 0], [0.2, 0.3, 0.4], 1), [0, 0, 0]);
   assert.equal(Orbital.orbitalEnvironment(null, 'earth', [NaN, 0, 0],
     [1, 0, 0], 0.5, 1), null);
-  assert.match(read('tools/shell.html'), /2026-12-22-deep-local-184/);
+  assert.match(read('tools/shell.html'), /2026-12-23-deep-local-186/);
 });

@@ -122,5 +122,5 @@ test('158 reset/relaunch accumulation proof (source/headless)',()=>{
 
 test('158 stamp everywhere',()=>{
  for(const f of ['universe-build.js','index.html','tools/shell.html','simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-184'),f+' stamp');
+  assert.ok(r(f).includes('2026-12-23-deep-local-186'),f+' stamp');
 });

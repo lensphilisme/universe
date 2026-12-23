@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('116 stamp + watchdog UI ships exactly once in both worlds', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-184'));
+  assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-186'));
   for (const page of ['simulation.html', 'observation.html', 'tools/shell.html']) {
     const html = read(page);
     for (const id of ['entryLoadStatus', 'entryLoadReload', 'entryLoadWait', 'appLoading'])

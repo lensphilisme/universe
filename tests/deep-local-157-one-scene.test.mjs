@@ -149,5 +149,5 @@ test('157 program-variant audit fields are phase-independent by construction',()
 
 test('157 stamp everywhere required',()=>{
  for(const f of ['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-184'),f);
+  assert.ok(r(f).includes('2026-12-23-deep-local-186'),f);
 });

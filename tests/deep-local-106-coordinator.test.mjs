@@ -15,6 +15,6 @@ test('deep-local-106 counted refs: same atlas same slot takes no second hold', (
 });
 test('deep-local-106 stamp in entry pages', () => {
   for (const f of ['../index.html','../simulation.html','../observation.html']) {
-    assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), /2026-12-22-deep-local-184/);
+    assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), /2026-12-23-deep-local-186/);
   }
 });
