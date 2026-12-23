@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 const read=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
-test('takeover-10 stamp',()=>{assert.match(read('universe-build.js'),/2026-12-23-deep-local-187/);});
+test('takeover-10 stamp',()=>{assert.match(read('universe-build.js'),/2026-12-23-deep-local-188/);});
 test('flown capsule before activation, no capsule-ready gate (158)',()=>{
  const app=read('app.js');assert.doesNotMatch(app,/name:'capsule-ready'|capsuleAdoptionAvailable/);assert.match(app,/flown capsule reference, same frame destination renders/);});
 test('mission never frozen during staging (154 one clock)',()=>{

@@ -5,7 +5,7 @@ import Preview from '../universe-return-preview.js';
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('115 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-187'));
+  assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-188'));
 });
 
 test('115 liveReturnTarget: live transfer state wins over frozen handoff snap, every call', () => {

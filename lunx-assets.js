@@ -831,9 +831,14 @@ function shareCanonicalImages(gltf){
 const canonicalTextures=new Map();
 function textureShareKey(tex,hash){
  const v=(x)=>x?x.x+','+x.y:'';
+ /*188 anisotropy excluded from share key: tuneVehicleSampling raises
+  * vehicle maps to max anisotropy after sharing, so anisotropy-split
+  * duplicates were pure duplicate GPU uploads (residual duplicate
+  * residency at pad). Canonical keeps the max anisotropy — quality
+  * never lowers. UV transform/channel/wrap/filter stay in key. */
  return [hash,tex.colorSpace||'',tex.wrapS,tex.wrapT,tex.magFilter,tex.minFilter,
   tex.flipY?1:0,tex.channel||0,tex.generateMipmaps?1:0,tex.format,tex.type,
-  tex.anisotropy||1,v(tex.repeat),v(tex.offset),v(tex.center),tex.rotation||0].join('|');
+  v(tex.repeat),v(tex.offset),v(tex.center),tex.rotation||0].join('|');
 }
 function shareIdenticalTextures(gltf,capData){ /*187 capData only constrained; sharing itself is lossless*/
  pruneDeadWeakRefs(canonicalTextures);
@@ -878,6 +883,7 @@ function shareIdenticalTextures(gltf,capData){ /*187 capData only constrained; s
   const shareKey=textureShareKey(tex,hash);
   const existing=canonicalTextures.get(shareKey)?.deref?.();
   if(existing&&existing!==tex&&existing.source?.data&&existing.source.data.width===data.width&&existing.source.data.height===data.height){
+   if((existing.anisotropy||1)<(tex.anisotropy||1)){existing.anisotropy=tex.anisotropy;existing.needsUpdate=true;} /*188 canonical max anisotropy*/
    holder[key]=existing;tex.dispose?.();shared++;
    bytesAvoided+=Math.round(data.width*data.height*4*4/3);
   }else if(!existing||!existing.source?.data){

@@ -280,7 +280,7 @@ test('165 separation, load order, stamp, bytes, licence',()=>{
  assert.ok(r('simulation.html').includes('universe-sever-debris.js'));
  assert.ok(!r('observation.html').includes('universe-sever-debris.js'));
  assert.ok(!r('observation-app.js').includes('UniverseSeverDebris'));
- assert.match(r('universe-build.js'),/2026-12-23-deep-local-187/);
+ assert.match(r('universe-build.js'),/2026-12-23-deep-local-188/);
  assert.match(r('universe-sever-debris.js'),
   /Sculta \(GPL\) external-only/);
  assert.match(r('lunx-model.js'),/severDebris/);

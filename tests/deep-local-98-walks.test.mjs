@@ -357,7 +357,7 @@ test('98 owner preset exact, stamp deep-local-98, no Simulation labels', () => {
   assert.match(walk, /kit 24,938 kg \(27,500 kg total incl\. 2,562 onboard\) \+ lunar shield \+ Reserve 30/);
   assert.match(walk, /37,987 kg flown/);
   assert.match(app, /lcNumInput\('lcPayload',12519\)/);
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-23-deep-local-187'/);
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-23-deep-local-188'/);
   /* Simulation world: labels chain stays stubbed in app source. */
   assert.match(app, /@world:observation stub="var chainVisible=function\(\)\{return false\}/);
 });

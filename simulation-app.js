@@ -3208,7 +3208,9 @@ var animateObservatoryRender=function(){};
 
 
 function animateLaunchHousekeeping(){
- if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000))  &&window.__anticipateLevel!=='pressure'  &&window.__anticipateLevel!=='critical'&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&renderedFrames%2===0)(function(){var _w=lcSurf()?.effectWarmup;   if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
+
+ try{var _L188=lcSurf();if(_L188&&!_L188.deferredWarmupReleased188&&_L188.deferredWarmup188?.length){var _ls188=typeof launchState!=='undefined'?launchState:null;var _why188=_ls188?.sep?'sep':_ls188?.handedOff?'handoff':_ls188?.returnSnap?'return':_ls188?.snap?.escape?'abort':(_ls188&&_ls188.t>90)?'coast':(window.UniverseLaunchCam?.mode?.()==='cutaway'?'cutaway':null);if(_why188)releaseDeferredWarmup188(_L188,_why188);}}catch(e){}
+ if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000)  &&window.__anticipateLevel!=='pressure'  &&window.__anticipateLevel!=='critical'&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&renderedFrames%2===0)(function(){var _w=lcSurf()?.effectWarmup;   if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
 
 
 
@@ -9786,7 +9788,19 @@ function createEffectWarmup(L){
 
 
    const heavyChosen=(typeof lcVehicle==='function'&&lcVehicle()==='falcon-heavy');
-   for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...(heavyChosen?Object.values(L.heavyFlames||{}):[]),L.fxPadMesh,L.fxLandMesh])walk98(root,o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)effects.push(o);});
+
+
+
+
+
+
+
+
+
+
+   const deferred188=[];
+   for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...(heavyChosen?Object.values(L.heavyFlames||{}):[]),L.fxPadMesh])walk98(root,o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)effects.push(o);});
+   if(L.fxLandMesh)deferred188.push(L.fxLandMesh);
 
    walk98(L.lunxRoot,o=>{if(o.isMesh&&o.material&&/leg|fin|interstage|mvac|vacuum|nozzle|trunk|parachute|drogue|grid/i.test(o.name||''))effects.push(o);});
 
@@ -9794,25 +9808,42 @@ function createEffectWarmup(L){
 
 
 
-   for(const o of (L.model?.precompileObjects?.()||[]))if(o&&o.material&&o.geometry)effects.push(o);
+   for(const o of (L.model?.precompileObjects?.()||[]))if(o&&o.material&&o.geometry){ if(/draco|superdraco|plume|nozzle/i.test(o.name||''))effects.push(o);else deferred188.push(o);}
 
 
 
 
-   if(L.model?.aeroRig?.mesh)effects.push(L.model.aeroRig.mesh);
-   for(const o of (L.continuous?.precompileObjects?.()||[]))if(o&&o.material&&o.geometry)effects.push(o);
-   for(const _skyRoot of skyInstances)walk98(_skyRoot,o=>{if((o.isPoints||o.isMesh)&&o.material&&o.geometry)effects.push(o);});
+   if(L.model?.aeroRig?.mesh)deferred188.push(L.model.aeroRig.mesh);
+   for(const o of (L.continuous?.precompileObjects?.()||[]))if(o&&o.material&&o.geometry)deferred188.push(o);
+   for(const _skyRoot of skyInstances)walk98(_skyRoot,o=>{if((o.isPoints||o.isMesh)&&o.material&&o.geometry)deferred188.push(o);});
 
-   for(const o of (L.model?.prepareCutaway?.()||[]))if(o&&o.material&&o.geometry)effects.push(o);
    for(const _fr of [L.flame,L.flame2,...Object.values(L.heavyFlames||{})])
-    if(_fr?.userData?.ventRig?.mesh)effects.push(_fr.userData.ventRig.mesh);
+    if(_fr?.userData?.ventRig?.mesh)deferred188.push(_fr.userData.ventRig.mesh);
    effects.sort((a,b)=>Number(/exhaust gas|nozzle flame/.test(b.name))-Number(/exhaust gas|nozzle flame/.test(a.name)));
 
 
    const depthProxies=collectLaunchDepth(L,heavyChosen);
-   L.effectWarmupObjects=[...effects,...depthProxies];
-   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,worldScene,worldCamera,L.effectWarmupObjects,()=>S.flight.launchActive&&lcSurf()===L&&(!launchState||launchState.t<90||performance.now()<(window.__contextRestoreUntil||0))&&!document.hidden&&!deviceBenchmark,{THREE});
+   deferred188.push(...depthProxies);
+   L.deferredWarmup188=deferred188;L.deferredWarmupReleased188=false;
+   try{window.__warmup188={padNow:effects.length,deferred:deferred188.length,released:false};}catch(e){}
+   L.effectWarmupObjects=[...effects];
+   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,worldScene,worldCamera,L.effectWarmupObjects,()=>S.flight.launchActive&&lcSurf()===L&&(!launchState||launchState.t<90||L.deferredWarmupReleased188||performance.now()<(window.__contextRestoreUntil||0))&&!document.hidden&&!deviceBenchmark,{THREE});
   }
+}
+
+
+
+
+function releaseDeferredWarmup188(L,why){
+ if(!L||L.deferredWarmupReleased188||!L.effectWarmup?.enqueue)return 0;
+ L.deferredWarmupReleased188=true;
+ const objs=[...(L.deferredWarmup188||[])];
+ try{for(const o of (L.model?.prepareCutaway?.()||[]))if(o&&o.material&&o.geometry)objs.push(o);}catch(e){}
+ L.deferredWarmup188=[];
+ if(L.effectWarmupObjects)L.effectWarmupObjects.push(...objs);
+ const n=L.effectWarmup.enqueue(objs);
+ try{window.__warmup188={padNow:window.__warmup188?.padNow??null,deferred:objs.length,released:true,why:why||null,enqueued:n};window.UniverseFlightRecorder?.event('warmup188-release',{why:why||null,enqueued:n},true);}catch(e){}
+ return n;
 }
 function beginLaunchAtPad(){
  var L=lcSurf(); if(!L)return;
