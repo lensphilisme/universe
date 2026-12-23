@@ -41,5 +41,5 @@ test('182 ground mesh fail-open and pad182 frustum census', () => {
 });
 
 test('182 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-22-deep-local-184/);
+  assert.match(read('universe-build.js'), /2026-12-23-deep-local-186/);
 });

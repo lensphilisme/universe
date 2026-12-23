@@ -8,8 +8,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 
 test('takeover-9 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-22-deep-local-184/);
-  assert.match(read('index.html'), /universe-build" content="2026-12-22-deep-local-184"/);
+  assert.match(read('universe-build.js'), /2026-12-23-deep-local-186/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-23-deep-local-186"/);
 });
 
 test('SECO visibility: ground handoff keeps observer eye (deep-local-47)', () => {

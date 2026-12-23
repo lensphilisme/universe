@@ -5492,7 +5492,7 @@ var worldSun=new THREE.DirectionalLight(0xfff3d6,2.4);worldSun.name='worldSun (o
 
 
 
-worldSun.castShadow=true;worldSun.shadow.autoUpdate=false;worldSun.shadow.intensity=0;worldSun.shadow.mapSize.set(1024,1024);
+worldSun.castShadow=true;worldSun.shadow.autoUpdate=false;worldSun.shadow.intensity=0;worldSun.shadow.mapSize.set(1024,1024);worldSun.shadow.needsUpdate=true;
 if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;}
 var worldHemi=new THREE.HemisphereLight(0xbfd9ff,0x2a2f3a,0.85);worldHemi.name='worldHemi (sky/planet bounce)';worldRoot.add(worldHemi);
 var worldAmbient=new THREE.AmbientLight(0xffffff,0.12);worldAmbient.name='worldAmbient';worldRoot.add(worldAmbient);

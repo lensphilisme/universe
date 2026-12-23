@@ -425,7 +425,7 @@ test('100 render: wiring — runtime before bootstrap before app, stamp 100', ()
     assert.ok(threeAt >= 0 && threeAt < runtimeAt && runtimeAt < bootstrapAt,
       page + ': three -> runtime (guard100) -> bootstrap');
   }
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-22-deep-local-184'/,
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-23-deep-local-186'/,
     'stamp bumped to deep-local-101 by coordinator finish');
 });
 

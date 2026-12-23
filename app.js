@@ -5662,7 +5662,7 @@ var worldSun=new THREE.DirectionalLight(0xfff3d6,2.4);worldSun.name='worldSun (o
  * toggle at a flight boundary (that is a program variant);
  * shadow intensity 0/1 and dirty-only map refresh carry the
  * governor/pass decisions instead. */
-worldSun.castShadow=true;worldSun.shadow.autoUpdate=false;worldSun.shadow.intensity=0;worldSun.shadow.mapSize.set(1024,1024);
+worldSun.castShadow=true;worldSun.shadow.autoUpdate=false;worldSun.shadow.intensity=0;worldSun.shadow.mapSize.set(1024,1024);worldSun.shadow.needsUpdate=true; /*186: castShadow with a never-rendered (null) shadow map erases opaque surface pixels in three r180 (gradient-only pad, 177-184); force the first map render. disposeShadowMap re-arms needsUpdate whenever it frees a map, so the map is never sampled unrendered. Small-screen/governor paths never set this up (cinematic live() returns early), which is why intensity 0 alone did not save the frame.*/
 if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;}
 var worldHemi=new THREE.HemisphereLight(0xbfd9ff,0x2a2f3a,0.85);worldHemi.name='worldHemi (sky/planet bounce)';worldRoot.add(worldHemi);
 var worldAmbient=new THREE.AmbientLight(0xffffff,0.12);worldAmbient.name='worldAmbient';worldRoot.add(worldAmbient);

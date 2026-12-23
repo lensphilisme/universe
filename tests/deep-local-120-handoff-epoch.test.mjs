@@ -7,7 +7,7 @@ const P = globalThis.UniversePhysics;
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('154 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-184'));
+  assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-186'));
 });
 
 test('154 one clock: epoch-skew helper deleted, state epoch is ignition', () => {
