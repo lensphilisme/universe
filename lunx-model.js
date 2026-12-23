@@ -861,18 +861,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
      this override the payload was kept cold forever while the gate
      waited on it — owner cabin log, gate:streaming 367 s to log
      end with nothing loading. Undemanded payload stays kept-cold. */
-  /* Evict/restore churn (owner log 2026-12-14 21:10Z, fps 1.2-1.9,
-     restore loading:[site] pending 24 s): assembly-id demand is
-     coarser than assembly entries — a visible site subtree demanded
-     'site' at priority 10 while a culled site subtree's payload sat
-     under an eviction root, so scan restored exclusively-culled
-     (invisible) payload and the next scan re-evicted it, forever:
-     cache reads, image decodes and GPU re-uploads behind a live
-     ascent. Shared payload used by a visible node is already out of
-     `wanted` above and still restores. Wanted-only payload now
-     restores only for camera-target demand (priority >= 20, the
-     cabin/booster-follow case); pad/preview scans pass no roots, so
-     payload is not wanted there and restores as before. */
+  /*c*/
   const wantedDemand=id=>(demanded?.get(id)||0)>=20;
   for(const [g,entry] of cold)if(!wanted.has(g)||wantedDemand(entry.assembly))bucket(entry.assembly).geometries.set(entry.key,g);
   for(const [source,entry] of coldImages)if(!wantedImages.has(source)||wantedDemand(entry.address.assembly)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
@@ -1022,31 +1011,7 @@ function freezeStaticPad(root){
  });
  return frozen;
 }
-/* Static local matrices for the animated V60 assembly. The pad census
- * (2026-12-12) counted 7,121 of 7,126 V60 nodes recomposing their local
- * matrix every frame, yet almost every local transform in the imported
- * hierarchy is authored once and never rewritten: flight motion enters
- * through exactly three writers — the AnimationMixer (clip tracks),
- * follow() decomposing physics poses onto the booster/upper anchors,
- * and the return-visual delta on the upper anchor. Everything else
- * that touches the tree writes visibility, geometry, materials or
- * instance buffers (scene/scenery LOD, vehicle batch prepare — which
- * only reads matrixWorld after updateWorldMatrix — cold-geometry
- * paging, cabin telemetry textures, exhaust-node visibility).
- * So: freeze every node's local matrix except
- *   - the root and caller-protected anchors (booster, upper, landing
- *     zone, stage-2 visual): follow()/alignment write these;
- *   - every clip-track target in ANY clip (mission poses and the
- *     preview player both drive the mixer): the mixer writes these;
- *   - skinned meshes and bones (skeleton pose);
- *   - the return-effects subtrees, whose set() writes fragment
- *     matrices directly and may add nodes lazily.
- * A frozen local matrix is exact: updateMatrix() composes the same
- * matrix updateMatrixWorld would, and matrixWorldAutoUpdate stays on,
- * so a moving ancestor (physics anchor, clip-posed parent) propagates
- * to frozen descendants exactly as before. Call only after all
- * load-time placement (detail/cabin/batch/return attach) is done.
- * Fail-open: any clip that cannot be resolved leaves the tree live. */
+/*c*/
 function freezeRigid(T,root,clips,protectedNodes=[]){
  const stats={frozen:0,clipTargets:0,protected:0,skipped:0};
  if(!root||!T?.PropertyBinding||typeof root.traverse!=='function')return stats;
@@ -1174,17 +1139,7 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null)
  });
  stats.groups=sets.size;
  for(const {p,items,kind} of sets.values()){
-  /* Perf30 batch 2: two-instance groups batch too. The imported pad
-   * authors 118 opaque mesh+material pair groups (headless GLB audit)
-   * that previously fell through to mergeRigid, where the mobile
-   * merged-bytes cap could skip them; instancing a pair reuses the
-   * exact geometry (no duplicated bytes, unlike merging) and saves
-   * one draw per opaque pass. Guard: the batch bounding sphere spans
-   * both instances inside one 64-unit cell, so a pair whose geometry
-   * is large could draw an off-screen twin's triangles for that one
-   * saved call — pairs above 8192 vertices stay on the original path
-   * (113 of the pad's 118 pair groups are at or under it; median
-   * 112 vertices). Groups of 3+ keep the previous behaviour. */
+  /*c*/
   if(items.length<2||(items.length===2&&(items[0].o.geometry.attributes.position?.count||0)>8192)){stats.unbatchedLeaves+=items.length;continue;}
   let mesh;
   try{
@@ -1231,17 +1186,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
   if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});stats.eligibleLeaves++;
  });
  stats.groups=sets.size;
- /* Perf30 batch 2 merge-cap tuning. Merging duplicates geometry
-  * bytes, so on a memory-killed phone the cap is a hard budget and
-  * the question is only how it is spent. Previously groups were
-  * ordered by leaf count alone: one group of many large leaves could
-  * spend the whole cap saving fewer draws than several groups of
-  * small leaves. Plan every chunk first (same 120k-vertex chunking,
-  * same cap, same exact merged geometry — appearance unchanged),
-  * then spend the cap by saved draws per duplicated byte. A final
-  * 1-2 leaf remainder chunk, previously dropped to individual
-  * draws, is rebalanced by moving leaves from the previous chunk
-  * when that chunk stays at 3+ and the vertex ceiling still holds. */
+ /*c*/
  const planned=[];
  for(const {p,items,kind} of sets.values()){
   const chunks=[];
@@ -1294,24 +1239,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
  return stats;
 }
 
-/* Governor transmission gate (Batch 11). The only authored
- * transmission material in the live scene is 'V25 dielectric water'
- * (transmissionFactor .72, one mesh) in the site partition / V60
- * master; Dragon windows/visor and pad glass are alpha-blend or
- * opaque, and cabin glazing is authored transmission:0 in code. That
- * one material makes three.js resubmit the whole opaque list into
- * its transmission render target every frame, so gating is
- * all-or-nothing across every transmission material found: leaving
- * any one active keeps the pass and saves nothing.
- * Gated off is the same material with the transmission parameter
- * zeroed — the exact alpha fallback mobile already shipped
- * (transparent, opacity .55, depthWrite off; an authored-transparent
- * material keeps its own opacity) — never a substitute material.
- * Gated on restores the authored values captured at first sight.
- * A flip sets needsUpdate on that one material: the USE_TRANSMISSION
- * program variant compiles once, then both variants are cached, and
- * governor steps are hysteresis-damped (3 s cooldown, 8 s step-up),
- * so reconcile-on-step-change cannot thrash. */
+/*c*/
 const transmissionAuthored=new WeakMap();
 function applyTransmissionGate(root,allowed){
  const seen=new Set();let changed=0;
@@ -1715,19 +1643,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    }else registerAssembly(o,'site');
   }}
  const boosterAssembly=registerAssembly(booster,'booster');registerAssembly(upper,'upper');registerAssembly(L.importedPad,'pad');
- /* Falcon Heavy side cores (universe-heavy.js): clones of the V60
-  * booster sharing its geometry/materials/textures — one GPU copy
-  * per identical image, LUNX livery included, no triple residency.
-  * Created lazily on first Heavy selection so the Falcon 9 pad
-  * arrival is byte-for-byte the old path; removed from the scene
-  * entirely on Falcon 9 so cold-geometry eviction (PR #10/#11)
-  * never sees them. Parented to the surface group, NOT the V60
-  * root, so scene LOD never misclassifies them as site dressing.
-  * Registered as 'booster' assemblies: subpixel culling, demand
-  * restore and cold eviction treat all three cores alike, and the
-  * shared geometry only evicts when every core is cold. Clip-posed
-  * transforms (legs, grid fins, gimbals) are mirrored from the
-  * original by traversal index; the rest of each clone is rigid. */
+ /*c*/
  const heavyState={vehicle:'falcon9',cores:{},clipIndices:null,exhaustIndices:null,created:false,lodTransitions:0,lodCalls:0};
  function ensureHeavyCores(){
   const H=window.UniverseHeavy;
@@ -2317,7 +2233,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const retired=!!(st?.returnSnap&&!st?.snap?.escape&&stage2Visual&&stage2Only.size); /* deep-local-113 */
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}const waitingIds=[];for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){/*181*/if(window.UniverseLaunchCam?.mode?.()!=='ground'){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}const id=a.kind==='pad'?'site':a.kind;if(!waitingIds.includes(id))waitingIds.push(id);}streamLoading(gateDecision(waitingIds,()=>{if(hasColdPayload()){lastColdScan=performance.now();geometryResidency.scan([],false);}}),{demanded:waitingIds});renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
+  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}const waitingIds=[];for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){/*181*/if(window.UniverseLaunchCam?.mode?.()!=='ground'){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}else a.o.visible=true;/*182 ground unhide*/const id=a.kind==='pad'?'site':a.kind;if(!waitingIds.includes(id))waitingIds.push(id);}streamLoading(gateDecision(waitingIds,()=>{if(hasColdPayload()){lastColdScan=performance.now();geometryResidency.scan([],false);}}),{demanded:waitingIds});renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;let candidate=null,bestScore=0;
@@ -2390,13 +2306,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
    if(!cold)continue;
    if(a.kind==='upper'&&retired)continue;
 /*181 no silent cold-hide*/
-   if(!(camMode==='ground'&&!(missionT>10))){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}
+   if(!(camMode==='ground'&&!(missionT>10))){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}else a.o.visible=true;/*182*/
    if(((a.pixels??Infinity)>=2||assemblyId(a)===camTarget)&&!waitingIds.includes(assemblyId(a)))waitingIds.push(assemblyId(a));
   }
   const upperAssembly=renderAssemblies.find(a=>a.kind==='upper');
   if(!retired&&!cabinFamily&&upperAssembly&&!upperAssembly.culled&&authoredVisible(upperAssembly.o)&&stage2Visual&&geometryResidency?.isCold(stage2Visual)){
    if(!visibilitySaved.has(stage2Visual))visibilitySaved.set(stage2Visual,authoredVisible(stage2Visual));
-   stage2Visual.visible=false;if(!waitingIds.includes('upper'))waitingIds.push('upper'); /* residency cold-gate only; s2Sep reapplies separation visibility next update */
+   /*182: cold stage-2 must not hide subtree in ground pad window*/
+   if(camMode==='ground'&&!(missionT>10))stage2Visual.visible=true;else stage2Visual.visible=false;if(!waitingIds.includes('upper'))waitingIds.push('upper'); /* residency cold-gate only; s2Sep reapplies separation visibility next update */
   }
   /* Overlay only while a waiting restore is really in flight (or
      failed): kept-cold payload under an eviction root never queues,
@@ -2844,11 +2761,12 @@ function resetFlownCapsule(){flownCapsuleActive=false;flownPoseKey=null;flownNos
    * eligible; assemblies above the admit band (1.25 px,
    * hysteresis) return. The flown upper/capsule is pinned.
    * Eviction itself stays budgeted through coldScan/queues. */
-  distanceResidency(distanceM){const d=Number.isFinite(distanceM)?Math.max(1,distanceM):Infinity;let culled=0,admitted=0;const now=performance.now();
+  /*182*/
+  distanceResidency(distanceM){const d=Number.isFinite(distanceM)?Math.max(1,distanceM):Infinity;let culled=0,admitted=0;const now=performance.now();const demand=new Map();
    for(const a of renderAssemblies){if(a.kind==='upper')continue;const radius=Math.max(1,a.radius||1);const pixels=2*radius*1000/Math.max(1,d-radius);
-    if(pixels<0.5){if(!a.culled){a.culled=true;culled++;}a.coldSince=now-12001;if(a.o)a.o.visible=false;}
-    else if(pixels>1.25&&a.culled){a.culled=false;a.coldSince=undefined;admitted++;}}
-   coldManager.setDisposeMaterials?.(true);lastColdScan=0;coldScan(now,true,new Map());
+    if(pixels<0.5){if(!a.culled){a.culled=true;culled++;}a.coldSince=now-12001;if(a.o){if(!visibilitySaved.has(a.o))visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}}
+    else if(pixels>1.25&&a.culled){a.culled=false;a.coldSince=undefined;admitted++;if(a.o){if(visibilitySaved.has(a.o)){a.o.visible=visibilitySaved.get(a.o);visibilitySaved.delete(a.o);}demand.set(a.o,20);}}}
+   coldManager.setDisposeMaterials?.(true);lastColdScan=0;coldScan(now,true,demand);
    return {distanceM:d,culled,admitted,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},
   flownCapsule:flownCapsuleModel,resetFlownCapsule,
   reset(){resetComponentRegistry();resetFlownCapsule();streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();s2Sep.reset();update(null);}

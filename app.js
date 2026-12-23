@@ -286,40 +286,7 @@ function ancestors98(o,fn,stats){
   n=n.parent;
  }
 }
-/* deep-local-98 render cycle guard: the bounded *98 walks above cover
- * app-code traversal, but renderer.render/compile still recurse INSIDE
- * THREE (scene/camera matrix update, projectObject, shadow map,
- * compile's visible-tree light gather). A cyclic graph hangs those, a
- * shared graph re-projects exponentially and a deep chain overflows
- * the stack; stock Object3D.add happily creates the cycle (a.add(b)
- * then b.add(a): only self-add is refused). Two layers, no quality
- * cut and sane rendering bit-identical:
- * 1. Prevention: Object3D.add/attach (and attach98) refuse an object
- *    that is already an ancestor of the new parent, or a parent chain
- *    already deeper than MAX_RENDER_DEPTH98 (which also bounds a
- *    corrupt parent loop). The refused object alone is skipped, the
- *    rest of a multi-add still lands in order; every graph mutation
- *    through add/remove/removeFromParent/clear/attach bumps an epoch.
- * 2. Repair-or-skip: the one app renderer is wrapped, so every render
- *    path (observatory, surface passes, destination passes, cabin
- *    hero, CubeCamera/PMREM internal renders) and every compile /
- *    compileAsync warmup validates its scene/target/camera roots
- *    first. Validation is one iterative preorder pass: first visit of
- *    each node kept exactly as-is, later cycle/shared/duplicate edges,
- *    invalid children, edges past the depth/node caps are spliced out
- *    and counted, parent pointers are re-pointed at the kept edge.
- *    A root validated at the current epoch is an O(1) cache hit on
- *    later passes/frames (the 3 surface passes share one validation);
- *    roots revalidate when the epoch moves and at least every 5 s, so
- *    direct children-array surgery (which bypasses both layers'
- *    mutation tracking) is still repaired within that window. An
- *    unrepairable graph (frozen children array) skips that render or
- *    compile instead of hanging. Counters ride the flight-recorder
- *    snapshot (renderGraph) and repairs/rejections record a throttled
- *    render-graph-guard event. Residual, stated plainly: a cycle
- *    created by direct array surgery inside a render callback, or by
- *    a recursive clone/copy of an already-cyclic graph, is caught at
- *    the next guarded render, not mid-callback. */
+/*c*/
 var MAX_RENDER_DEPTH98=1024;
 var MAX_RENDER_NODES98=(typeof MAX_WALK98==='number'&&MAX_WALK98>0)?MAX_WALK98:250000;
 var RENDER_GUARD_REVALIDATE_MS98=5000;
@@ -559,14 +526,7 @@ var UniverseRenderGuard98={stats:renderGuardStats98,validate:validateRenderGraph
 try{if(typeof window!=='undefined')window.UniverseRenderGuard98=UniverseRenderGuard98;}catch(e){}
 try{installRenderCycleGuard98(typeof THREE!=='undefined'?THREE:null);}catch(e){}
 /* /deep-local-98 render cycle guard */
-/* deep-local-89 tranche C: bounded fetch (ephemeris 15 s pattern).
- * Boot/catalogue/TLE/atlas fetches had no deadline: one hung
- * response stalled the sequential bootLoad chain (stars ->
- * asteroids -> deepsky) or pinned a shared manifest promise for
- * the session. Race settles the caller even if fetch ignores
- * the signal; the armed abort covers a stalled body read.
- * Failure lands in each site's existing catch/load-issue path —
- * no fake fallback data. Weather pack keeps its tighter 1.8 s. */
+/*c*/
 function fetchBounded89(url,init){
  const ctl=typeof AbortController!=='undefined'?new AbortController():null;
  if(ctl&&init&&init.signal){if(init.signal.aborted)ctl.abort();else init.signal.addEventListener?.('abort',()=>ctl.abort(),{once:true});}
@@ -591,53 +551,7 @@ PLANETS=[
  {id:'uranus',name:'Uranus',a:19.18916464,e:0.04725744,I:0.77263783,L:313.23810451,lp:170.95427630,om:74.01692503,period:30688.5,rates:[-0.00196176,-0.00004397,-0.00242939,428.48202785,0.40805281,0.04240589],t2:[19.18797948,0.04685740,0.77298127,314.20276625,172.43404441,73.96250215,-0.00020455,-0.00001550,-0.00180155,428.49512595,0.09266985,0.05739699,0.00058331,-0.97731848,0.17689245,7.67025000],rotH:-17.24,tilt:97.77,diam:'50,724 km',mass:'8.68×10²⁵ kg',grav:'8.9 m/s²',temp:'−195 °C',atmo:'83% H₂, 15% He, 2% CH₄',moons:29,color:0x67e8f9,vr:2.35,rings:true,thin:true,fact:'An ice giant tipped on its side — it rolls around the Sun at a 97.77° tilt with retrograde rotation, so its poles take turns facing the Sun for 21 years at a time.'},
  {id:'neptune',name:'Neptune',a:30.06992276,e:0.00859048,I:1.77004347,L:-55.12002969,lp:44.96476227,om:131.78422574,period:60182,rates:[0.00026291,0.00005105,0.00035372,218.45945325,-0.32241464,-0.00508664],t2:[30.06952752,0.00895439,1.77005520,304.22289287,46.68158724,131.78635853,0.00006447,0.00000818,0.00022400,218.46515314,0.01009938,-0.00606302,-0.00041348,0.68346318,-0.10162547,7.67025000],rotH:16.11,tilt:28.32,diam:'49,244 km',mass:'1.02×10²⁶ kg',grav:'11.2 m/s²',temp:'−200 °C',atmo:'80% H₂, 19% He, 1% CH₄',moons:16,color:0x2563eb,vr:2.25,fact:'The windiest planet, with storms up to 2,100 km/h. It was found by mathematics — predicted from wobbles in Uranus’s orbit before anyone saw it (1846).'}]);
 /*@/world*/
-/* Spin poles (polish12 audit): ONE pole table for every body, used by
-   the observatory spin group, SURF_SPIN (destination canonical
-   orientation + surface sky) and skyPoleApp, so the three views can
-   no longer disagree about where an axis points. a0/d0 are the BASE
-   coefficients of the IAU pole series (WGCCRE 2015 Tables 1-3 unless
-   noted; Earth's (0,90) is the J2000 mean pole only — poleAtDeg
-   special-cases it to the IERS CIP, polish15) — poleAtDeg(id,d)
-   below adds the linear T terms and the
-   nutation/precession series, so the tables alone are NOT the pole
-   at any epoch (polish14: Triton's base (299.36, 41.17) sits 20.9 deg
-   from its true pole; Miranda's base 4.3 deg; the Moon's 1.6 deg).
-   Before polish12 only Haumea had its pole vector; every other planet/dwarf used
-   Euler rotation.z = tilt magnitude, which puts the pole in the app
-   X-Y plane at the wrong azimuth (Earth's pole ~33 deg from truth),
-   the Sun spun at d*0.09 rad/day (69.8 d, no tilt), moons spun at a
-   generic d*0.5 rad/day about ecliptic north, and Makemake/Eris had
-   no SURF_SPIN entry at all (surface-sky basis fell back to the
-   celestial pole at rate 0).
-   Haumea: dynamically determined from the satellite orbits, HST-only
-   fit (Proudfoot et al. 2024, PSJ 5, 69) — obliquity 87.1 deg to its
-   orbit, 76.8 deg to the ecliptic. The occultation ring pole
-   (285.1, -10.6; Ortiz et al. 2017) lies 2.3 deg away (~2 sigma);
-   the ring is drawn in the equatorial plane, so that offset is a
-   disclosed limit, not modelled. Prime-meridian phase is a
-   convention (w0=0): no resolved surface exists to register.
-   Eris: pole NOT directly measured — assumed aligned with Dysnomia's
-   orbit pole (RA 36.17, Dec 44.51; Holler et al. 2021, Icarus 355,
-   114130), the standard assumption for the double-synchronous
-   system: obliquity 78.29 deg to Eris's orbit, 61.59 deg to the
-   ecliptic. Makemake: pole unmeasured and only weakly constrained
-   (if aligned with MK2's orbit, ecliptic inclination 63-87 deg with
-   a prograde/retrograde mirror ambiguity; Parker et al. 2016) — the
-   entry below is a DISCLOSED PLACEHOLDER at ecliptic north
-   (RA 270, Dec 66.5607), exactly like Nereid's placeholder sphere:
-   no pole is invented, and the panel says so.
-   Polish13 (prime-meridian phase / IAU W audit): Pluto's pole was
-   the pre-2006 north-of-invariable pole (313.02, 9.09) with
-   W = 236.77 - 56.3623195d. Dwarf planets use the IAU POSITIVE
-   pole (WGCCRE 2015 Table 3): Pluto/Charon (132.993, -6.163),
-   W = 302.695 + 56.3625225d, prime meridian = mean sub-Charon
-   meridian. The old pole is 177.1 deg from the positive pole, so
-   the map was drawn upside down (Sputnik Planitia, site lat +20,
-   sat in the southern hemisphere of the drawn frame) and the
-   drawn ecliptic tilt was 64.4 deg (112.8 deg for the positive
-   pole; obliquity to orbit 119.5 deg, not the old panel 122.5).
-   Mercury's pole moves to the MESSENGER/WGCCRE 2015 value
-   (281.0103, 61.4155). */
+/*c*/
 var SPIN_POLE={
  sun:{a0:286.13,d0:63.87},mercury:{a0:281.0103,d0:61.4155},venus:{a0:272.76,d0:67.16},
  earth:{a0:0,d0:90},mars:{a0:317.269202,d0:54.432516},jupiter:{a0:268.056595,d0:64.495303},
@@ -645,14 +559,7 @@ var SPIN_POLE={
  ceres:{a0:291.42744,d0:66.76033},pluto:{a0:132.993,d0:-6.163},haumea:{a0:282.9,d0:-9.7},
  makemake:{a0:270,d0:66.560719},eris:{a0:36.17,d0:44.51}};
 var HAUMEA_POLE=SPIN_POLE.haumea;
-/* Moon spin poles (IAU WGCCRE 2015 Table 2 base coefficients; the
-   nutation/precession series are in poleAtDeg — polish14). Titan was
-   the superseded (36.41, 83.94); WGCCRE 2015 gives (39.4827, 83.4279), 0.61 deg
-   away. Charon shares Pluto's positive pole (Table 3), not the old
-   north-of-invariable pole. Amalthea (268.05, 64.49) was
-   missing and fell back to Jupiter's pole; Nereid has NO entry — its
-   pole is unknown (Grav et al. 2003), so it uses Neptune's as a
-   disclosed placeholder via poleAtDeg, never as a measured pole. */
+/*c*/
 var MOON_POLE={
  moon:{a0:269.9949,d0:66.5392},phobos:{a0:317.67071657,d0:52.88627266},deimos:{a0:316.65705808,d0:53.50992033},
  io:{a0:268.05,d0:64.50},europa:{a0:268.08,d0:64.51},ganymede:{a0:268.20,d0:64.57},callisto:{a0:268.72,d0:64.83},amalthea:{a0:268.05,d0:64.49},
@@ -660,109 +567,13 @@ var MOON_POLE={
  rhea:{a0:40.38,d0:83.55},titan:{a0:39.4827,d0:83.4279},iapetus:{a0:318.16,d0:75.03},
  miranda:{a0:257.43,d0:-15.08},ariel:{a0:257.43,d0:-15.10},umbriel:{a0:257.43,d0:-15.10},titania:{a0:257.43,d0:-15.10},oberon:{a0:257.43,d0:-15.10},
  triton:{a0:299.36,d0:41.17},proteus:{a0:299.27,d0:42.91},charon:{a0:132.993,d0:-6.163}};
-/* Polish14 — pole nutation/precession. poleAtDeg(id,d,out) evaluates
-   the full IAU WGCCRE 2015 alpha0/delta0 series (Archinal et al.
-   2018, Tables 1-2; T = Julian centuries, d = days since J2000):
-   linear precession terms plus every published periodic term, for
-   every planet and moon that has one. Before this batch the BASE
-   coefficients were drawn as the pole at all epochs, which is wrong
-   by the series amplitude: Triton 20.9 deg (its pole precesses about
-   Neptune's on the N7 = 177.85 + 52.316T argument, ~688 yr period,
-   staying 22.66 deg from Neptune's pole), Miranda 4.26 deg, Deimos
-   1.80, the Moon 1.56, Mimas 1.60, Tethys 1.07, Phobos 1.06,
-   Neptune/Proteus ~0.5, Europa 0.46, Iapetus 0.42 at 2026 (its
-   linear term is -3.949T/-1.143T, 1.5 deg/century). Mars's table
-   entry was the J2000-evaluated pole (317.681, 52.886); the series
-   base is (317.269202, 54.432516) + 0.419057 sin(...) /
-   + 1.591274 cos(...), so Mars was right at J2000 and drifts
-   0.09 deg/century from truth. The Moon's series is the IAU 2009
-   mean-Earth/polar-axis expression (WGCCRE 2015 Sect. 3 removed the
-   closed form in favour of a libration ephemeris; the 2009 series,
-   as carried by NAIF pck00010, is the disclosed approximation —
-   its pole circles the ecliptic pole at 1.54 deg with the 18.6 yr
-   nodal period). Earth was left in the GMST frame by polish14
-   (WGCCRE 2015 removed the Earth expressions and refers to IERS);
-   polish15 models it properly — earthFrameEq below (IERS CIP +
-   GAST), so poleAtDeg('earth') is the CIP, 0.151 deg from the
-   J2000 pole at 2026. Sun/Venus/Uranus/dwarfs/Titan/Charon have constant
-   published poles; Nereid's placeholder follows Neptune's pole.
-   One evaluator for every view: surfBasis (canonical/destination/
-   surface sky/physics omega), the observatory spin groups, the
-   synchronous-moon frames and skyPoleApp all read poleAtDeg, so no
-   view can draw a different north. out is caller-owned: no
-   per-frame allocation. */
+/*c*/
 var _poleTmp=[0,0];
 function _sinD(x){return Math.sin((x%360)*D2R)}
 function _cosD(x){return Math.cos((x%360)*D2R)}
-/* Polish15 — Earth IERS CIP/GAST frame. Before this batch Earth was
-   the degenerate GMST frame: pole fixed at the J2000 pole (RA 0,
-   Dec 90) and prime meridian at RA = GMST in J2000 coordinates.
-   That is wrong by the accumulated precession: at 2026 the true
-   pole (CIP, Celestial Intermediate Pole) sits 0.151 deg from the
-   J2000 pole and the Greenwich meridian direction is 0.346 deg
-   from the old GMST direction (the mean equinox of date has
-   precessed that far in RA) — the terminator and every surface
-   point's inertial direction were off by ~1.4 minutes of time,
-   growing 0.013 deg/yr. earthFrameEq(d,out) is the one evaluator:
-   it returns the body-fixed basis {X = Greenwich meridian,
-   Y = 90 deg east, Z = ITRS pole} as a flat [X,Y,Z] array in GCRS
-   (J2000 equatorial) coordinates, from the IAU 2006 precession
-   angles (zeta_A/theta_A/z_A, Capitaine et al. P03), IAU 2000
-   nutation truncated to its two largest terms (dpsi = -17.20
-   sin Omega - 1.32 sin 2L_sun, deps = 9.20 cos Omega + 0.20
-   cos 2L_sun arcsec; omitted terms < ~0.3 arcsec), mean obliquity
-   eps_A, and GAST = GMST + dpsi cos eps_A (equation of the
-   equinoxes; complementary terms < 0.1 arcsec omitted). The
-   basis is the rows of the nutation-precession matrix NP:
-   the CIP is its third row, X_TIRS = cos(GAST)*row0 +
-   sin(GAST)*row1 — that intermediate (TIRS) basis is then rotated
-   by polar motion (polish17, polarMotionArcsec below) into the
-   ITRS basis geographic coordinates actually live in: the CIP
-   sits (xp, -yp) from the ITRS pole (xp along the Greenwich
-   meridian, yp along 90 deg west), so Z = normalize(-xp X_TIRS +
-   yp Y_TIRS + CIP), X = normalize(X_TIRS + xp CIP), Y = Z x X,
-   exact orthonormal. Before polish17 the drawn pole was the CIP
-   itself, 0.36 arcsec (~11 m at the surface) from the geographic
-   pole the texture/lat-lon are registered to.
-   poleAtDeg('earth') reads Z as RA/Dec, primeMeridianDeg('earth')
-   reads W off X in the (Q,P,QxP) triad, and surfBasis('earth')
-   returns the basis itself — one frame, no view can drift.
-   Not modelled (disclosed): the TIO locator s' (~47 microarcsec),
-   GCRS/J2000 frame bias (~0.02 arcsec), and polar-motion
-   residuals beyond the Bulletin A annual+Chandler model (below).
-   UT1-UTC is modelled
-   since polish16 (below): the sim clock is UTC, GAST is evaluated
-   at UT1 = UTC + (UT1-UTC), and the precession/nutation arguments
-   at TT = UTC + 32.184 + (TAI-UTC). Cached on exact d (per-frame
-   pole+W+basis share one evaluation); out is caller-owned, no
-   per-frame allocation. */
+/*c*/
 var _earthFrameCache=[0,0,0,0,0,0,0,0,0],_earthFrameCacheD=null,_earthFrameTmp=[0,0,0,0,0,0,0,0,0];
-/* Polish16 — time scales. The sim clock (simMs, and every d =
-   (ms-J2000)/86400000 derived from it) is UTC. Three scales were
-   conflated before this batch: WGCCRE pole/W series and IAU
-   precession/nutation are functions of TT/TDB (epoch JD 2451545.0
-   TDB), while Earth rotation (GMST/GAST) is a function of UT1.
-   Taking the UTC clock as both misphased every prime meridian by
-   rate x (TT-UTC) — Jupiter 0.70 deg, Phobos 0.90 deg, Mars
-   0.28 deg at the current TT-UTC = 69.184 s — and Greenwich by
-   (UT1-UTC) x 15 arcsec/s (up to 13.5 arcsec in the leap-second
-   era; -0.10 s = -1.5 arcsec on 2026-12-16, IERS Bulletin A).
-   Model, all disclosed approximations, no EOP feed:
-   - TAI-UTC: exact leap-second table 1972-2017 (37 s since
-     2017-01-01; IERS announced no leap at end-2026). No future
-     leap is assumed, so UT1-UTC drifts past -0.9 s in prediction.
-   - DeltaT = TT-UT1: linear interpolation of observed Jan-1
-     anchors 1972-2026 (Astronomical Almanac / IERS via USNO
-     ser7 deltat.data; seasonal wiggle ~0.03 s not modelled),
-     plus the Bulletin A 2026-12-16 value (UT1-UTC = -0.1015 s)
-     and a 2027-01-01 prediction anchor. Before 1972 the clock
-     reading is taken as UT1 (pre-1972 UTC was UT2-based) and
-     DeltaT follows the Espenak & Meeus polynomials; after 2027
-     DeltaT is extrapolated at 0.25 s/yr + tidal quadratic —
-     a prediction, growing uncertain, not a measurement.
-   UT1-UTC = 32.184 + (TAI-UTC) - DeltaT then carries the leap
-   jumps exactly while DeltaT stays smooth. Cached on exact d:
-   pole/W/basis calls in one frame share one evaluation. */
+/*c*/
 var _LEAP_D=[-10045.5,-9861.5,-9496.5,-9131.5,-8766.5,-8400.5,-8035.5,-7670.5,-7305.5,-6758.5,-6393.5,-6028.5,-5297.5,-4383.5,-3652.5,-3287.5,-2740.5,-2375.5,-2010.5,-1461.5,-914.5,-365.5,2191.5,3287.5,4564.5,5659.5,6209.5]; /* d (UTC days since J2000) at which TAI-UTC becomes 11,12,...,37 */
 var _DT_D=[-10227.5,-9861.5,-9496.5,-9131.5,-8766.5,-8400.5,-8035.5,-7670.5,-7305.5,-6939.5,-6574.5,-6209.5,-5844.5,-5478.5,-5113.5,-4748.5,-4383.5,-4017.5,-3652.5,-3287.5,-2922.5,-2556.5,-2191.5,-1826.5,-1461.5,-1095.5,-730.5,-365.5,-0.5,365.5,730.5,1095.5,1460.5,1826.5,2191.5,2556.5,2921.5,3287.5,3652.5,4017.5,4382.5,4748.5,5113.5,5478.5,5843.5,6209.5,6574.5,6939.5,7304.5,7670.5,8035.5,8400.5,8765.5,9131.5,9496.5,9845.5,9861.5];
 var _DT_V=[42.23,43.37,44.49,45.48,46.46,47.52,48.53,49.59,50.54,51.38,52.17,52.96,53.79,54.34,54.87,55.32,55.82,56.30,56.86,57.57,58.31,59.12,59.99,60.78,61.63,62.30,62.97,63.47,63.8285,64.0908,64.2998,64.4734,64.5736,64.6876,64.8452,65.1464,65.4573,65.7768,66.0699,66.3246,66.6030,66.9069,67.2810,67.6439,68.1024,68.5927,68.9676,69.2202,69.3612,69.3594,69.2945,69.2039,69.1752,69.1377,69.1099,69.2855,69.30]; /* DeltaT Jan-1 anchors 1972..2026, then 2026-12-16 (Bulletin A) + 2027-01-01 prediction */
@@ -786,21 +597,7 @@ function ttMinusClockSec(d){ /* TT - clock(UTC), seconds; pre-1972 clock is UT1 
 function ut1MinusClockSec(d){ /* UT1 - clock(UTC), seconds */
  if(d===_ut1CacheD)return _ut1CacheV;
  _ut1CacheV=d<_DT_D[0]?0:32.184+taiMinusUtcSec(d)-deltaTSec(d);_ut1CacheD=d;return _ut1CacheV;}
-/* Polish17 — polar motion xp/yp (arcsec), no EOP feed: the IERS
-   Bulletin A prediction formula (Vol. XXXIX No. 046, 12 Nov 2026:
-   annual A = 2pi(MJD-61356)/365.25, Chandler C = 2pi(MJD-61356)/435,
-   constants 0.1607/0.3712) plus the IERS secular mean-pole drift
-   (2018 update: +1.677/+3.460 mas/yr, linear fit to C01 1900-2015)
-   so epochs far from the anchor keep the right trend. d = 9811.5 is
-   MJD 61356 00:00 UTC in sim-clock days. At the anchor the model
-   gives (0.1266, 0.3251) vs Bulletin A observed (0.12414, 0.32322);
-   on 2026-12-16 (0.0952, 0.3503) vs its prediction table
-   (0.0922, 0.3484) — the bulletin warns the formula does not
-   reproduce its table exactly. Chandler amplitude/phase are
-   excitation-driven and decorrelate over years, so far from the
-   2026 anchor the residual grows to ~0.1 arcsec — disclosed, and
-   still well under the 0.36 arcsec offset of modelling no polar
-   motion at all. out is caller-owned. */
+/*c*/
 var _pmTmp=[0,0];
 function polarMotionArcsec(d,out){
  out=out||_pmTmp;
@@ -989,23 +786,7 @@ function spinPoleAppVec(pole,out){
  var ye=ey*CEPS+ez*SEPS,ze=-ey*SEPS+ez*CEPS;
  out=out||[0,0,0]; out[0]=ex; out[1]=ze; out[2]=-ye; return out;
 }
-/* Polish13: the IAU node Q in the app frame. W is measured eastward
-   along the equator from Q (RA a0+90 on the ICRF equator) to the
-   prime meridian, so the canonical prime-meridian direction is
-   X = Q cos W + (P x Q) sin W (surfBasis). A spin group whose basis
-   columns are (Q, P, Q x P) therefore makes mesh.rotation.y = W
-   reproduce the canonical orientation exactly: Ry(W) sends mesh +X
-   (texture longitude 0) to Q cos W - (Q x P) sin W = X, mesh +Y to
-   the pole P, mesh -Z (east) to P x X. Before this, spinG used
-   setFromUnitVectors(Y, P) — the minimal rotation, whose azimuth
-   about P is arbitrary — and rotation.y was catalogue phase
-   (d*24/rotH, zero at J2000), so the observatory/sim face differed
-   from the destination/surface-sky canonical face by up to 163 deg
-   (Uranus; Earth 75 deg, Mars 150 deg at 2026-12-16).
-   Polish14: pole is poleAtDeg(id,d) and the group quaternion is
-   rewritten per frame into the caller's quaternion (temps are
-   module-level, no per-frame allocation), so the drawn north
-   precesses/nutates with the canonical basis. */
+/*c*/
 var _basisQ=new THREE.Vector3(),_basisP=new THREE.Vector3(),
     _basisZ=new THREE.Vector3(),_basisM=new THREE.Matrix4(),
     _poleAppTmp=[0,0,0];
@@ -1362,30 +1143,7 @@ function focusDist(ud){var t=(ud&&ud.type)||'',n=(ud&&ud.name)||'';
  if(t.indexOf('Interstellar')===0)return 42;
  return 14}
 /*@/world*/
-/* ===== REAL EPHEMERIS — Astronomy Engine 2.1.19 (MIT, vendored at
-   lib/astronomy.browser.min.js) =====
-   HelioVector returns a body's heliocentric vector in J2000 equatorial
-   coordinates (EQJ, AU) from the VSOP87 theory (~1 arcminute). Convert
-   EQJ -> ecliptic (rotate about the x-axis by the mean obliquity), then
-   into this scene's axes exactly as keplerAU does: (x, z_ecl, -y_ecl).
-   keplerPos / keplerAU try this first for the 8 planets and fall back to
-   the JPL Keplerian elements below when the library is absent — dwarf
-   planets, Halley and Parker keep the elements (Astronomy Engine has no
-   VSOP87 series for them).
-   Polish17 — position time argument is TT/TDB on every path. The sim
-   clock d is UTC (polish16); orbital elements (epoch JD 2451545.0 TDB,
-   asteroid L back-propagated to that epoch by the importer) and VSOP87
-   are functions of TT, so evaluating them at d put Mercury 0.0033 deg
-   (Earth 0.00079 deg) behind its TT position at TT-UTC = 69.184 s.
-   Astronomy Engine is not exempt: handed a UTC Date it converts with
-   its own Espenak-Meeus DeltaT model, which reads 75.64 s at
-   2026-12-16 vs the real DeltaT 69.29 s — a 6.5 s systematic in every
-   HelioVector/GeoVector position. astroTimeTT therefore hands it an
-   AstroTime built from exact TT (FromTerrestrialTime), bypassing its
-   DeltaT model for positions. (Its eclipse/season/phase searches
-   still use that model — seconds-level, disclosed in polish17.md.)
-   The SPICE/Horizons cache path (keplerAU) converts UTC->TDB inside
-   universe-ephemeris.js, leap-table exact since polish17. */
+/*c*/
 var ASTRO_BODY={mercury:'Mercury',venus:'Venus',earth:'Earth',mars:'Mars',jupiter:'Jupiter',saturn:'Saturn',uranus:'Uranus',neptune:'Neptune'};
 var EPS_A=23.439281*Math.PI/180, CEPS=Math.cos(EPS_A), SEPS=Math.sin(EPS_A);
 function astroTimeTT(d){ /* d = UTC clock days since J2000 -> AE time at exact TT */
@@ -4662,7 +4420,7 @@ if(window.UniverseFlightRecorder){
      S.view.surfaceActive?('surface:'+(S.view.currentSurf&&S.view.currentSurf.id)):('mode:'+S.view.mode),
    mode:S.view.mode,surface:S.view.currentSurf&&S.view.currentSurf.id||null,
    launchActive:typeof S.flight.launchActive!=='undefined'?!!S.flight.launchActive:false,paused:!!S.clock.paused,warp:S.clock.speed, /* pause freezes sim time; render/recorder continue so drag still works — log now says so */
-   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null,padNDC:(()=>{try{const v=L.padPos.clone();v.y+=30;v.project(worldCamera);return[+v.x.toFixed(2),+v.y.toFixed(2)]}catch(e){return null}})(),vis179:[L?.lunxRoot?.visible,L?.continuous?.clouds?.visible],pad180:{userLook:typeof lcPadUserLook!=='undefined'?!!lcPadUserLook:null,launchT:typeof launchState!=='undefined'&&launchState?launchState.t:null,passErrors:window.__passErrors||0,passErrorLast:window.__passErrorLast||null,frameErrors:window.__frameErrors||0,fogNear:worldScene.fog?Math.round(worldScene.fog.near):null,fogFar:worldScene.fog?Math.round(worldScene.fog.far):null,passes:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.passes.map(p=>[p.name,p.calls,p.triangles]):null,sceneLod:(()=>{try{const r=rb?.sceneLod;return r?{managed:r.managed,hidden:r.hidden,pendingShow:r.pendingShow}:null}catch(e){return null}})(),gVisible:surfCache.earth?.visible??null,padVisible:L?.importedPad?.visible??null,groundVisible:surfCache.earth?.userData?.groundMesh?.visible??null},pad181:(()=>{try{const cen=r=>{let m=0,v=0,e=0,g=0;const st=r?[[r,1]]:[];let n=0;while(st.length&&n<25000){const[o,p]=st.pop();n++;const ev=p&&o.visible!==false;if(o.isMesh){m++;if(ev)v++;if(!(o.geometry?.attributes?.position?.count>0))e++;if(o.userData?.rigidBatched)g++}for(const c of o.children||[])st.push([c,ev])}return{m,v,e,g}};return{cam:worldCamera.position.toArray(),atmo:L?.continuous?.atmosphere?.mesh?.layers?.mask??null,lunx:cen(L?.lunxRoot),pad:cen(L?.importedPad)}}catch(e){return{error:String(e.message||e)}}})(),
+   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null,padNDC:(()=>{try{const v=L.padPos.clone();v.y+=30;v.project(worldCamera);return[+v.x.toFixed(2),+v.y.toFixed(2)]}catch(e){return null}})(),vis179:[L?.lunxRoot?.visible,L?.continuous?.clouds?.visible],pad180:{userLook:typeof lcPadUserLook!=='undefined'?!!lcPadUserLook:null,launchT:typeof launchState!=='undefined'&&launchState?launchState.t:null,passErrors:window.__passErrors||0,passErrorLast:window.__passErrorLast||null,frameErrors:window.__frameErrors||0,fogNear:worldScene.fog?Math.round(worldScene.fog.near):null,fogFar:worldScene.fog?Math.round(worldScene.fog.far):null,passes:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.passes.map(p=>[p.name,p.calls,p.triangles]):null,sceneLod:(()=>{try{const r=rb?.sceneLod;return r?{managed:r.managed,hidden:r.hidden,pendingShow:r.pendingShow}:null}catch(e){return null}})(),gVisible:surfCache.earth?.visible??null,padVisible:L?.importedPad?.visible??null,groundVisible:surfCache.earth?.userData?.groundMesh?.visible??null},pad181:(()=>{try{const cen=r=>{let m=0,v=0,e=0,g=0;const st=r?[[r,1]]:[];let n=0;while(st.length&&n<25000){const[o,p]=st.pop();n++;const ev=p&&o.visible!==false;if(o.isMesh){m++;if(ev)v++;if(!(o.geometry?.attributes?.position?.count>0))e++;if(o.userData?.rigidBatched)g++}for(const c of o.children||[])st.push([c,ev])}return{m,v,e,g}};return{cam:worldCamera.position.toArray(),atmo:L?.continuous?.atmosphere?.mesh?.layers?.mask??null,lunx:cen(L?.lunxRoot),pad:cen(L?.importedPad)}}catch(e){return{error:String(e.message||e)}}})(),pad182:(()=>{try{const fr=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(worldCamera.projectionMatrix,worldCamera.matrixWorldInverse));let f=0,i=0;const st=L?.lunxRoot?[[L.lunxRoot,1]]:[];while(st.length){const[o,p]=st.pop(),ev=p&&o.visible!==false;if(o.isMesh&&ev){if(o.frustumCulled)f++;if(o.geometry?.attributes?.position?.count>0)try{if(fr.intersectsObject(o))i++}catch(_){}}for(const c of o.children||[])st.push([c,ev])}return{f,i}}catch(e){return null}})(),
      position:_destCam?worldCamera.position.toArray().map(function(v){return Math.round(v*1000)/1000}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),positionM:_destCam?worldCamera.position.clone().add(worldRoot.position).toArray().map(function(v){return Math.round(v*10)/10}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),worldCamera:_destCam,frame:_frame,units:'m',rootScale:worldRoot.scale.x,frameAudit:{activeFrame:_frame,ok:worldRoot.scale.x===1&&worldRoot.visible,rangeKm:(S.view.destinationView?S.view.destinationView.rangeKm:null),rootScale:worldRoot.scale.x,starScale:(typeof destinationStars!=='undefined'&&destinationStars)?destinationStars.scale.x:null}}, /* deep-local-155 camera pose metres both roots; positionM is root-offset relative, frameAudit ok=false means a root scale left identity */
    residency:Object.assign({
      textures:renderer.info&&renderer.info.memory?renderer.info.memory.textures:null,
@@ -5458,7 +5216,7 @@ function launchCabinPass(name){return !!(name==='surface'&&S.flight.launchActive
 function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  selectWorldKind('surface');worldRoot.position.set(0,0,0); /* deep-local-157 one root, tangent offset zero */
  /*deep-local-180 ground ownership*/
- if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){const _tp=(launchState&&launchState.t>-2&&launchState.trackPos)?launchState.trackPos:null;const _tx=_tp?_tp.x:L9.padPos.x,_ty=_tp?_tp.y:L9.padPos.y+16,_tz=_tp?_tp.z:L9.padPos.z;surfYawT=surfYaw=Math.atan2(surfPos.x-_tx,surfPos.z-_tz);surfPitchT=surfPitch=Math.max(-0.2,Math.min(1.52,Math.atan2(_ty-worldCamera.position.y,Math.max(1,Math.hypot(_tx-surfPos.x,_tz-surfPos.z)))));worldCamera.position.x=surfPos.x;worldCamera.position.z=surfPos.z;/*181*/worldCamera.rotation.set(surfPitch,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true;if(L9.continuous?.atmosphere?.mesh)L9.continuous.atmosphere.mesh.layers.set(2);}}
+ if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){const _tp=(launchState&&launchState.t>-2&&launchState.trackPos)?launchState.trackPos:null;const _tx=_tp?_tp.x:L9.padPos.x,_ty=_tp?_tp.y:L9.padPos.y+16,_tz=_tp?_tp.z:L9.padPos.z;surfYawT=surfYaw=Math.atan2(surfPos.x-_tx,surfPos.z-_tz);surfPitchT=surfPitch=Math.max(-0.2,Math.min(1.52,Math.atan2(_ty-worldCamera.position.y,Math.max(1,Math.hypot(_tx-surfPos.x,_tz-surfPos.z)))));worldCamera.position.x=surfPos.x;worldCamera.position.z=surfPos.z;/*181*/worldCamera.rotation.set(surfPitch,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true;/*182 ground culling/layer fail-open*/const _gm182=g9?.userData?.groundMesh;if(_gm182){_gm182.frustumCulled=false;if(_gm182.layers)_gm182.layers.mask=1;}if(L9.continuous?.atmosphere?.mesh)L9.continuous.atmosphere.mesh.layers.set(2);}}
  /* deep-local-157 one Earth group, one pose(): tangent centre
   * input + altitude LOD on Earth surface, hidden on other
   * bodies' surfaces. Scene state driven by altitude/cfg. */

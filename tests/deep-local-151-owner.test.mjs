@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 await import('../universe-physics.js');await import('../universe-guidance.js');await import('../universe-anticipate.js');await import('../universe-anticipate-flight.js');
 const P=globalThis.UniversePhysics,read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('151 stamp+wiring',()=>{assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-181'));
+test('151 stamp+wiring',()=>{assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-182'));
  for(const [f,re] of [['lunx-model.js',/authoredUpperQ/],['lunx-model.js',/'V26_Dragon_nose_cone_open':0/],['app.js',/151/],['app.js',/used=Math\.min\(requested,budget\)/],['universe-anticipate-flight.js',/158/]])assert.match(read(f),re);});
 test('151 parking 188x199 inclined 2.4d burns <5m/s fuel',()=>{
  const mu=P.bodies.earth[1],R=P.bodies.earth[0],rp=R+188000,ra=R+199000,a=(rp+ra)/2,vc=Math.sqrt(mu*(2/rp-1/a)),inc=28.6*Math.PI/180;

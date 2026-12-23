@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 const r=f=>fs.readFileSync(f,'utf8');
-test('stamp 78 + generated bundles fresh',()=>{for(const f of['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])assert.ok(r(f).includes('2026-12-22-deep-local-181'),f);
+test('stamp 78 + generated bundles fresh',()=>{for(const f of['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])assert.ok(r(f).includes('2026-12-22-deep-local-182'),f);
  for(const f of['app.js','simulation-app.js','observation-app.js']){assert.ok(r(f).includes('isDataOnlyCraft'),f);assert.ok(!/\.dataOnly/.test(r(f)),f+' dead dataOnly read');}});
 test('worker/lazy versioning single path',()=>{const files=fs.readdirSync('.').filter(f=>f.endsWith('.js')&&!['simulation-app.js','observation-app.js'].includes(f));
  for(const f of files){const s=r(f);if(s.includes('new Worker'))assert.ok(s.includes('versionedUrl'),f);assert.ok(!/'2026-12-19-deep-local-41'/.test(s),f);}

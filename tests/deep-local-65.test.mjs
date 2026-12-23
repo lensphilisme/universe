@@ -28,12 +28,12 @@ test('deep-local-65 animate/destination/surface split + state wiring',()=>{
  assert.ok(app.includes("S.frame.route='surface'")&&app.includes("S.frame.route='destination'")&&app.includes("S.frame.route='observatory'"));
  assert.ok(!/\bvar (simMs|speed|paused|surfaceActive|destinationView|launchActive|simOrbit|physicalTransfer)\b/.test(app));
  for(const page of ['simulation.html','observation.html']){
-  const html=read(page);assert.ok(html.includes('universe-state.js?v=2026-12-22-deep-local-181'),page);
+  const html=read(page);assert.ok(html.includes('universe-state.js?v=2026-12-22-deep-local-182'),page);
   assert.ok(html.indexOf('universe-state.js')<html.indexOf('renderer-bootstrap.js'),page+' order');
  }
  for(const m of ['simulation/manifest.json','observation/manifest.json'])
   assert.ok(!read(m).includes('universe-state.js'),m+' must not exclude shared store');
  assert.ok(read('universe-integration.js').includes('Object.assign(window.UniverseState'));
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-181'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-182'));
 });
