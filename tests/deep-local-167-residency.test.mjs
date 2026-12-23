@@ -215,7 +215,7 @@ test('167 separation, stamp, bytes',()=>{
  assert.ok(!r('observation-app.js').includes('textureAdmission'));
  for(const f of ['universe-build.js','index.html',
    'tools/shell.html','simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-23-deep-local-186'),f);
+  assert.ok(r(f).includes('2026-12-23-deep-local-187'),f);
  const refs=[...new Set([...sim.matchAll(
    /(?:src|href)="([^"]+)"/g)].map(m=>m[1].split('?')[0])
   .filter(x=>x&&!x.startsWith('http')&&!x.startsWith('data:')))];

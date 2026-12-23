@@ -248,7 +248,7 @@ test('160 app drive: spine firing set feeds flame/smoke, gimbal kept',()=>{
 });
 
 test('160 separation + stamp: plumes Simulation-only, load order',()=>{
- assert.ok(shell.includes('universe-plumes.js?v=2026-12-23-deep-local-186'));
+ assert.ok(shell.includes('universe-plumes.js?v=2026-12-23-deep-local-187'));
  assert.ok(shell.indexOf('universe-spine.js')<
   shell.indexOf('universe-plumes.js'));
  assert.ok(shell.indexOf('universe-plumes.js')<
@@ -258,5 +258,5 @@ test('160 separation + stamp: plumes Simulation-only, load order',()=>{
  assert.ok(!r('observation-app.js').includes('plume-family-shared'));
  assert.ok(r('universe-flight-worker.js').includes('universe-plumes.js'));
  for(const f of ['universe-build.js','index.html','tools/shell.html'])
-  assert.ok(r(f).includes('2026-12-23-deep-local-186'),f+' stamp');
+  assert.ok(r(f).includes('2026-12-23-deep-local-187'),f+' stamp');
 });

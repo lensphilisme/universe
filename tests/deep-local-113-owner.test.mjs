@@ -160,5 +160,5 @@ test('113 observer separation pose: posed every eye stop, camera chase-only', ()
 
 test('113 stamp everywhere', () => {
   for (const f of ['universe-build.js', 'index.html', 'simulation.html', 'observation.html', 'tools/shell.html'])
-    assert.ok(read(f).includes('2026-12-23-deep-local-186'), f);
+    assert.ok(read(f).includes('2026-12-23-deep-local-187'), f);
 });
