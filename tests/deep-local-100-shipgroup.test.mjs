@@ -112,10 +112,10 @@ test('100 owner preset exact and stamp deep-local-101', () => {
   assert.match(app, /set\('lcHeatShield','lunar'\)/);
   assert.match(app, /set\('lcReserve','30'\)/);
   assert.match(app, /24,938 kg kit \+ 2,562 kg onboard = 27,500 kg total fuel/);
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-22-deep-local-180'/);
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-22-deep-local-181'/);
   assert.doesNotMatch(read('universe-build.js'), /deep-local-99/);
   for (const page of ['index.html', 'simulation.html', 'observation.html', 'tools/shell.html']) {
-    assert.match(read(page), /2026-12-22-deep-local-180/, page);
+    assert.match(read(page), /2026-12-22-deep-local-181/, page);
     assert.doesNotMatch(read(page), /deep-local-99/, page);
   }
 });

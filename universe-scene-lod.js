@@ -514,18 +514,6 @@ function ancestors98(o,fn,stats){
        so a view switch can never demand a scenery re-upload burst. */
     var siteRevealBudget = budgetOpt(opts.siteRevealBudget, constrained ? 4 : Infinity);
     var restoreCooldownUntil = -Infinity;
-    /* Cabin residency ceiling (owner log 2026-12-14, entry-pad-1):
-       cabin at 2,998,016 m revealed 883 meshes over ~34 s at
-       4/100 ms and re-revealed all 883 after the context restore,
-       yet live residency stayed tiny (23 textures / 25 geometries /
-       107k tris / 26 calls — the 1495/4905 in that log are
-       cumulative gpuRelease counters, not residency). The sequenced
-       reveal works; what was missing is a hard visible-triangle
-       ceiling like Merlin's, so a future cabin asset change cannot
-       turn the reveal into a residency storm, plus recorder fields
-       proving cabin residency directly. Cap sits well above the
-       measured 107k cabin total: no visual change today, tier-0
-       console/LCD always reveals first. Desktop unchanged. */
     var cabinTriCap = budgetOpt(opts.cabinTriCap, constrained ? 300000 : Infinity);
     var revealTriBudget = budgetOpt(opts.revealTriBudget, constrained ? 200000 : Infinity);
     var merlinTriCap = budgetOpt(opts.merlinTriCap, constrained ? 600000 : Infinity);
@@ -1348,6 +1336,9 @@ function ancestors98(o,fn,stats){
        the next update() re-gates by band, exactly as before. A
        rigid-batched original is never resurrected: the getter
        reports it invisible regardless of hidden/baseVisible. */
+/*181 fail-open exterior*/
+    function revealExterior(){var n=0;for(var i=0;i<records.length;i++){var r=records[i];if((r.kind==='detail'||r.kind==='site')&&r.hidden){r.hidden=false;r.pendingShow=false;r.coldSince=null;transitions++;n++}}if(n)pendingShowCount=Math.max(0,pendingShowCount-n);return n;}
+
     function restore(preserveHistory) {
       if (preserveHistory) return;
       for (var i = 0; i < records.length; i++) {
@@ -1404,7 +1395,7 @@ function ancestors98(o,fn,stats){
     }
 
     return {
-      classify: classify, update: update, restore: restore, report: report,
+      classify: classify, update: update, restore: restore, revealExterior: revealExterior, report: report,
       contextRestored: contextRestored,
       authoredVisible: authoredVisible,
       /* Pending-show records stay cold-owned until revealed: they

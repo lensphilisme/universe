@@ -2119,6 +2119,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
    sceneLod.classify(L);
    const h=productionPaging&&cam?.userData?.renderViewportHeight|| (typeof innerHeight==='number'?innerHeight:780);
    sceneLod.update(cam,view,L.padPos||null,h);
+/*181 ground exterior fail-open*/
+   if(view==='ground'&&!(missionT>10))sceneLod.revealExterior?.();
    /* Eye-view switch: run the cold scan now (empty demanded map =
       release only, restore nothing) so the previous view's
       exclusive detail actually leaves GPU residency instead of
@@ -2190,12 +2192,6 @@ window.loadLunxAsset=async function(T,L,parent,file){
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),separation:s2Sep.report(),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
  let lastColdScan=0,streamGate=false,streamDismissed=false,streamSince=0,streamPaintedAt=0,prefetchAssembly=null,prefetchUntil=0,prefetchRequests=0;
- /* Mid-flight restore overlay: it must NEVER trap the user. The flight
-    keeps running behind it (audio/telemetry live), so the overlay
-    always carries a working "Return to flight" escape that dismisses
-    it while the restore continues in the background — the assembly
-    appears when ready — plus a Retry that re-arms a capped restore.
-    Dismissal sticks until the wait clears; it never re-traps. */
  function streamLoading(active,info=null){
   L.streamLoading=active;
   if(typeof document==='undefined')return;
@@ -2321,7 +2317,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const retired=!!(st?.returnSnap&&!st?.snap?.escape&&stage2Visual&&stage2Only.size); /* deep-local-113 */
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}const waitingIds=[];for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;const id=a.kind==='pad'?'site':a.kind;if(!waitingIds.includes(id))waitingIds.push(id);}streamLoading(gateDecision(waitingIds,()=>{if(hasColdPayload()){lastColdScan=performance.now();geometryResidency.scan([],false);}}),{demanded:waitingIds});renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
+  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}const waitingIds=[];for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){/*181*/if(window.UniverseLaunchCam?.mode?.()!=='ground'){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}const id=a.kind==='pad'?'site':a.kind;if(!waitingIds.includes(id))waitingIds.push(id);}streamLoading(gateDecision(waitingIds,()=>{if(hasColdPayload()){lastColdScan=performance.now();geometryResidency.scan([],false);}}),{demanded:waitingIds});renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;let candidate=null,bestScore=0;
@@ -2393,7 +2389,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
     :geometryResidency?.isCold(a.o,true);
    if(!cold)continue;
    if(a.kind==='upper'&&retired)continue;
-   visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;
+/*181 no silent cold-hide*/
+   if(!(camMode==='ground'&&!(missionT>10))){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}
    if(((a.pixels??Infinity)>=2||assemblyId(a)===camTarget)&&!waitingIds.includes(assemblyId(a)))waitingIds.push(assemblyId(a));
   }
   const upperAssembly=renderAssemblies.find(a=>a.kind==='upper');
