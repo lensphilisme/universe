@@ -1,54 +1,4 @@
-/*
- * universe-scene-lod.js — dynamic LOD for the launch-scene bulk.
- *
- * The user's dynamic LOD rule (2026-12-08): a body renders at full
- * quality ONLY when the camera is close enough to see the detail; far
- * away it renders low-detail (correct body/position/size, low-res
- * texture) and real high-detail terrain/textures stream in on
- * approach, dropping back when moving away. Only the spacecraft the
- * user is flying (Falcon booster and crewed second stage/Dragon)
- * always renders at full 4K.
- *
- * This module applies that rule to the launch scene's invisible bulk
- * — the parts that cost draw calls and triangles without being
- * seeable. It is VISIBILITY gating of real geometry only:
- *
- *   - Cabin interior (DragonCabin_Interior subtree: seats, console,
- *     crew, liners): the capsule is a sealed shell. From any exterior
- *     camera the interior is occluded by the shell itself, so it
- *     costs nothing there. It renders at full detail the moment the
- *     camera is in a cabin view or physically inside the cabin box.
- *   - Merlin engine internals (V60 finish kinds 'engine', 'pipe' and
- *     'fastener' in the merlin region: turbopump, injector, chamber,
- *     octaweb parts, feedlines and hardware inside the bells): shown only
- *     while the whole engine bay still spans >= MERLIN_MIN_PX on
- *     screen. The nozzle/bell exteriors (kind 'bell'/'vacuum') are
- *     never gated by this rule — the flown vehicle keeps its full
- *     exterior at every distance.
- *   - Site dressing (imported-pad vegetation, fences, MASH scatter,
- *     vehicles, rebuilt-tree/grass/detail instanced layers): gated by
- *     camera distance to each object's own position. A tree 2 km away
- *     is a subpixel speck; the surveyed ground and its real imagery
- *     still show the site.
- *   - Subpixel detail: every other small mesh in the launch scene
- *     hides below 0.5 px (1.25 px to come back, the same hysteresis
- *     the assembly budget in lunx-model.js already uses). Flame,
- *     exhaust, plume, smoke and water meshes are excluded — they are
- *     animated effects owned by other modules.
- *
- * LOD changes rendered detail ONLY — never distances, positions or
- * physics. No mesh is moved, rescaled, retextured or replaced; no
- * fake placeholder is ever substituted. A hidden mesh keeps its exact
- * authored transform and animation state and reappears unchanged when
- * its band wants it again. Meshes with an invalid bounding sphere
- * fail closed: they are never hidden.
- *
- * Classic script, no dependencies beyond THREE's Vector3/Box3 at
- * runtime (injected as T). In the browser it attaches
- * window.UniverseSceneLOD; in Node it sets module.exports. The
- * decision core (bands, hysteresis, cabin rule) is pure and unit
- * testable with a minimal THREE mock.
- */
+/*c*/
 (function (root, factory) {
   'use strict';
   var api = factory();
@@ -395,18 +345,7 @@ function ancestors98(o,fn,stats){
     return h / (2 * Math.tan(fov));
   }
 
-  /* deep-local-97 cyclic-graph bounds: classify() walked via
-     THREE traverse/getObjectByName (plain recursion) plus a raw
-     parent-chain walk per mesh (pathHas/siteKind), so a cyclic
-     graph hung classify, a shared graph re-walked exponentially,
-     and a deep chain overflowed the stack / cost O(n x depth).
-     walkBounded is iterative preorder — same visit order, same
-     records on a sane tree — each node once per walk, capped at
-     MAX_WALK_NODES with truncation counted in stats and surfaced
-     in report(). fn(o, ctx, depth) returns the ctx its children
-     inherit, WALK_PRUNE to skip the subtree, or WALK_STOP to end
-     the walk. Path predicates (cabin/seat/console/merlin/site
-     kind) ride in ctx instead of re-walking parents per mesh. */
+  /*c*/
   var MAX_WALK_NODES = 250000;
   var WALK_PRUNE = {}, WALK_STOP = {};
   function walkBounded(root, ctx, fn, stats) {
@@ -481,31 +420,9 @@ function ancestors98(o,fn,stats){
     var revealBudget = budgetOpt(opts.revealBudget, constrained ? 16 : Infinity);
     var revealIntervalMs = (isFinite(opts.revealIntervalMs) && opts.revealIntervalMs > 0) ?
       Math.min(5000, opts.revealIntervalMs) : 100;
-    /* Screens/cabin storm (owner log 2026-12-13, session 03:39Z):
-       liftoff survived, then entering the LCD/screens view at ~16 km
-       wanted all 842 cabin meshes at once. Visibility was sequenced
-       16/100 ms, but that is still ~160 cold meshes/s re-uploading
-       GPU-released geometry/textures (~3 resources each), and
-       coldSince was cleared for every wanted mesh immediately, so
-       the cold-resource manager wholesale-restored 1,267 resources
-       in one scan. fps 16.7 -> 2, tab killed in ~5 s at low render
-       load. Cabin reveals therefore get their own much smaller
-       sub-budget, screens/console first, and a wanted-but-pending
-       mesh stays cold-owned until the frame it actually reveals. */
+    /*c*/
     var cabinRevealBudget = budgetOpt(opts.cabinRevealBudget, constrained ? 4 : Infinity);
-    /* View-cycle residency (owner log 2026-12-14, session 08:14Z):
-       eye-cycling all views at the pad accumulated residency —
-       textures 131->259, geometries 460->1142, programs 73->188 —
-       and bottom view spiked to 8.41M triangles / 742 calls with
-       pendingShow 2142, because bottom view exempted ALL Merlin
-       internals from the bay-size gate and reveals were capped by
-       mesh count only (a few mega-meshes = millions of triangles).
-       Merlin gets the cabin treatment: own sub-budget, per-mesh
-       pixel tier, a visible-triangle cap, and a per-interval
-       reveal-triangle budget across every scope. Leaving a view
-       backdates exclusive-scope (cabin/Merlin) cold history so
-       the cold manager releases that view's detail in ~2 s instead
-       of the full 8 s grace the owner cycled inside of. */
+    /*c*/
     var merlinRevealBudget = budgetOpt(opts.merlinRevealBudget, constrained ? 4 : Infinity);
     /* Site sub-budget (owner phone log 2026-12-14 18:53Z): selecting
        top view at ~2.3 km flipped 1,131 LOD transitions and the
@@ -532,18 +449,7 @@ function ancestors98(o,fn,stats){
     var _keyLunx = null, _keyPad = null, _keyLayer = null, _keyRev = null, _keyGrass = null; /* deep-local-101 scalar classify identity */
     var cabinRoots = [], cabinOwner = null, cabinLocal = null;
     var bayCenter = null, bayRadius = 0, bayOwner = null;
-    /* Visibility ownership via accessor capture (2026-12-12): each
-       managed mesh gets a configurable own-property accessor for
-       `visible`. The getter returns EFFECTIVE visibility
-       (baseVisible && !hidden && !rigidBatched) — what the renderer
-       and any between-frame reader should see. The setter captures
-       AUTHORED writes (animation visible tracks, return-visual,
-       batching) into rec.baseVisible, even while LOD-hidden, so an
-       authored hide/show is never lost or resurrected. LOD itself
-       flips rec.hidden only on band transitions and never writes
-       o.visible: steady state is 0 visibility writes per frame
-       (previously restore(true)+update() rewrote every hidden mesh
-       twice per surface frame, ~2H writes + H Map inserts). */
+    /*c*/
     var byMesh = new WeakMap(); // mesh -> record (authoredVisible lookup, duplicate guard)
     var transitions = 0; // cumulative LOD hide/show transitions (diagnostic)
     var stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
@@ -622,19 +528,7 @@ function ancestors98(o,fn,stats){
        static records use their precomputed world centre; dynamic ones
        transform the local centre by the live matrixWorld. */
     var _v = null;
-    /* Per-scan ancestor-refresh memo (deep-local-94 perf audit):
-       worldCenter used updateWorldMatrix(true,false) per dynamic
-       record, so shared ancestors (booster/upper roots and every
-       intermediate group) recomposed + remultiplied their matrices
-       once per descendant record — thousands of identical refreshes
-       per scan on desktop (unthrottled) and per 60 ms scan on
-       constrained. Nothing mutates transforms inside one synchronous
-       scan (setHidden flips flags only), so each ancestor refreshes
-       exactly once per scan generation and every record still
-       refreshes its own matrix against the fresh parent. Results
-       are bit-identical to the repeated refresh. WeakMap keys let
-       dead ancestors collect; the generation counter makes a
-       mid-scan exception harmless (next scan is a new generation). */
+    /*c*/
     var _refreshGen = 0, _refreshed = new WeakMap(), _inScan = false;
     var _wantShow = []; // pooled: internal only, cleared per scan
     /* deep-local-101 perf: refreshWorld allocated a chain array
@@ -1336,8 +1230,8 @@ function ancestors98(o,fn,stats){
        the next update() re-gates by band, exactly as before. A
        rigid-batched original is never resurrected: the getter
        reports it invisible regardless of hidden/baseVisible. */
-/*181 fail-open exterior*/
-    function revealExterior(){var n=0;for(var i=0;i<records.length;i++){var r=records[i];if((r.kind==='detail'||r.kind==='site')&&r.hidden){r.hidden=false;r.pendingShow=false;r.coldSince=null;transitions++;n++}}if(n)pendingShowCount=Math.max(0,pendingShowCount-n);return n;}
+/*181/182 fail-open*/
+    function revealExterior(){var n=0;for(var i=0;i<records.length;i++){var r=records[i];if(r.kind==='detail'||r.kind==='site'){if(r.o.frustumCulled)r.o.frustumCulled=false;if(r.o.layers&&r.o.layers.mask!==1)r.o.layers.mask=1;if(r.hidden){r.hidden=false;r.pendingShow=false;r.coldSince=null;transitions++;n++}}}if(n)pendingShowCount=Math.max(0,pendingShowCount-n);if(lastReport&&lastReport.hidden){lastReport.hidden.detail=0;lastReport.hidden.site=0;if(typeof lastReport.pendingShow==='number')lastReport.pendingShow=pendingShowCount;}return n;}
 
     function restore(preserveHistory) {
       if (preserveHistory) return;
@@ -1345,6 +1239,7 @@ function ancestors98(o,fn,stats){
         if (records[i].hidden) { records[i].hidden = false; transitions++; }
         records[i].coldSince = null;
         records[i].pendingShow = false;
+        if(records[i].kind==='detail'||records[i].kind==='site')records[i].o.frustumCulled=true;/*182*/
       }
       pendingShowCount = 0;
     }

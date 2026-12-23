@@ -289,39 +289,6 @@ function ancestors98(o,fn,stats){
  }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 var MAX_RENDER_DEPTH98=1024;
 var MAX_RENDER_NODES98=(typeof MAX_WALK98==='number'&&MAX_WALK98>0)?MAX_WALK98:250000;
 var RENDER_GUARD_REVALIDATE_MS98=5000;
@@ -562,13 +529,6 @@ try{if(typeof window!=='undefined')window.UniverseRenderGuard98=UniverseRenderGu
 try{installRenderCycleGuard98(typeof THREE!=='undefined'?THREE:null);}catch(e){}
 
 
-
-
-
-
-
-
-
 function fetchBounded89(url,init){
  const ctl=typeof AbortController!=='undefined'?new AbortController():null;
  if(ctl&&init&&init.signal){if(init.signal.aborted)ctl.abort();else init.signal.addEventListener?.('abort',()=>ctl.abort(),{once:true});}
@@ -594,52 +554,6 @@ PLANETS=[
  {id:'neptune',name:'Neptune',a:30.06992276,e:0.00859048,I:1.77004347,L:-55.12002969,lp:44.96476227,om:131.78422574,period:60182,rates:[0.00026291,0.00005105,0.00035372,218.45945325,-0.32241464,-0.00508664],t2:[30.06952752,0.00895439,1.77005520,304.22289287,46.68158724,131.78635853,0.00006447,0.00000818,0.00022400,218.46515314,0.01009938,-0.00606302,-0.00041348,0.68346318,-0.10162547,7.67025000],rotH:16.11,tilt:28.32,diam:'49,244 km',mass:'1.02×10²⁶ kg',grav:'11.2 m/s²',temp:'−200 °C',atmo:'80% H₂, 19% He, 1% CH₄',moons:16,color:0x2563eb,vr:2.25,fact:'The windiest planet, with storms up to 2,100 km/h. It was found by mathematics — predicted from wobbles in Uranus’s orbit before anyone saw it (1846).'}]);
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 var SPIN_POLE={
  sun:{a0:286.13,d0:63.87},mercury:{a0:281.0103,d0:61.4155},venus:{a0:272.76,d0:67.16},
  earth:{a0:0,d0:90},mars:{a0:317.269202,d0:54.432516},jupiter:{a0:268.056595,d0:64.495303},
@@ -647,13 +561,6 @@ var SPIN_POLE={
  ceres:{a0:291.42744,d0:66.76033},pluto:{a0:132.993,d0:-6.163},haumea:{a0:282.9,d0:-9.7},
  makemake:{a0:270,d0:66.560719},eris:{a0:36.17,d0:44.51}};
 var HAUMEA_POLE=SPIN_POLE.haumea;
-
-
-
-
-
-
-
 
 var MOON_POLE={
  moon:{a0:269.9949,d0:66.5392},phobos:{a0:317.67071657,d0:52.88627266},deimos:{a0:316.65705808,d0:53.50992033},
@@ -663,107 +570,11 @@ var MOON_POLE={
  miranda:{a0:257.43,d0:-15.08},ariel:{a0:257.43,d0:-15.10},umbriel:{a0:257.43,d0:-15.10},titania:{a0:257.43,d0:-15.10},oberon:{a0:257.43,d0:-15.10},
  triton:{a0:299.36,d0:41.17},proteus:{a0:299.27,d0:42.91},charon:{a0:132.993,d0:-6.163}};
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 var _poleTmp=[0,0];
 function _sinD(x){return Math.sin((x%360)*D2R)}
 function _cosD(x){return Math.cos((x%360)*D2R)}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 var _earthFrameCache=[0,0,0,0,0,0,0,0,0],_earthFrameCacheD=null,_earthFrameTmp=[0,0,0,0,0,0,0,0,0];
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 var _LEAP_D=[-10045.5,-9861.5,-9496.5,-9131.5,-8766.5,-8400.5,-8035.5,-7670.5,-7305.5,-6758.5,-6393.5,-6028.5,-5297.5,-4383.5,-3652.5,-3287.5,-2740.5,-2375.5,-2010.5,-1461.5,-914.5,-365.5,2191.5,3287.5,4564.5,5659.5,6209.5];
 var _DT_D=[-10227.5,-9861.5,-9496.5,-9131.5,-8766.5,-8400.5,-8035.5,-7670.5,-7305.5,-6939.5,-6574.5,-6209.5,-5844.5,-5478.5,-5113.5,-4748.5,-4383.5,-4017.5,-3652.5,-3287.5,-2922.5,-2556.5,-2191.5,-1826.5,-1461.5,-1095.5,-730.5,-365.5,-0.5,365.5,730.5,1095.5,1460.5,1826.5,2191.5,2556.5,2921.5,3287.5,3652.5,4017.5,4382.5,4748.5,5113.5,5478.5,5843.5,6209.5,6574.5,6939.5,7304.5,7670.5,8035.5,8400.5,8765.5,9131.5,9496.5,9845.5,9861.5];
@@ -788,20 +599,6 @@ function ttMinusClockSec(d){
 function ut1MinusClockSec(d){
  if(d===_ut1CacheD)return _ut1CacheV;
  _ut1CacheV=d<_DT_D[0]?0:32.184+taiMinusUtcSec(d)-deltaTSec(d);_ut1CacheD=d;return _ut1CacheV;}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 var _pmTmp=[0,0];
 function polarMotionArcsec(d,out){
@@ -991,22 +788,6 @@ function spinPoleAppVec(pole,out){
  var ye=ey*CEPS+ez*SEPS,ze=-ey*SEPS+ez*CEPS;
  out=out||[0,0,0]; out[0]=ex; out[1]=ze; out[2]=-ye; return out;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 var _basisQ=new THREE.Vector3(),_basisP=new THREE.Vector3(),
     _basisZ=new THREE.Vector3(),_basisM=new THREE.Matrix4(),
@@ -1363,29 +1144,6 @@ function focusDist(ud){var t=(ud&&ud.type)||'',n=(ud&&ud.name)||'';
  if(t.indexOf('Exoplanet')===0||t.indexOf('Star ·')===0)return 16;
  if(t.indexOf('Interstellar')===0)return 42;
  return 14}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 var ASTRO_BODY={mercury:'Mercury',venus:'Venus',earth:'Earth',mars:'Mars',jupiter:'Jupiter',saturn:'Saturn',uranus:'Uranus',neptune:'Neptune'};
@@ -4516,7 +4274,7 @@ if(window.UniverseFlightRecorder){
      S.view.surfaceActive?('surface:'+(S.view.currentSurf&&S.view.currentSurf.id)):('mode:'+S.view.mode),
    mode:S.view.mode,surface:S.view.currentSurf&&S.view.currentSurf.id||null,
    launchActive:typeof S.flight.launchActive!=='undefined'?!!S.flight.launchActive:false,paused:!!S.clock.paused,warp:S.clock.speed,
-   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null,padNDC:(()=>{try{const v=L.padPos.clone();v.y+=30;v.project(worldCamera);return[+v.x.toFixed(2),+v.y.toFixed(2)]}catch(e){return null}})(),vis179:[L?.lunxRoot?.visible,L?.continuous?.clouds?.visible],pad180:{userLook:typeof lcPadUserLook!=='undefined'?!!lcPadUserLook:null,launchT:typeof launchState!=='undefined'&&launchState?launchState.t:null,passErrors:window.__passErrors||0,passErrorLast:window.__passErrorLast||null,frameErrors:window.__frameErrors||0,fogNear:worldScene.fog?Math.round(worldScene.fog.near):null,fogFar:worldScene.fog?Math.round(worldScene.fog.far):null,passes:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.passes.map(p=>[p.name,p.calls,p.triangles]):null,sceneLod:(()=>{try{const r=rb?.sceneLod;return r?{managed:r.managed,hidden:r.hidden,pendingShow:r.pendingShow}:null}catch(e){return null}})(),gVisible:surfCache.earth?.visible??null,padVisible:L?.importedPad?.visible??null,groundVisible:surfCache.earth?.userData?.groundMesh?.visible??null},pad181:(()=>{try{const cen=r=>{let m=0,v=0,e=0,g=0;const st=r?[[r,1]]:[];let n=0;while(st.length&&n<25000){const[o,p]=st.pop();n++;const ev=p&&o.visible!==false;if(o.isMesh){m++;if(ev)v++;if(!(o.geometry?.attributes?.position?.count>0))e++;if(o.userData?.rigidBatched)g++}for(const c of o.children||[])st.push([c,ev])}return{m,v,e,g}};return{cam:worldCamera.position.toArray(),atmo:L?.continuous?.atmosphere?.mesh?.layers?.mask??null,lunx:cen(L?.lunxRoot),pad:cen(L?.importedPad)}}catch(e){return{error:String(e.message||e)}}})(),
+   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null,padNDC:(()=>{try{const v=L.padPos.clone();v.y+=30;v.project(worldCamera);return[+v.x.toFixed(2),+v.y.toFixed(2)]}catch(e){return null}})(),vis179:[L?.lunxRoot?.visible,L?.continuous?.clouds?.visible],pad180:{userLook:typeof lcPadUserLook!=='undefined'?!!lcPadUserLook:null,launchT:typeof launchState!=='undefined'&&launchState?launchState.t:null,passErrors:window.__passErrors||0,passErrorLast:window.__passErrorLast||null,frameErrors:window.__frameErrors||0,fogNear:worldScene.fog?Math.round(worldScene.fog.near):null,fogFar:worldScene.fog?Math.round(worldScene.fog.far):null,passes:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.passes.map(p=>[p.name,p.calls,p.triangles]):null,sceneLod:(()=>{try{const r=rb?.sceneLod;return r?{managed:r.managed,hidden:r.hidden,pendingShow:r.pendingShow}:null}catch(e){return null}})(),gVisible:surfCache.earth?.visible??null,padVisible:L?.importedPad?.visible??null,groundVisible:surfCache.earth?.userData?.groundMesh?.visible??null},pad181:(()=>{try{const cen=r=>{let m=0,v=0,e=0,g=0;const st=r?[[r,1]]:[];let n=0;while(st.length&&n<25000){const[o,p]=st.pop();n++;const ev=p&&o.visible!==false;if(o.isMesh){m++;if(ev)v++;if(!(o.geometry?.attributes?.position?.count>0))e++;if(o.userData?.rigidBatched)g++}for(const c of o.children||[])st.push([c,ev])}return{m,v,e,g}};return{cam:worldCamera.position.toArray(),atmo:L?.continuous?.atmosphere?.mesh?.layers?.mask??null,lunx:cen(L?.lunxRoot),pad:cen(L?.importedPad)}}catch(e){return{error:String(e.message||e)}}})(),pad182:(()=>{try{const fr=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(worldCamera.projectionMatrix,worldCamera.matrixWorldInverse));let f=0,i=0;const st=L?.lunxRoot?[[L.lunxRoot,1]]:[];while(st.length){const[o,p]=st.pop(),ev=p&&o.visible!==false;if(o.isMesh&&ev){if(o.frustumCulled)f++;if(o.geometry?.attributes?.position?.count>0)try{if(fr.intersectsObject(o))i++}catch(_){}}for(const c of o.children||[])st.push([c,ev])}return{f,i}}catch(e){return null}})(),
      position:_destCam?worldCamera.position.toArray().map(function(v){return Math.round(v*1000)/1000}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),positionM:_destCam?worldCamera.position.clone().add(worldRoot.position).toArray().map(function(v){return Math.round(v*10)/10}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),worldCamera:_destCam,frame:_frame,units:'m',rootScale:worldRoot.scale.x,frameAudit:{activeFrame:_frame,ok:worldRoot.scale.x===1&&worldRoot.visible,rangeKm:(S.view.destinationView?S.view.destinationView.rangeKm:null),rootScale:worldRoot.scale.x,starScale:(typeof destinationStars!=='undefined'&&destinationStars)?destinationStars.scale.x:null}},
    residency:Object.assign({
      textures:renderer.info&&renderer.info.memory?renderer.info.memory.textures:null,
@@ -5288,7 +5046,7 @@ var launchCabinPass=function(){return false};
 function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  selectWorldKind('surface');worldRoot.position.set(0,0,0);
 
- if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){const _tp=(launchState&&launchState.t>-2&&launchState.trackPos)?launchState.trackPos:null;const _tx=_tp?_tp.x:L9.padPos.x,_ty=_tp?_tp.y:L9.padPos.y+16,_tz=_tp?_tp.z:L9.padPos.z;surfYawT=surfYaw=Math.atan2(surfPos.x-_tx,surfPos.z-_tz);surfPitchT=surfPitch=Math.max(-0.2,Math.min(1.52,Math.atan2(_ty-worldCamera.position.y,Math.max(1,Math.hypot(_tx-surfPos.x,_tz-surfPos.z)))));worldCamera.position.x=surfPos.x;worldCamera.position.z=surfPos.z; worldCamera.rotation.set(surfPitch,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true;if(L9.continuous?.atmosphere?.mesh)L9.continuous.atmosphere.mesh.layers.set(2);}}
+ if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){const _tp=(launchState&&launchState.t>-2&&launchState.trackPos)?launchState.trackPos:null;const _tx=_tp?_tp.x:L9.padPos.x,_ty=_tp?_tp.y:L9.padPos.y+16,_tz=_tp?_tp.z:L9.padPos.z;surfYawT=surfYaw=Math.atan2(surfPos.x-_tx,surfPos.z-_tz);surfPitchT=surfPitch=Math.max(-0.2,Math.min(1.52,Math.atan2(_ty-worldCamera.position.y,Math.max(1,Math.hypot(_tx-surfPos.x,_tz-surfPos.z)))));worldCamera.position.x=surfPos.x;worldCamera.position.z=surfPos.z; worldCamera.rotation.set(surfPitch,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true; const _gm182=g9?.userData?.groundMesh;if(_gm182){_gm182.frustumCulled=false;if(_gm182.layers)_gm182.layers.mask=1;}if(L9.continuous?.atmosphere?.mesh)L9.continuous.atmosphere.mesh.layers.set(2);}}
 
 
 
