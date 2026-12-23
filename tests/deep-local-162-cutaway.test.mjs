@@ -263,6 +263,6 @@ test('162 separation, load order, stamp',()=>{
  assert.ok(!r('observation-app.js').includes('cutawayLabelSync'),
   'no cutaway code in Observation bundle');
  assert.match(r('universe-flight-worker.js'),/'universe-cutaway\.js'/);
- assert.match(r('universe-build.js'),/2026-12-23-deep-local-186/);
+ assert.match(r('universe-build.js'),/2026-12-23-deep-local-187/);
  assert.match(r('universe-cutaway.js'),/Visualize \(MIT licence\)/);
 });

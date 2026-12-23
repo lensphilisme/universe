@@ -214,7 +214,7 @@ test('164 separation, load order, stamp, bytes, licence',()=>{
   .includes('universe-asset-conditioning.js'));
  assert.ok(!r('observation-app.js')
   .includes('UniverseAssetConditioning'));
- assert.match(r('universe-build.js'),/2026-12-23-deep-local-186/);
+ assert.match(r('universe-build.js'),/2026-12-23-deep-local-187/);
  assert.match(r('universe-asset-conditioning.js'),
   /Sculta \(GPL\) is external-only/);
  assert.match(r('tools/audit-assets.mjs'),/own code/);

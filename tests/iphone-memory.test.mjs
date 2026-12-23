@@ -96,8 +96,8 @@ test('phone scenery tiers are pinned; spacecraft maps are never capped here', ()
     'site/tower scenery capped at 512px; booster/upper assemblies uncapped');
   assert.doesNotMatch(code, /id==='(booster|upper)'[^;]*capSceneTextures/,
     'flown spacecraft assemblies are never texture-capped');
-  assert.match(code, /if\(memoryConstrainedDevice\(\)\)g\.__sharedTextures=shareIdenticalTextures\(g\)/,
-    'identical-texture sharing runs on memory-constrained devices');
+  assert.match(code, /g\.__sharedTextures=shareIdenticalTextures\(g,memoryConstrainedDevice\(\)\)/,
+    '187: identical-texture sharing runs on every device; only data-map cap is constrained-only');
   assert.match(code, /DATA_SLOTS=new Set\(\['normalMap','roughnessMap','metalnessMap','aoMap'/,
     'vehicle data maps tier on constrained devices; base colour stays full 4K');
   assert.match(road, /Number\.isFinite\(iw\)\|\|!Number\.isFinite\(ih\)/,

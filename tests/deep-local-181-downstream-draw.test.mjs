@@ -21,7 +21,7 @@ test('181 wiring: fail-open paths present', () => {
   assert.match(app, /worldCamera\.position\.x=surfPos\.x;worldCamera\.position\.z=surfPos\.z;/);
   assert.match(app, /atmosphere\?\.mesh\)L9\.continuous\.atmosphere\.mesh\.layers\.set\(2\)/);
   assert.match(app, /pad181:\(\(\)=>/);
-  assert.match(read('universe-build.js'), /2026-12-23-deep-local-186/);
+  assert.match(read('universe-build.js'), /2026-12-23-deep-local-187/);
 });
 
 // Real scene-LOD behaviour with mock THREE (cabin-residency harness shape)

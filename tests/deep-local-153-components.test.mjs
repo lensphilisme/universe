@@ -11,7 +11,7 @@ const earthPt={id:'earth',p:[0,0,0],v:[0,0,0],radius:P.bodies.earth[0],
  mu:P.bodies.earth[1],omega:[0,0,7.2921159e-5]};
 
 test('153 stamp, Simulation-only wiring, pad destination deferral',()=>{
- assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-186'));
+ assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-187'));
  assert.match(read('simulation.html'),/universe-components\.js/);
  assert.doesNotMatch(read('observation.html'),/universe-components\.js/);
  const app=read('app.js');
