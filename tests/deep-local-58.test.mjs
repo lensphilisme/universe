@@ -21,5 +21,5 @@ test('deep-local-58 shared frame + no hardcoded chase fov',()=>{
  assert.ok(app.includes('window.UniverseMetreFrame='));
  assert.ok(app.includes('frame:(window.UniverseMetreFrame?'));
  assert.ok(!app.includes('destinationCamera.fov=55'));
- assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-182'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-183'));
 });

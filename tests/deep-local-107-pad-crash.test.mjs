@@ -18,5 +18,5 @@ test('cold Simulation entry: state seed has flight, no S shadow in baseTexTick/l
   assert.equal(hold,false); assert.ok(LS.bodies);
   // wiring: state script loads in Simulation entry before app bundle bootstrap
   assert.ok(simHtml.indexOf('universe-state.js')>0);
-  assert.match(simHtml,/2026-12-22-deep-local-182/);
+  assert.match(simHtml,/2026-12-22-deep-local-183/);
 });

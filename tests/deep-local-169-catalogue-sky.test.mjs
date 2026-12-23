@@ -148,13 +148,13 @@ test('169 separation, stamp, residency budget respected',async()=>{
  assert.match(sim,/var TOTAL=69,/);assert.match(obs,/var TOTAL=35,/);
  for(const f of ['universe-build.js','index.html','tools/shell.html',
   'simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-182'),f);
+  assert.ok(r(f).includes('2026-12-22-deep-local-183'),f);
  assert.ok(r('simulation-app.js').includes('catalogue-sky-169'));
  assert.ok(r('observation-app.js').includes('catalogue-sky-169'),
   'same real sky both worlds, no leak either way');
  const auditTool=await import('../tools/audit-residency.mjs');
  const A=auditTool.audit();
- assert.equal(A.stamp,'2026-12-22-deep-local-182');
+ assert.equal(A.stamp,'2026-12-22-deep-local-183');
  assert.equal(A.coldEntry.total,4776382);
  assert.ok(A.coldEntry.total<4.70*MiB-150000,
   `cold margin ${Math.floor(4.70*MiB)-A.coldEntry.total} B`);

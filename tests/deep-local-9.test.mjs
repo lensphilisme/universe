@@ -9,5 +9,5 @@ test('deep-local-9 P.cross exported (travel-step freeze) + clock labelled UTC',(
  assert.deepEqual([...used].filter(x=>!exp.has(x)),[]);
  assert.match(app,/function fmtClock\(\)\{[^}]*' UTC'\}/);
  assert.match(app,/Cape local/);
- assert.match(read('universe-build.js'),/2026-12-22-deep-local-182/);
+ assert.match(read('universe-build.js'),/2026-12-22-deep-local-183/);
 });
