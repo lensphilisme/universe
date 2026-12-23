@@ -137,10 +137,10 @@ test('75 shared: startup QA Simulation-only, clock UI + measureLabelClear Observ
   assert.ok(!m[1].includes('"'),m[1]);
  for(const name of ['_surfRestStripped','_generatedMoonSurfStripped','_startupQaStripped','_clockBindStripped','_speedSelBindStripped'])
   assert.ok(app.includes('var '+name+'=true;'),name);
- assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-183'));
- assert.ok(read('index.html').includes('2026-12-22-deep-local-183'));
- assert.ok(read('simulation.html').includes('2026-12-22-deep-local-183'));
- assert.ok(read('observation.html').includes('2026-12-22-deep-local-183'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-184'));
+ assert.ok(read('index.html').includes('2026-12-22-deep-local-184'));
+ assert.ok(read('simulation.html').includes('2026-12-22-deep-local-184'));
+ assert.ok(read('observation.html').includes('2026-12-22-deep-local-184'));
 });
 
 test('75 shared tranche2: 104->123 markers (+5 deep-local-80 +7 deep-local-82 =135), obs helpers out of Simulation, sim helpers out of Observation',()=>{

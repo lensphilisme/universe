@@ -53,5 +53,5 @@ test('183 contract model: alpha1 depthTest-false shell cannot overpaint opaque',
 
 test('183 recorder pad183 and stamp', () => {
   assert.match(app, /pad183:window\.__pad183\|\|null/);
-  assert.match(read('universe-build.js'), /2026-12-22-deep-local-183/);
+  assert.match(read('universe-build.js'), /2026-12-22-deep-local-184/);
 });

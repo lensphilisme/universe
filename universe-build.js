@@ -28,7 +28,7 @@
   if (root) root.UniverseBuild = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (root) {
   'use strict';
-  var STAMP = '2026-12-22-deep-local-183';
+  var STAMP = '2026-12-22-deep-local-184';
 
   function currentStamp() {
     if (STAMP) return STAMP;
