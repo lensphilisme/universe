@@ -159,7 +159,7 @@ test('161 spine effects/recorder carry entry-aero; one program, precompile, LOD,
 });
 
 test('161 separation, load order, stamp',()=>{
- assert.ok(r('universe-build.js').includes('2026-12-22-deep-local-179'));
+ assert.ok(r('universe-build.js').includes('2026-12-22-deep-local-180'));
  assert.match(r('simulation.html'),/universe-entry-aero\.js/);
  assert.doesNotMatch(r('observation.html'),/universe-entry-aero\.js/);
  assert.doesNotMatch(r('observation-app.js'),/UniverseEntryAero/);

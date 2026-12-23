@@ -78,7 +78,7 @@ const coastSnap = (t = 670, extra = {}) => ({
 });
 
 test('154 stamp and deleted conversion machinery', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-179'));
+  assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-180'));
   for (const src of [app, read('universe-guidance.js'), read('universe-cabin-hero.js'),
       read('simulation-app.js')]) {
     assert.doesNotMatch(src, /buildHandoff|launchHandoff|missionElapsedOffset|handoffEpoch|rebaseReturnTimers|_handoffElapsed/);

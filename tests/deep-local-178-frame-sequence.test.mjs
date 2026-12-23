@@ -5,11 +5,11 @@ const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 
 // --- Wiring: first-frame snap (original 178) ---
 const begin = app.slice(app.indexOf('function beginLaunchAtPad'));
-assert.match(begin, /surfYawT=Math\.atan2\(-\(L\.padPos\.x-surfPos\.x\),-\(L\.padPos\.z-surfPos\.z\)\); surfPitchT=0\.14;/);
+assert.match(begin, /surfYawT=Math\.atan2\(-\(L\.padPos\.x-surfPos\.x\),-\(L\.padPos\.z-surfPos\.z\)\); surfPitchT=Math\.atan2\(16,55\);/);
 assert.match(begin, /deep-local-178[\s\S]{0,600}surfYaw=surfYawT; surfPitch=surfPitchT;/,
   'actual camera yaw/pitch snap to pad framing before first live frame');
 // Surface frame still renders atmosphere before surface with depth clear.
-assert.ok(app.includes("worldCamera.layers.set(2);draw('atmosphere');"));
+assert.ok(app.includes("worldCamera.layers.set(2);try{draw('atmosphere');}")); // 180 pass isolation
 assert.ok(app.includes('renderer.clearDepth?.();'));
 assert.ok(app.includes("worldCamera.layers.set(0);draw('surface');"));
 

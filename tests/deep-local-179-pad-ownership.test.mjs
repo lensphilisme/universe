@@ -5,10 +5,9 @@ const cam = readFileSync(new URL('../universe-launch-cam.js', import.meta.url), 
 
 // Wiring: per-frame pad framing ownership in renderSurfaceFrame
 const rsf = app.slice(app.indexOf('function renderSurfaceFrame'));
-assert.match(rsf, /deep-local-179[\s\S]{0,900}lcCamGround\(\)&&!lcPadUserLook&&\(!launchState\|\|launchState\.t<=-2\)/,
-  'pad framing owned every gate/count frame in ground view');
-assert.match(rsf, /surfYawT=surfYaw=Math\.atan2\(surfPos\.x-L9\.padPos\.x,surfPos\.z-L9\.padPos\.z\);/);
-assert.match(rsf, /surfPitchT=surfPitch=\.14;/);
+assert.match(rsf, /deep-local-180[\s\S]{0,1200}lcCamGround\(\)&&!lcPadUserLook\)/, 'ground camera owned every frame (180 supersedes 179 cutoff)');
+assert.match(rsf, /surfYawT=surfYaw=Math\.atan2\(surfPos\.x-_tx,surfPos\.z-_tz\);/);
+assert.match(rsf, /surfPitchT=surfPitch=Math\.max\(-0\.2,Math\.min\(1\.52,Math\.atan2\(_ty-worldCamera\.position\.y/);
 assert.match(rsf, /o\.visible=true/);
 assert.match(rsf, /L9\.lunxRoot/);
 assert.match(rsf, /L9\.importedPad/);
@@ -56,7 +55,7 @@ for (let frame = 0; frame < 300; frame++) {
   writers[frame % writers.length]();
   // sensitivity: without ownership at least some frames lose the pad
   // ownership assertion (mirror of renderSurfaceFrame block)
-  yawT = yaw = bearing; pitchT = pitch = 0.14;
+  yawT = yaw = bearing; pitchT = pitch = Math.atan2(16,55);
   const [nx, ny, z] = ndc(yaw, pitch);
   assert.ok(z > 0 && Math.abs(nx) < 0.2 && Math.abs(ny) < 1,
     `frame ${frame} pad mid-stack in frame ndc=${nx},${ny}`);
