@@ -140,7 +140,7 @@ test('177 surface frame drives sky; daylight background; stamp', () => {
   assert.ok(mix(0) === 0 && mix(400) < 0.03, 'pad/ascent daylight');
   assert.ok(mix(47800) > 0.95, 'MAX-Q background near space');
   assert.ok(read('universe-build.js')
-    .includes("STAMP = '2026-12-23-deep-local-187'"));
+    .includes("STAMP = '2026-12-23-deep-local-188'"));
   assert.ok(read('simulation.html')
-    .includes('content="2026-12-23-deep-local-187"'));
+    .includes('content="2026-12-23-deep-local-188"'));
 });

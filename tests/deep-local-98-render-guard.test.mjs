@@ -375,5 +375,5 @@ test('98 render guard: app wiring, recorder counters, stamp unbumped', () => {
   assert.ok(app.indexOf('new THREE.WebGLRenderer') <
     app.indexOf('wrapRenderer98(renderer);'));
   assert.match(read('universe-build.js'),
-    /STAMP = '2026-12-23-deep-local-187'/);
+    /STAMP = '2026-12-23-deep-local-188'/);
 });

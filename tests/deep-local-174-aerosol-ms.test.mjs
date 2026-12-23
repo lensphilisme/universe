@@ -106,9 +106,9 @@ test('174 stamp, residency, cold entry',async()=>{
  assert.match(r('observation.html'),/var TOTAL=35,/);
  for(const f of ['universe-build.js','index.html','tools/shell.html',
   'simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-23-deep-local-187'),f);
+  assert.ok(r(f).includes('2026-12-23-deep-local-188'),f);
  const A=(await import('../tools/audit-residency.mjs')).audit();
- assert.equal(A.stamp,'2026-12-23-deep-local-187');
+ assert.equal(A.stamp,'2026-12-23-deep-local-188');
  assert.equal(A.coldEntry.total,4776382);
  assert.ok(A.coldEntry.total<4.70*MiB-150000,
   `cold margin ${Math.floor(4.70*MiB)-A.coldEntry.total} B`);

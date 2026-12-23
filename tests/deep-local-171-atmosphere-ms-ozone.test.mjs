@@ -168,10 +168,10 @@ test('171 separation, stamp, residency unchanged',async()=>{
  assert.match(sim,/var TOTAL=69,/);assert.match(obs,/var TOTAL=35,/);
  for(const f of ['universe-build.js','index.html','tools/shell.html',
   'simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-23-deep-local-187'),f);
+  assert.ok(r(f).includes('2026-12-23-deep-local-188'),f);
  const auditTool=await import('../tools/audit-residency.mjs');
  const A2=auditTool.audit();
- assert.equal(A2.stamp,'2026-12-23-deep-local-187');
+ assert.equal(A2.stamp,'2026-12-23-deep-local-188');
  assert.equal(A2.coldEntry.total,4776382);
  assert.ok(A2.coldEntry.total<4.70*MiB-150000,
   `cold margin ${Math.floor(4.70*MiB)-A2.coldEntry.total} B`);
