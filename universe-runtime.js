@@ -1307,6 +1307,129 @@ function cpuImageBytes(tex){
  if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)return img.width*img.height*4;
  return 0;
 }
+/* deep-local-193 wider census + refraction buffer cap (pure):
+ * - refractionScale: main drawing buffer stays native (3840x2160
+ *   included); three's transmission/refraction target is capped at
+ *   1920x1080 pixels. At 3840x2160 requested scale 1 (cinematic)
+ *   becomes 0.5, target 1920x1080: transmissionTargetBytes falls
+ *   486,604,800 -> 121,651,200 B (464.2 -> 116.0 MiB). Requested
+ *   scale is never raised; invalid dims keep the request.
+ * - backingExtraBytes: V8 ArrayBuffer backing retained beyond the
+ *   counted views (subarray/oversized buffers), unique per buffer.
+ * - shaderSourceBytes: unique shader/cache-key/onBeforeCompile
+ *   source strings at UTF-16 upper bound 2 B/char, capped.
+ * - cpuRetainedExtraBytes: CPU copies cpuImageBytes cannot see
+ *   (cube/array texture faces retained beside the GPU upload). */
+const REFRACTION_MAX_PIXELS193=1920*1080;
+function refractionScale(width,height,requested){
+ const req=Number.isFinite(requested)&&requested>0?Math.min(8,requested):1;
+ if(!Number.isFinite(width)||!(width>0)||!Number.isFinite(height)||!(height>0))return req;
+ return Math.min(req,Math.sqrt(REFRACTION_MAX_PIXELS193/(width*height)));
+}
+function backingExtraBytes(views){
+ const byBuffer=new Map();let seen=0;
+ for(const v of views||[]){
+  if(!v||!v.buffer||!Number.isFinite(v.byteLength))continue;
+  if(++seen>262144)break;
+  let e=byBuffer.get(v.buffer);
+  if(!e){e={buffer:v.buffer.byteLength||0,views:0};byBuffer.set(v.buffer,e);}
+  e.views+=v.byteLength;
+ }
+ let extra=0;for(const e of byBuffer.values())extra+=Math.max(0,e.buffer-e.views);
+ return extra;
+}
+function shaderSourceBytes(strings){
+ const seen=new Set();let bytes=0;
+ for(const s of strings||[]){
+  if(typeof s!=='string'||!s||seen.has(s))continue;
+  if(seen.size>=8192)break;
+  seen.add(s);bytes+=2*Math.min(s.length,262144);
+ }
+ return bytes;
+}
+function cpuRetainedExtraBytes(tex){
+ if(!tex||!Array.isArray(tex.images)||!tex.images.length)return 0;
+ let n=0;const faces=tex.images.length>64?tex.images.slice(0,64):tex.images;
+ for(const img of faces){
+  if(!img)continue;
+  if(img.data&&(img.data.byteLength||img.data.length)){n+=img.data.byteLength||img.data.length;continue;}
+  if(Number.isFinite(img.width)&&img.width>0&&Number.isFinite(img.height)&&img.height>0&&
+     (typeof img.src==='string'||img.tagName==='IMG'||img.tagName==='CANVAS'||img.tagName==='VIDEO'))
+   n+=img.width*img.height*4;
+ }
+ return n;
+}
+/* 195b RT/MSAA budget (pure). Base census: wider 835-859 MiB,
+ * geometry 104, CPU images 31.3, render targets 38, MSAA extra
+ * 49.2, shadow 8-32 MiB. The default framebuffer's SAMPLES are
+ * fixed at context creation (antialias:true) and cannot be capped
+ * afterwards without an RT pipeline or a context recreation, so
+ * the budget caps the pixel count the samples multiply: a device
+ * pixel ceiling (constrained 1080p, weak desktop 1440p, desktop
+ * native 4K — never below the panel's native pixels at ratio 1 on
+ * a 4K display, 193 rule) plus a residency factor that steps the
+ * ratio down only while the wider census is over the device
+ * threshold. Cinematic/QA/close views are exempt (no quality cut
+ * close); the factor restores to 1 when residency falls. Shadow
+ * depth and refraction targets resize on the same factor. */
+const RT_MAX_PIXELS195=Object.freeze({constrained:1920*1080,weakDesktop:2560*1440,desktop:3840*2160});
+function rtResidencyFactor195(opts){
+ if(!opts||typeof opts!=='object')opts={};
+ if(opts.cinematic||opts.qa||opts.close)return 1;
+ const wider=Number(opts.widerMiB);
+ if(!Number.isFinite(wider)||wider<=0)return 1;
+ if(opts.constrained)return wider>850?.75:wider>750?.85:wider>650?.92:1;
+ if(opts.weakDesktop)return wider>1100?.85:wider>950?.92:1;
+ return wider>1600?.85:wider>1300?.92:1;
+}
+function rtBudget195(opts){
+ if(!opts||typeof opts!=='object')opts={};
+ const cssW=Number.isFinite(opts.cssW)&&opts.cssW>0?Math.min(16384,opts.cssW):0;
+ const cssH=Number.isFinite(opts.cssH)&&opts.cssH>0?Math.min(16384,opts.cssH):0;
+ const requested=Number.isFinite(opts.requestedRatio)&&opts.requestedRatio>0?Math.min(8,opts.requestedRatio):1;
+ const samples=Number.isFinite(opts.samples)&&opts.samples>0?Math.min(64,Math.round(opts.samples)):4;
+ const exempt=!!(opts.cinematic||opts.qa||opts.close);
+ const maxPixels=opts.constrained?RT_MAX_PIXELS195.constrained:opts.weakDesktop?RT_MAX_PIXELS195.weakDesktop:RT_MAX_PIXELS195.desktop;
+ const factor=rtResidencyFactor195(opts);
+ let ratio=requested*factor;
+ if(!exempt&&cssW>0&&cssH>0)ratio=Math.min(ratio,Math.sqrt(maxPixels/(cssW*cssH)));
+ /* Quality floor: the governor's own 0.65 scale floor; a budget
+  * still over at the floor is reported, not cut deeper. */
+ ratio=Math.max(Math.min(requested,.65),ratio);
+ const width=Math.round(cssW*ratio),height=Math.round(cssH*ratio);
+ const drawing=drawingBufferBytes(width,height,samples);
+ const shadowSize=shadowSize195(opts.shadowSize,opts);
+ const shadow=shadowSize*shadowSize*8;
+ const transmission=opts.transmissionAllowed?transmissionTargetBytes(width,height,refractionScale(width,height,(Number.isFinite(opts.transmissionScale)&&opts.transmissionScale>0?opts.transmissionScale:.5)*factor)):0;
+ return {ratio,requestedRatio:requested,factor,maxPixels,width,height,samples,exempt,
+  drawingBytes:drawing,msaaExtraBytes:Math.max(0,drawing-width*height*8),
+  shadowSize,shadowBytes:shadow,transmissionBytes:transmission,
+  totalRtBytes:drawing+shadow+transmission};
+}
+/* Shadow depth target on the residency factor: 2048 (32 MiB)
+ * steps to 1024 (8 MiB) only under residency pressure on a
+ * constrained/weak device; cinematic/QA/close keep authored size,
+ * and a size at/below 1024 never grows. */
+function shadowSize195(authored,opts){
+ const size=Number.isFinite(authored)&&authored>0?Math.min(8192,Math.round(authored)):2048;
+ if(!opts||typeof opts!=='object')return size;
+ if(opts.cinematic||opts.qa||opts.close)return size;
+ if(size<=1024)return size;
+ /*196 wider over the 500 gate: shadow map 2048->1024 on any
+  * device (Heavy pad shadow was 32 MiB vs F9 8; -24). Cinematic/
+  * close exempt above; authored size returns under the gate. */
+ if(Number(opts.widerMiB)>500)return 1024;
+ return rtResidencyFactor195(opts)<1&&(opts.constrained||opts.weakDesktop)?1024:size;
+}
+/* Refraction target scale on the residency factor, still under
+ * the 193 1080p pixel cap; gate-closed scale is the deferred
+ * floor so a stray transmissive frame allocates small, and the
+ * authored scale returns the frame the gate reopens. */
+function refractionScale195(width,height,requested,opts){
+ if(opts&&opts.allowed===false)return .25;
+ const factor=rtResidencyFactor195(opts||{});
+ return refractionScale(width,height,(Number.isFinite(requested)&&requested>0?requested:1)*factor);
+}
 /* deep-local-100 render residuals (local only, no stamp bump): the
  * deep-local-98 guard in app.js validates roots at render/compile,
  * but its epoch only moves on add/remove/attach, so (1) direct
@@ -1654,7 +1777,7 @@ const renderGuard100=(()=>{
  try{install(root.THREE);}catch(e){}
  return guard;
 })();
-const api={createGovernor,governorStorageKey,configure,deviceProfile,integratedGPU,mobile,renderGuard100,get constrained(){return !!device.constrained;},get weakDesktop(){return !!device.weakDesktop;},PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createResolutionGovernor,createGPUFrameGate,controller,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,createSharedTextureRegistry,sharedTextures,sharedTextureKey,renderTargetBytes,shadowMapBytes,cpuImageBytes,transmissionTargetBytes,drawingBufferBytes,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires,opts)=>textures.request(start,priority,opts),cancelTexture:key=>textures.cancel(key),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites,pendingWriteKeys:pendingWriteKeys.size},terrainWorker:{queued:workerQueue.length,inFlight:workerInFlight.size,pending:workerQueue.length+workerInFlight.size,maxPending:maxWorkerPending,maxInFlight:maxWorkerInFlight,mainDecodePending,maxMainDecodePending,mainDecodeTimeouts:metrics.mainDecodeTimeouts,brokenUntil:workerBrokenUntil||null},mobile}),
+const api={createGovernor,governorStorageKey,configure,deviceProfile,integratedGPU,mobile,renderGuard100,get constrained(){return !!device.constrained;},get weakDesktop(){return !!device.weakDesktop;},PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createResolutionGovernor,createGPUFrameGate,controller,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,createSharedTextureRegistry,sharedTextures,sharedTextureKey,renderTargetBytes,shadowMapBytes,cpuImageBytes,transmissionTargetBytes,drawingBufferBytes,refractionScale,backingExtraBytes,shaderSourceBytes,cpuRetainedExtraBytes,REFRACTION_MAX_PIXELS193,RT_MAX_PIXELS195,rtResidencyFactor195,rtBudget195,shadowSize195,refractionScale195,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires,opts)=>textures.request(start,priority,opts),cancelTexture:key=>textures.cancel(key),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites,pendingWriteKeys:pendingWriteKeys.size},terrainWorker:{queued:workerQueue.length,inFlight:workerInFlight.size,pending:workerQueue.length+workerInFlight.size,maxPending:maxWorkerPending,maxInFlight:maxWorkerInFlight,mainDecodePending,maxMainDecodePending,mainDecodeTimeouts:metrics.mainDecodeTimeouts,brokenUntil:workerBrokenUntil||null},mobile}),
 /* deep-local-81: shader/shadow/warmup/pose in universe-runtime-flight.js (Simulation only). */
 _registerFlight(factory){Object.assign(api,factory());return api;}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;

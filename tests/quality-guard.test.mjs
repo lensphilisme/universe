@@ -48,8 +48,8 @@ test('destination approach restores an evicted/held body and streams hires witho
     'destination detail triggers restore instead of bailing on a missing base map');
   assert.doesNotMatch(detailFn, /!rec\.src\.material\?\.map/,
     'missing base map no longer blocks destination hires');
-  assert.match(app, /tex\.flipY=baseMap\?baseMap\.flipY:true;/,
-    'detail texture keeps globe UV orientation when base map is absent');
+  assert.match(app, /tex\.flipY=tex\.isCompressedTexture\?false:true;/,
+    '192 detail JPG keeps globe UV orientation; KTX2 base flipY=false must not flip it');
   assert.match(app, /d\.material\.color\.set\(0xffffff\);/,
     'detail material is not tinted by the neutral eviction colour');
 });

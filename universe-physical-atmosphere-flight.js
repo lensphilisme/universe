@@ -383,7 +383,7 @@ function attach(T,group,origin,options={}){
  float ds=(b-a)/viewSamples,eye2=dot(eyeKm,eyeKm),eyeD=dot(eyeKm,d);
  for(int i=0;i<32;i++){if(float(i)>=viewSamples)break;float t=a+ds*(float(i)+.5);vec3 p=eyeKm+d*t;float alt=max(0.,sqrt(max(0.,eye2+2.*eyeD*t+t*t))-radius);vec3 den=vec3(exp(-alt/hr),exp(-alt/hm),clamp(1.-abs(alt-oz171.x)/oz171.y,0.,1.)),mid=viewOD+den*ds*.5,light=lightDepth(p,sunDir);vec3 eSun171=exp(-(br*light.x+be*light.y+bo171*light.z)),tView171=exp(-(br*mid.x+be*mid.y+bo171*mid.z)),tr=tView171*eSun171;sumR+=tr*den.x*ds;sumM+=tr*den.y*ds;sumMS171+=tView171*albedo171*(1.-eSun171)*sqrt(eSun171)*(br*den.x+bm*den.y)*ds;/*174 aerosol re-scatters too*/viewOD+=den*ds;}
  float mu=dot(d,sunDir),pr=3./(16.*3.14159265)*(1.+mu*mu),g=asym,hg=max(.001,1.+g*g-2.*g*mu),pm=(1.-g*g)/(4.*3.14159265*hg*sqrt(hg));
- vec3 radiance=solar*8.0*(sumR*br*pr+sumM*bm*pm+ms171*sumMS171*0.0795775); /*171/174 second-order isotropic 1/4pi, labelled approx*/
+ vec3 radiance=solar*4.2*(sumR*br*pr+sumM*bm*pm+ms171*sumMS171*0.05); /*197earth ISS limb thinner paler, disc skylight in surface shader*/ /*171/174 second-order isotropic 1/4pi, labelled approx*/
  vec3 trans=exp(-(br*viewOD.x+be*viewOD.y+bo171*viewOD.z));
  // Sky rays already represent integrated radiance. Do not multiply
  // by optical opacity a second time over black space (old dark-sky bug).

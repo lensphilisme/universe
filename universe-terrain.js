@@ -1,7 +1,17 @@
 (function(){'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * Iterative *98 replicas; sane-tree results identical, cyclic/
- * shared/deep graphs bounded (full rationale in reports). */
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -54,7 +64,9 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -86,7 +98,9 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -173,7 +187,9 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3 expandByObject replica, iterative preorder. */
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -214,7 +230,9 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster intersect replica, iterative preorder. */
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -249,7 +267,9 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica, iterative preorder. */
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -271,7 +291,8 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk, capped, each node once. */
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -390,7 +411,7 @@ function loadLunarDetail(parent){
 // Identical DEM sampling, normals and grade guard at all local tile edges.
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-const texture=async(T,path,priority,sharedKey)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,priority??UniverseRuntime.BASE_TEX_PRIORITY.approach,sharedKey?{key:sharedKey}:{disposeLate:x=>x.dispose?.()}):await run(); /* deep-local-87 */t.colorSpace=T.SRGBColorSpace;if((t.anisotropy||1)<8)t.anisotropy=8;return t;}; /* polish32: raise-only, shared textures keep the max consumer anisotropy */
+const texture=async(T,path,priority,sharedKey)=>{/*190 site Earth KTX2 first; 192 earth-region KTX2 (repair+flip baked), JPG fallback. Region JPG is not CPU-released here: repairRegionAlbedo needs its pixels, backdrop releases after repair. Site JPG fallback presets sRGB + CPU release.*/const run=async()=>{const m=window.LunxAssets?.ktx2For192?.(path);if(m){try{const kt=await window.LunxAssets.loadKTX2Texture(m.ktx2);if(kt)return kt;}catch(e){}}const t=await new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));if(m&&!path.endsWith('earth-region.jpg')){t.colorSpace=T.SRGBColorSpace;window.LunxAssets?.releaseOrdinary192?.(t,path);}return t;};const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,priority??UniverseRuntime.BASE_TEX_PRIORITY.approach,sharedKey?{key:sharedKey}:{disposeLate:x=>x.dispose?.()}):await run(); /* deep-local-87 */t.colorSpace=T.SRGBColorSpace;if((t.anisotropy||1)<8)t.anisotropy=8;return t;}; /* polish32: raise-only, shared textures keep the max consumer anisotropy */
 // One registered photographic footprint for orbit/descent and landed views.
 const photoSpecs=new Map();
 function localPhotoSpec(id,dem){
@@ -539,6 +560,7 @@ function fillRegionNoData(data,w,h){
  return (w-x0)*y1;
 }
 function repairRegionAlbedo(tex){
+ if(tex?.isCompressedTexture)return 0; /*192 repair baked into earth-region.ktx2; JPG fallback still repairs below*/
  try{
   const img=tex&&tex.image;if(!img||!img.width||typeof document==='undefined')return 0;
   const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
@@ -577,7 +599,7 @@ async function backdrop(T,cfg,group){
   /* Regional backdrop is launch-site terrain: essential so the pad
    * surroundings are ready with the pad, not held behind the gate
    * and popped in after it opens. */
-  const far=await texture(T,'assets/terrain/'+d.albedo,window.UniverseRuntime?.BASE_TEX_PRIORITY.essential);repairRegionAlbedo(far);const hd=await siteImagery(T,group);
+  const far=await texture(T,'assets/terrain/'+d.albedo,window.UniverseRuntime?.BASE_TEX_PRIORITY.essential);repairRegionAlbedo(far);window.LunxAssets?.releaseOrdinary192?.(far,'assets/terrain/'+d.albedo); /*192 JPG fallback CPU release after repair; KTX2 no-op*/const hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
   const mobile=window.UniverseRuntime?.constrained?? /* batch170 */(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820);

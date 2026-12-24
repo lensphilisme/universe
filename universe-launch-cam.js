@@ -621,7 +621,7 @@ function ancestors98(o,fn,stats){
      limits are exactly the range its clamp can express (no dead
      pinch travel past saturation: observer 60*zoom spans the full
      18..90 deg clamp, cabin spans 24..100 at any base fov 55..70). */
-  var DESTINATION_ZOOM_LIMITS = { chase: [7/24.25, 2000/24.25], /* deep-local-111/114 preserve chosen distance, dragon 7 m minimum included */ cabin: [0.24, 1.82], observer: [0.3, 1.5] };
+  var DESTINATION_ZOOM_LIMITS = { chase: [7/24, 2000/24], /*193 return Dragon base 24 m exact; deep-local-111/114 preserve chosen distance, dragon 7 m minimum included */ cabin: [0.24, 1.82], observer: [0.3, 1.5] };
   function destinationZoomLimits(kind) { return Object.prototype.hasOwnProperty.call(DESTINATION_ZOOM_LIMITS, kind) ? DESTINATION_ZOOM_LIMITS[kind] : DESTINATION_ZOOM_LIMITS.chase; } /* deep-local-93: 'constructor' returned the Object constructor as limits */
   function observerFov(zoom) { return clamp(60 * (zoom > 0 ? zoom : 1), 18, 90); }
   /* Handoff mapping (polish39): the view the owner chose before
@@ -646,7 +646,7 @@ function ancestors98(o,fn,stats){
       var dist = v.dist > 0 ? v.dist : DEFAULTS[launchMode].dist;
       return { kind: 'dragon', cabinMode: null, chase: true, cabinView: false,
         cameraOrbit: { yaw: Number.isFinite(v.yaw) ? v.yaw : 0, pitch: clamp(v.pitch || 0, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT), fov: clamp(v.fov || DEFAULTS[launchMode].fov, FOV_LIMITS[0], FOV_LIMITS[1]), /* deep-local-58 shared camera: chosen fov crosses handoff, no 60->55 snap */
-          zoom: clamp(dist / 24.25, /* deep-local-44 preserve chosen metres: destination chase base is 24.25 m */
+          zoom: clamp(dist / 24, /*193 destination/return Dragon base 24 m exact (was 24.25); deep-local-44 preserve chosen metres */
             DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1]) } };
     }
     /* takeover-8 */
@@ -928,7 +928,7 @@ function ancestors98(o,fn,stats){
   }
   /* deep-local-114 all-stops handoff: every launch stop's state
    * crosses, not only the current one. External stops keep
-   * yaw/pitch, distance as zoom on the 24.25 m destination base
+   * yaw/pitch, distance as zoom on the 24 m destination base (193)
    * (metres preserved exactly within the zoom limits, which now
    * span the full 7..2000 m launch range) and fov; cabin stops
    * keep head yaw/pitch and fov as zoom on their own base fov;
@@ -945,7 +945,7 @@ function ancestors98(o,fn,stats){
         yaw: Number.isFinite(v.yaw) ? v.yaw : 0,
         pitch: clamp(Number.isFinite(v.pitch) ? v.pitch : 0, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT),
         fov: clamp(Number.isFinite(v.fov) && v.fov > 0 ? v.fov : DEFAULTS[m].fov, FOV_LIMITS[0], FOV_LIMITS[1]),
-        zoom: clamp(dist / 24.25, DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1])
+        zoom: clamp(dist / 24, DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1]) /*193 24 m base*/
       };
     }
     for (var j = 0; j < CABIN_VIEWS.length; j++) {

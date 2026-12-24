@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "bytes": 10028176,
+  "sha256": "3c0df53d7fdf5d1ed262d8909a15af1e6b6bb5eb9115532aa01ffa2ff1eec4f9",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 10028176,
+      "sha256": "3c0df53d7fdf5d1ed262d8909a15af1e6b6bb5eb9115532aa01ffa2ff1eec4f9"
+    }
+  ],
+  "sourceKind": "lunx-site-v60",
+  "sourceSHA256": "136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b",
+  "sourceBytes": 24202780,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+  ],
+  "animations": [
+    "Preview_Crew_access_arm_HINGE",
+    "Preview_Lower_support_arm_HINGE",
+    "V19_tower_doors_open_close",
+    "V19_capsule_doors_open_close",
+    "V19_bridge_extend_retract",
+    "V19_white_room_boarding_preview",
+    "V25_Baked_water_surface_and_spray_loop",
+    "V25_Water_visibility_preview",
+    "V25_Complete_water_visual_preview",
+    "V26_Crew_access_arm_retract",
+    "V26_Cinematic_liftoff",
+    "V26_Tower_elevator_travel",
+    "V26_Cinematic_montage_preview",
+    "V45 Ground engineer tablet inspection"
+  ],
+  "nodes": 1072,
+  "meshes": 883,
+  "textureEvidenceCount": 49,
+  "approvedForRuntime": false
+}

@@ -296,7 +296,11 @@ function key(o){
 function streams(g){
  const entries=Object.entries(g.attributes).sort(([a],[b])=>a.localeCompare(b));
  if(g.index)entries.push(['@index',g.index]);
- if(entries.some(([,a])=>!a.array||!ArrayBuffer.isView(a.array)||a.isInterleavedBufferAttribute||a.isInstancedBufferAttribute||a.isGLBufferAttribute||a.isFloat16BufferAttribute))return null;
+ /*195b CPU-released geometry: array emptied after GPU upload,
+  * count preserved. Fingerprint/exact-proof must not read the
+  * empty array (two released geometries would prove "equal");
+  * identity-only path keeps same-geometry Heavy sharing. */
+ if(entries.some(([,a])=>!a.array||!ArrayBuffer.isView(a.array)||a.array.length!==a.count*a.itemSize||a.isInterleavedBufferAttribute||a.isInstancedBufferAttribute||a.isGLBufferAttribute||a.isFloat16BufferAttribute))return null;
  return entries;
 }
 function signature(g){

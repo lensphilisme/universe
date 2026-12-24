@@ -67,20 +67,35 @@
   var IMMEDIATE_FLUSH = { error: 1, context: 1, exit: 1 };
   var SENSITIVE_KEY = /token|password|passwd|secret|cookie|authorization|email|session_?id|user_?id|account/i;
 
-  function sanitize(value, depth) {
+  /*194 extraction: sanitize kept only the first 40 keys of every
+     object. Provider residency is 6 renderer fields + ~46 census
+     fields, so residencyTotalMiBEstimate, the 193 wider total +
+     censusWider193 breakdown, censusAgeMs, textureFormats191 and
+     cpuReleased191 (keys 41+) were silently dropped from lastState
+     and the owner log — the gate read age null forever and called
+     every census stale, and wider residency was unextractable.
+     Critical residency keys now survive the cap wherever they sit;
+     every other object keeps the exact 40-key bound. */
+  var KEEP_KEY_194 = /^(residencyTotalMiBEstimate|residencyWiderTotalMiBEstimate|censusWider193|censusAgeMs|censusSeq194|censusDeferred|censusPartial|censusNodes|censusRoots|referencedTextures|textureMiBEstimate|geometryMiBEstimate|cpuImageMiBEstimate|textureMiBBySize|textureFormats191|cpuReleased191|procedural192|rgbaIdentity192)$/;
+  function sanitize(value, depth, deep194) {
     depth = depth || 0;
     if (value === null || value === undefined) return null;
     var t = typeof value;
     if (t === 'number') return Number.isFinite(value) ? Math.round(value * 1000) / 1000 : null;
     if (t === 'boolean') return value;
     if (t === 'string') return value.slice(0, 300);
-    if (depth >= 3) return '[depth]';
-    if (Array.isArray(value)) return value.slice(0, 20).map(function (v) { return sanitize(v, depth + 1); });
+    /*194: residency subtree gets two extra levels so
+       censusWider193.defer193 and textureFormats191 entries are
+       values, not '[depth]'; every other subtree keeps depth 3. */
+    if (depth >= (deep194 ? 5 : 3)) return '[depth]';
+    if (Array.isArray(value)) return value.slice(0, 20).map(function (v) { return sanitize(v, depth + 1, deep194); });
     if (t === 'object') {
-      var out = {}, keys = Object.keys(value).slice(0, 40);
+      var out = {}, allKeys = Object.keys(value), keys = allKeys.slice(0, 40);
+      for (var ki = 40; ki < allKeys.length; ki++)
+        if (KEEP_KEY_194.test(allKeys[ki])) keys.push(allKeys[ki]); /*194*/
       for (var i = 0; i < keys.length; i++) {
         if (SENSITIVE_KEY.test(keys[i])) continue;
-        try { out[keys[i]] = sanitize(value[keys[i]], depth + 1); } catch (e) { out[keys[i]] = '[unreadable]'; }
+        try { out[keys[i]] = sanitize(value[keys[i]], depth + 1, deep194 || keys[i] === 'residency'); } catch (e) { out[keys[i]] = '[unreadable]'; }
       }
       return out;
     }
@@ -145,6 +160,9 @@
           rootScale: num(c.frameAudit.rootScale),
           starScale: num(c.frameAudit.starScale) } : null },
       residency: { totalMiB: pickNum(r, ['residencyTotalMiBEstimate', 'totalMiBEstimate']),
+        widerTotalMiB: num(r.residencyWiderTotalMiBEstimate), /*194 wider census in snapshot events*/
+        censusAgeMs: num(r.censusAgeMs), censusSeq: num(r.censusSeq194),
+        censusDeferred: r.censusDeferred ? true : null, censusPartial: r.censusPartial ? true : null,
         textureMiB: num(r.textureMiBEstimate), geometryMiB: num(r.geometryMiBEstimate),
         textures: num(r.textures), geometries: num(r.geometries), jsHeapMiB: num(r.jsHeapMiB),
         drawCalls: num(r.drawCalls) },
@@ -549,6 +567,7 @@
       var totalBefore = pk.totalMiB ? pk.totalMiB.v : 0;
       var progBefore = pk.programs ? pk.programs.v : 0;
       peak('totalMiB', pickNum(r, ['residencyTotalMiBEstimate', 'totalMiBEstimate']));
+      peak('widerTotalMiB', num(r.residencyWiderTotalMiBEstimate)); /*194*/
       peak('textureMiB', num(r.textureMiBEstimate));
       peak('geometryMiB', num(r.geometryMiBEstimate));
       peak('jsHeapMiB', num(r.jsHeapMiB));

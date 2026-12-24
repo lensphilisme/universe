@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "bytes": 31837792,
+  "sha256": "75936b4de111a6d8c931f3c419a03810bad46ab18d5cf3737f3c7ba18a854b78",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 31837792,
+      "sha256": "75936b4de111a6d8c931f3c419a03810bad46ab18d5cf3737f3c7ba18a854b78"
+    }
+  ],
+  "sourceKind": "launchpad",
+  "sourceSHA256": "64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022",
+  "sourceBytes": 49223152,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization",
+    "KHR_texture_basisu"
+  ],
+  "animations": [],
+  "textureEvidenceCount": 80,
+  "approvedForRuntime": false,
+  "far1024": true,
+  "nodes": 2875
+}
