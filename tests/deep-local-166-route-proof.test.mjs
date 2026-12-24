@@ -419,11 +419,11 @@ test('166 Moon guidance regression: Heavy kit, elliptical capture',()=>{
   'parking periapsis '+Math.round(sep.orbit.periapsisAltitude/1000));
  assert.deepEqual(sep.cores.map(c=>c.phase),
   ['landed','landed','landed'],'three cores home');
- /* Elliptical capture is the proven round trip; circular is
+ /* Elliptical capture is the lower-cost option. Circular is
   * priced beyond Heavy lift (existing guidance definition). */
- assert.match(app,/elliptical capture is the only proven recoverable round trip/);
+ assert.match(app,/Elliptical capture uses less fuel/);
  assert.match(r('universe-walkthrough.js'),
-  /elliptical capture is the proven round trip/);
+  /Capture and return depend on the trajectory/);
  assert.equal(state.lcLunarOrbit,'0','elliptical selector default');
 });
 
@@ -501,9 +501,10 @@ test('166 separation: no Observation leak in Simulation, stamp, bytes',()=>{
   'universe-sever-debris.js'));
  assert.ok(!simManifest.excludeScripts.includes(
   'universe-sever-debris.js'));
+ const stamp = r('universe-build.js').match(/var STAMP = '([0-9]{4}-[0-9]{2}-[0-9]{2}-deep-local-[0-9]+)'/)[1];
  for(const f of ['universe-build.js','index.html','tools/shell.html',
    'simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-23-deep-local-188'),f+' stamp');
+  assert.ok(r(f).includes(stamp),f+' stamp');
  const refs=[...new Set([...sim.matchAll(/(?:src|href)="([^"]+)"/g)]
   .map(m=>m[1].split('?')[0])
   .filter(x=>x&&!x.startsWith('http')&&!x.startsWith('data:')))];

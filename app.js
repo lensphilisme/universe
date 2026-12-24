@@ -9852,15 +9852,20 @@ function physicalGuidanceLabel(f){
  const name=to?to[0].toUpperCase()+to.slice(1):'destination';
  if(f?.parking)return 'Earth parking orbit'+(f.requestedDestination&&f.requestedDestination!=='earth'?' — '+f.requestedDestination+' departure not armed (no declared fuel)':'');
  switch(phase){
-  case 'departure':{const _dp=f.state.propulsion._departureProgress;return 'Departure burns — apoapsis '+Math.round(_dp?.apoAltKm||0).toLocaleString()+' / 140,000 km · plane '+(_dp?_dp.planeDeg.toFixed(1):'?')+'° · Δv used '+Math.round(_dp?.usedDvMps||0)+' m/s · real Draco thrust — warp ×86400 to watch days pass';}
+  case 'departure':{const _dp=f.state.propulsion._departureProgress;return 'Departure burns — apoapsis '+Math.round(_dp?.apoAltKm||0).toLocaleString()+' / '+(_dp?.targetApoKm??100000).toLocaleString()+' km · plane '+(_dp?_dp.planeDeg.toFixed(1):'?')+'° · Δv used '+Math.round(_dp?.usedDvMps||0)+' m/s · real Draco thrust — warp ×86400 to watch days pass';}
   case 'phasing':{const _dp=f.state.propulsion._departureProgress;return 'Phasing orbit — aligning plane and timing for '+name+' window · plane '+(_dp?_dp.planeDeg.toFixed(1):'?')+'° · Δv used '+Math.round(_dp?.usedDvMps||0)+' m/s';}
   case 'final':return 'Final departure burn to '+name;
   case 'transfer':return 'Transfer coast to '+name;
   case 'arrival':return 'Arrival / capture burn at '+name;
-  case 'lunar-orbit':return 'Lunar orbit captured';
+  case 'lunar-orbit':
+  case 'return-wait':{
+   const label=phase==='lunar-orbit'?'Lunar orbit captured':'Lunar orbit — waiting for Earth return window';
+   const price=f.state.propulsion._captureTeiPrice;
+   if(!price||!Number.isFinite(price.availDvMps)||!Number.isFinite(price.teiNeedMps))return label;
+   return label+' · At capture '+Math.floor(price.availDvMps)+' m/s left · estimated return burn '+Math.ceil(price.teiNeedMps)+' m/s before corrections';
+  }
   case 'lunar-circularise':return 'Circularising lunar orbit';
   case 'rephase':return 'Re-phasing for '+name+' window';
-  case 'return-wait':return 'Lunar orbit — waiting for Earth return window';
   case 'return-tei-armed':return 'Return burn armed — next perilune';
   case 'return-tei':return 'Trans-Earth injection burn';
   case 'return-deorbit':return 'Return to Earth — deorbit burn';
@@ -13981,9 +13986,9 @@ function lcFuelPlanSync(){
  if(lift.warn&&lift.text)parts.push(lift.text);
  if(reserveWarn)parts.push('A larger landing reserve leaves less fuel for ascent.');
  if(lcVal('lcHeatShield')==='lunar')parts.push('Lunar-return (850 kg ablative, +530 kg dry mass)');
- if(dest==='moon')parts.push('Moon ROUND TRIP: declare ~27,500 kg with Reserve ~30 t/core');
+ if(dest==='moon'&&plan.spacecraft==='crew-dragon')parts.push('Moon ROUND TRIP attempt · kit 24,938 kg + 2,562 kg onboard = 27,500 kg total · lunar shield · Heavy reserve 30 t/core');
  if(plan.kitKg>=32000)parts.push('32,000 kg declared is too heavy to reach parking orbit with recovery reserve');
- if(dest==='moon')parts.push((parseFloat(lcVal('lcLunarOrbit'))||0)>0?'Circular lunar orbit + return needs ~61,000 kg declared — beyond Heavy lift; elliptical capture is the only proven recoverable round trip':'Elliptical capture is the only proven recoverable round trip'); /* Stage E TEI honesty */
+ if(dest==='moon')parts.push((parseFloat(lcVal('lcLunarOrbit'))||0)>0?'Circular lunar orbit + return needs ~61,000 kg declared — beyond Heavy lift':'Elliptical capture uses less fuel. The return depends on the orbit and remaining fuel'); /* Stage E TEI honesty */
  el.textContent=parts.join('. ')+'.';
  el.style.color=(plan.requiredDvMps>0&&plan.dvMps<plan.requiredDvMps*1.05)||lift.warn||reserveWarn?'#fca5a5':'';
 }

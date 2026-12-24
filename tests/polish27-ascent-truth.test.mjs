@@ -103,7 +103,7 @@ test('proven flights carry no large false delta-v shortfall warning', () => {
 
 test('walkthrough teaches only flown settings for Moon one-way and round trip', () => {
   for (const frag of [
-    'round trip proven: Falcon Heavy + kit 24,938 kg (27,500 kg total incl. 2,562 onboard) + lunar shield + Reserve 30 t/core',
+    'For elliptical capture try Falcon Heavy + kit 24,938 kg (27,500 kg total incl. 2,562 onboard) + lunar shield + Reserve 30 t/core',
     'one-way proven: Falcon Heavy + kit 24,438 kg (27,000 kg total incl. onboard) + Reserve 30 t/core',
     'LEO shield cannot survive lunar return',
     '33 t/core reaches only an 88 km periapsis and 34+ t/core misses parking orbit',
@@ -113,7 +113,8 @@ test('walkthrough teaches only flown settings for Moon one-way and round trip', 
     '27,000 kg with the lunar shield captures but cannot fund the return burn',
     '32,000 kg declared is too heavy to reach parking orbit at all',
     '20,000 kg reaches the Moon and runs dry in capture',
-    'Elliptical capture is the proven recoverable round trip at 27,500 kg declared'
+    'No first-orbit TLI',
+    'Capture and return depend on the trajectory.'
   ]) assert.ok(wt.includes(frag), 'walkthrough teaches: ' + frag);
   // No stale failing-setting teaching anywhere owner-visible.
   assert.ok(!wt.includes('declare ≥24,000 kg, ~27,000 kg proven'),

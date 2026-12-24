@@ -12,7 +12,8 @@ test('deep-local-52 Stage D simulation own bodies/scenes, no catalogue registry'
  assert.ok(app.includes('no catalogue boot positioning Simulation'));
  assert.ok(world.includes('createBody')&&world.includes('createSun'));
  assert.ok(!/register|pickables|labelItems|orbitPoints|solarGroup|OrbitControls\(/.test(world));
- assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-188'));
+ const stamp = read('universe-build.js').match(/var STAMP = '([0-9]{4}-[0-9]{2}-[0-9]{2}-deep-local-[0-9]+)'/)[1];
+ assert.ok(sim.includes('universe-build.js?v='+stamp));
  assert.ok(sim.includes('deep-local-98'));
 });
 test('deep-local-52 Moon capture dry: preset mass, adjust closure, drain gates',()=>{
@@ -53,5 +54,5 @@ test('Stage E TEI/inclined guidance gates',()=>{
  assert.ok(phys.includes('lunarOrbitAltKm>0?1.15e8:1e8'));
  assert.ok(phys.includes('best.dv<avail-60'));
  assert.ok(app.includes('Moon ROUND TRIP'));
- assert.ok(app.includes('only proven recoverable round trip'));
+ assert.ok(app.includes('The return depends on the orbit and remaining fuel'));
 });

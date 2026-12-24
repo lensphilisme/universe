@@ -12,6 +12,24 @@ var V={
  'orion-esm':{id:'orion-esm',name:'Orion + ESM (real)',dryFloorKg:15483,ispS:310,thrustN:26600,thrusterCount:1,thrustPerThrusterN:26600,propellantCapacityKg:8600,engine:'AJ10 main 26.6 kN',modelled:false,note:'Real Orion+ESM. ESM alone cannot do full TLI from parking orbit; real TLI is the upper stage.'}
 };
 function get(id){return (typeof id==='string'&&Object.prototype.hasOwnProperty.call(V,id))?V[id]:V['crew-dragon'];} /* deep-local-93 own-property: get('constructor') returned inherited member */
+// Earth-centred two-body lower bound. An instantaneous prograde
+// impulse at perigee is optimistic for a finite-thrust spacecraft.
+// A full period at maximum thrust bounds available first-orbit Δv.
+// Neither quantity advances the live trajectory or authorises capture.
+function lunarDeparture(plan,orbit,moonDistanceM=384400000){
+ const mu=C.earthMuM3S2,rp=orbit?.periapsisRadius,ra=orbit?.apoapsisRadius;
+ const mass=plan?.dryKg+plan?.fuelKg,ve=plan?.ispS*C.g0Mps2,F=plan?.thrustN;
+ if(![mu,rp,ra,moonDistanceM,mass,ve,F,plan?.fuelKg,plan?.dryKg].every(Number.isFinite)||
+    rp<=C.earthRadiusM||ra<rp||moonDistanceM<=ra||!(ve>0&&F>0&&plan.dryKg>0&&plan.fuelKg>=0))return null;
+ const a=(rp+ra)/2,periodS=2*Math.PI*Math.sqrt(a**3/mu);
+ const needMps=Math.sqrt(mu*(2/rp-2/(rp+moonDistanceM)))-Math.sqrt(mu*(2/rp-1/a));
+ const flowKgS=F/ve,consumed=Math.min(plan.fuelKg,periodS*flowKgS);
+ const firstOrbitMps=-ve*Math.log1p(-consumed/mass);
+ const burnKg=-mass*Math.expm1(-needMps/ve);
+ if(![periodS,needMps,flowKgS,firstOrbitMps,burnKg,burnKg/flowKgS].every(Number.isFinite))return null;
+ return {periodS,needMps,firstOrbitMps,burnKg,fullThrustS:burnKg/flowKgS,
+  fuelCoversImpulse:burnKg<=plan.fuelKg,firstOrbitExcluded:firstOrbitMps<needMps};
+}
 function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  /* Heat-shield variant mass is dry mass, accounted honestly:
   * the lunar-return shield carries 850 kg ablative vs the LEO
@@ -114,6 +132,6 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  * entry (thrust/isp) repriced every later plan. Freeze entries,
  * catalog and ids; plan() reads only. */
 Object.keys(V).forEach(function(k){Object.freeze(V[k]);});Object.freeze(V);
-root.UniverseVehicles={catalog:V,get:get,ids:Object.freeze(Object.keys(V)),plan};
+root.UniverseVehicles={catalog:V,get:get,ids:Object.freeze(Object.keys(V)),plan,lunarDeparture};
 if(typeof module!=='undefined')module.exports=root.UniverseVehicles;
 })(typeof window!=='undefined'?window:globalThis);

@@ -108,7 +108,8 @@ test('Heavy lifts lunar-shield round-trip mass, all cores recover', () => {
     ['landed', 'landed', 'landed']);
 });
 
-test('Moon round trip with lunar shield: capture, TEI, splashdown', () => {
+// Controlled planar fixture. The older end-to-end case uses a lighter capsule.
+function flyToMoon(dryKg) {
   const moonDist = 384400000, rate = Math.sqrt(muE / moonDist ** 3);
   const moonAt = (t) => {
     const a = 0.7 + rate * t;
@@ -122,7 +123,7 @@ test('Moon round trip with lunar shield: capture, TEI, splashdown', () => {
     a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const r0 = RE + 200000;
   const s = P.start([r0, 0, 0], [0, Math.sqrt(muE / r0), 0]);
-  s.propulsion = { dryKg: 10030, fuelKg: 27500, ispS: 300,
+  s.propulsion = { dryKg, fuelKg: 27500, ispS: 300,
     thrustN: 1600, usedDeltaVMps: 0, heatShield: 'lunar' };
   let t = 0;
   const phases = new Set();
@@ -137,6 +138,27 @@ test('Moon round trip with lunar shield: capture, TEI, splashdown', () => {
   }
   assert.equal(s.propulsion.guidancePhase, 'lunar-orbit',
     `capture by day ${(t / 86400).toFixed(1)}`);
+  return {s, t, moonAt, phases};
+}
+
+test('Heavy preset dry mass survives unpriced transfer prediction and prices the return', () => {
+  const {s, t, moonAt, phases} = flyToMoon(12519 - 2562 + 850 - 320);
+  const moon = moonAt(t);
+  const distance = P.norm(P.sub(s.p, moon.p));
+  const energy = P.norm(P.sub(s.v, moon.v)) ** 2 / 2 - muM / distance;
+  assert.ok(phases.has('transfer') && phases.has('arrival'));
+  assert.ok(distance > RM && energy < 0);
+  const g = s.propulsion, price = g._captureTeiPrice;
+  assert.ok(g.fuelKg > 0 && g.fuelKg < 27500);
+  assert.ok(Math.abs(price.availDvMps - 300 * P.G0 * Math.log1p(g.fuelKg / g.dryKg)) < 0.1);
+  assert.ok(Number.isFinite(price.teiNeedMps) && price.teiNeedMps > 0);
+  assert.equal(price.feasible, price.marginMps >= 0);
+  console.log('Preset capture in planar fixture', {day:t/86400, fuelKg:g.fuelKg,
+    availableMps:price.availDvMps, returnEstimateMps:price.teiNeedMps});
+});
+
+test('Moon round trip with lunar shield: capture, TEI, splashdown', () => {
+  let {s, t, moonAt, phases} = flyToMoon(10030);
   const captureDay = t / 86400;
   // One full lunar orbit stay, as in the LEO-shield proof.
   let moon = moonAt(t);

@@ -83,7 +83,7 @@ test('arrival step is destination-aware, never Moon-only', () => {
     'wtArrivalNote', 'arrivalNote.textContent = destination().note'])
     assert.ok(wt.includes(frag), 'destination-aware: ' + frag);
   // Honest per-destination status, no fake capability.
-  for (const frag of ['proven recoverable round trip', '~61,000 kg declared, beyond Heavy lift',
+  for (const frag of ['The launch window and course corrections determine whether there is fuel to come home.', '~61,000 kg declared, beyond Heavy lift',
     'capture is proven headless from transfer state', '~49,100 kg declared — beyond Heavy lift',
     'no Mars return guidance', 'no departure or capture burn',
     'guidance will not capture for you', 'manual arrival — guidance will not capture',

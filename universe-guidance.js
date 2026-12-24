@@ -3836,11 +3836,11 @@ function finitePropulsionCmd(s,target,points){
  if(prop._departureProgress){const _dp=prop._departureProgress;
   _dp.phase=prop.guidancePhase;
   _dp.apoAltKm=Number.isFinite(rApo)?Math.max(0,(rApo-bodies.earth[0])/1000):null;
-  _dp.targetApoKm=100000;_dp.planeDeg=_planeAngle*180/Math.PI;
+  _dp.targetApoKm=prop.lunarOrbitAltKm>0?115000:100000;_dp.planeDeg=_planeAngle*180/Math.PI;
   _dp.usedDvMps=prop.usedDeltaVMps||0;}
- else prop._departureProgress={phase:prop.guidancePhase,apoAltKm:Number.isFinite(rApo)?Math.max(0,(rApo-bodies.earth[0])/1000):null,targetApoKm:100000,planeDeg:_planeAngle*180/Math.PI,usedDvMps:prop.usedDeltaVMps||0};
+ else prop._departureProgress={phase:prop.guidancePhase,apoAltKm:Number.isFinite(rApo)?Math.max(0,(rApo-bodies.earth[0])/1000):null,targetApoKm:prop.lunarOrbitAltKm>0?115000:100000,planeDeg:_planeAngle*180/Math.PI,usedDvMps:prop.usedDeltaVMps||0};
  if(prop.guidancePhase==='departure'){
-  /* Enter phasing at the 140,000 km apoapsis (see optimum
+  /* Enter phasing at the selected apoapsis (see optimum
    * note above; 20,000 kg proof at higher apoapsis: perigee
    * decayed into Earth at 246,000 km with 495 kg left). */
   if(rApo>bodies.earth[0]+(prop.lunarOrbitAltKm>0?1.15e8:1e8)){
@@ -4379,9 +4379,12 @@ function finitePropulsionCmd(s,target,points){
           (priced.price.feasible||
            priced.price.shortfallMps<
             (best.price?best.price.shortfallMps:Infinity)-10):
+          // A distant miss has no perilune price. A priced, feasible
+          // alternative can still rescue an infeasible baseline. Only
+          // compare plane offsets when both predictions exist.
           (priced.price.feasible&&
-           Math.abs(priced.price.outPlaneM)<
-            0.5*Math.abs(best.price.outPlaneM)))){
+           (!best.price||Math.abs(priced.price.outPlaneM)<
+            0.5*Math.abs(best.price.outPlaneM))))){
        best=priced;baseScore=scorePriced(base,null);
        prop._corrTeiRetargeted=true;
       }

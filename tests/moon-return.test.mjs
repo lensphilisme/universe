@@ -130,5 +130,5 @@ test('Moon round trip: capture, one orbit, TEI window, Earth entry', () => {
     s.propulsion.usedDeltaVMps < 4200,
     `total delta-v ${Math.round(s.propulsion.usedDeltaVMps)} m/s`);
   assert.match(app, /Moon ROUND TRIP/);
-  assert.match(app, /declare ~27,500 kg with Reserve ~30 t\/core/);
+  assert.match(app, /kit 24,938 kg \+ 2,562 kg onboard = 27,500 kg total · lunar shield · Heavy reserve 30 t\/core/);
 });
