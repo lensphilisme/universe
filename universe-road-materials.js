@@ -2,8 +2,18 @@
  * Existing painted markings and other site objects are retained. */
 (function(){'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * Iterative *98 replicas; sane-tree results identical, cyclic/
- * shared/deep graphs bounded (full rationale in reports). */
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -56,7 +66,9 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -88,7 +100,9 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -175,7 +189,9 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3 expandByObject replica, iterative preorder. */
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -216,7 +232,9 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster intersect replica, iterative preorder. */
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -251,7 +269,9 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica, iterative preorder. */
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -273,7 +293,8 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk, capped, each node once. */
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -356,7 +377,8 @@ async function apply(T,L,group,obj,s){
      one at a time through the texture queue, uploads released under
      the per-frame budget before the material is used. */
   const load=async(k,srgb)=>{if(st.cancelled)throw roadCancelledError(k);
-  const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.essential,{disposeLate:t=>t.dispose?.()}):await run(); /* deep-local-87 exclusive */
+  /*190 road KTX2 first (UASTC, same 2048px, GPU-compressed), JPG fallback*/
+  const run=async()=>{try{const kt=await window.LunxAssets?.loadKTX2Texture?.('assets/terrain/road-'+k+'.ktx2');if(kt)return kt;}catch(e){}return new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));};const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.essential,{disposeLate:t=>t.dispose?.()}):await run(); /* deep-local-87 exclusive */
   let disposed=false;const disposeOnce=()=>{if(disposed)return;disposed=true;try{t.dispose?.();}catch(_){}};
   try{
   if(st.cancelled)throw roadCancelledError(k);
@@ -367,7 +389,7 @@ async function apply(T,L,group,obj,s){
   /* Phone tier: the same real asphalt maps at 1024px instead of
      2048px (48 MiB decoded -> 12 MiB) — pad scenery detail beyond
      phone resolution, capped before the upload queue releases it. */
-  if(window.UniverseRuntime?.constrained&&Math.max(iw,ih)>1024){const c=document.createElement('canvas'),sc=1024/Math.max(iw,ih);c.width=Math.max(1,Math.round(iw*sc));c.height=Math.max(1,Math.round(ih*sc));c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image.close?.();t.image=c;t.needsUpdate=true;}
+  if(!t.isCompressedTexture&&window.UniverseRuntime?.constrained&&Math.max(iw,ih)>1024){ /*190 compressed road keeps 2048*/const c=document.createElement('canvas'),sc=1024/Math.max(iw,ih);c.width=Math.max(1,Math.round(iw*sc));c.height=Math.max(1,Math.round(ih*sc));c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image.close?.();t.image=c;t.needsUpdate=true;}
   t.wrapS=t.wrapT=T.RepeatWrapping;
   /* NaN anisotropy must not reach the texture; fall back to the
    * same 16 cap a sane report would give, never a quality cut. */
@@ -421,7 +443,7 @@ async function apply(T,L,group,obj,s){
    * road. Dispose the maps; deterministic, so no auto-retry. */
   if(!count){for(const t of loaded)try{t.dispose?.();}catch(_){}try{mat.dispose?.();}catch(_){}
    var noSurface=new Error('Road surface unavailable');noSurface.roadNonRetryable=true;throw noSurface;}
-  s.roadMaterials=count;dressRoad(T,s);
+  s.roadMaterials=count;dressRoad(T,s);try{window.LunxAssets?.bindProcedural192?.(s.road);}catch(e){} /*192 bind road gravel slot*/
   // Matte edge paint, with dashed centreline on the authored service road.
   const len=roadLen,paint=new T.MeshStandardMaterial({color:0xbab9ab,roughness:.95,metalness:0});
   function strip(x,z,w,l){const m=new T.Mesh(new T.BoxGeometry(w,.008,l),paint);m.position.set(x,.096,z);m.name='Service road marking';s.road.add(m);}
@@ -471,7 +493,7 @@ function texture(T,canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wr
 /* Layered ground detail: orthophoto stays low-frequency base; these
  * world-metre detail families break it up. Each family gets albedo +
  * normal + roughness from a procedural height field. */
-function detailMaps(T,seed,base,speckle,roughBase){
+function detailMaps(T,seed,base,speckle,roughBase,id192){
  const n=256,r=random(seed),c=document.createElement('canvas');c.width=c.height=n;
  const ctx=c.getContext('2d'),im=ctx.createImageData(n,n),h=new Float32Array(n*n),rc=document.createElement('canvas');rc.width=rc.height=n;
  const rx=rc.getContext('2d'),rim=rx.createImageData(n,n);
@@ -485,7 +507,7 @@ function detailMaps(T,seed,base,speckle,roughBase){
  const at=(x,y)=>h[((y+n)%n)*n+(x+n)%n];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(at(x-1,y)-at(x+1,y))*1.4,b=(at(x,y-1)-at(x,y+1))*1.4,l=Math.hypot(a,b,1);nm.data.set([128+127*a/l,128+127*b/l,128+127/l,255],(y*n+x)*4);}
  nx.putImageData(nm,0,0);
- return {map:texture(T,c,true),normalMap:texture(T,nc,false),roughnessMap:texture(T,rc,false)};
+ const set192={map:texture(T,c,true),normalMap:texture(T,nc,false),roughnessMap:texture(T,rc,false)};return id192?window.LunxAssets?.proceduralSet192?.(set192,id192,256)||set192:set192; /*192 baked KTX2 twin, generator fallback*/
 }
 const FAMILIES=[
  ['sand',[196,178,140],[150,128,96],235],['scrub',[112,116,78],[70,78,48],250],
@@ -502,7 +524,7 @@ function concreteMaps(T){
  const nc=document.createElement('canvas');nc.width=nc.height=n;const nx=nc.getContext('2d'),nm=nx.createImageData(n,n);
  const at=(x,y)=>h[((y+n)%n)*n+(x+n)%n];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(at(x-1,y)-at(x+1,y))*.7,b=(at(x,y-1)-at(x,y+1))*.7,l=Math.hypot(a,b,1);nm.data.set([128+127*a/l,128+127*b/l,128+127/l,255],(y*n+x)*4);}
- nx.putImageData(nm,0,0);return {map:texture(T,c,true),normalMap:texture(T,nc,false)};
+ nx.putImageData(nm,0,0);const set192={map:texture(T,c,true),normalMap:texture(T,nc,false)};return window.LunxAssets?.proceduralSet192?.(set192,'road-concrete',512)||set192; /*192 baked KTX2 twin, generator fallback*/
 }
 // Gravel shoulders and irregular translucent tire/dirt traces on the new service road.
 function dressRoad(T,s){
@@ -512,7 +534,7 @@ function dressRoad(T,s){
  road.userData.dressed=true;const r=random(6482),n=256,c=document.createElement('canvas');c.width=c.height=n;
  const ctx=c.getContext('2d'),im=ctx.createImageData(n,n);
  for(let i=0;i<n*n;i++){const v=94+r()*62;im.data.set([v+17,v+9,v,255],i*4);}ctx.putImageData(im,0,0);
- const map=texture(T,c,true);map.repeat.set(1,Math.max(1,len/2));
+ const map=texture(T,c,true);map.repeat.set(1,Math.max(1,len/2));window.LunxAssets?.proceduralSet192?.({map},'road-gravel',256); /*192 baked KTX2 twin, generator fallback; wear alpha map stays generator*/
  const gravel=new T.MeshStandardMaterial({map,color:0xb9ad98,roughness:.99,metalness:0});
  for(const side of [-1,1]){
   const pos=[],uv=[],ix=[];const steps=Math.ceil(len/2);
@@ -572,7 +594,7 @@ function groundDetail(T,L,layer,group,s,report){
  report.groundFamilies=0;report.detailPatches=0;
  FAMILIES.forEach(([name,base,speck,rough],i)=>{
   const list=items[name].slice(0,900);if(!list.length)return;
-  const maps=detailMaps(T,900+i*37,base,speck,rough);
+  const maps=detailMaps(T,900+i*37,base,speck,rough,'road-'+name);
   const mat=new T.MeshStandardMaterial({...maps,roughness:1,metalness:0,normalScale:new T.Vector2(.85,.85),polygonOffset:true,polygonOffsetFactor:-1});
   const m=batch(T,layer,'Ground detail '+name,new T.CircleGeometry(1,18),mat,list);
   if(m){m.castShadow=false;report.groundFamilies++;report.detailPatches+=list.length;}
@@ -625,7 +647,7 @@ function speciesScatter(T,L,layer,group,s,report){
 }
 function shoulders(T,L,layer,group,s,report){
  if(!s.road)return;const r=random(31337);
- const maps=detailMaps(T,1207,[152,146,136],[98,95,90],242);
+ const maps=detailMaps(T,1207,[152,146,136],[98,95,90],242,'road-shoulder');
  const mat=new T.MeshStandardMaterial({...maps,vertexColors:true,roughness:1,metalness:0,normalScale:new T.Vector2(.9,.9),polygonOffset:true,polygonOffsetFactor:-2});
  updateWorldMatrix98(s.road,true,false);
  const len=s.road.geometry.parameters.depth,halfW=3;
@@ -772,6 +794,7 @@ function enhance(T,L,group,obj,s){
     (scene LOD, grass LOD). Freeze the layer's descendants; grass
     tiles added later freeze in grass() below. */
  if(window.LunxModel?.freezeStaticPad)report.frozenTransforms=LunxModel.freezeStaticPad(layer);
+ try{report.procedural192=(window.LunxAssets?.bindProcedural192?.(layer)||0)+(window.LunxAssets?.bindProcedural192?.(obj)||0);}catch(e){} /*192 bind site procedural slots for async KTX2 swap*/
  return report;
 }
 // Four actual blade geometries: no billboard grass, deterministic dry coastal patches.

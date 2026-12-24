@@ -989,7 +989,11 @@ var FRAG = [
   '  float opticalDepth = uDensity * fade * tip * (0.26 + 0.92 * t) * pow(max(edge,0.0),1.8);',
   '  float alpha = (1.0 - exp(-opticalDepth)) * uOpacity;',
   '  col *= uRadiant * (0.72 + 0.55 * knot + 0.35*smoothstep(0.88,1.0,axial));',
-  '  col = vec3(1.0)-exp(-col*1.1);',
+  /*197 selective emissive bloom (no composer/RT, 0 MiB): HDR
+   * hot-core term + rim halo in the plume shader only. */
+  '  col += vec3(1.0,0.62,0.22)*pow(clamp(bright,0.,1.6),3.0)*0.85*uThrottle;',
+  '  alpha = clamp(alpha*(1.0+0.45*(1.0-rim)*clamp(bright,0.,1.)*uThrottle),0.,1.);',
+  '  col = vec3(1.0)-exp(-col*0.85);',
   // SILHOUETTE TEAR (v7): geometry alone cannot tear the outline —
   // the rim falloff smooths it back into a soft tube, and the
   // vertex lobes were too weak to read at 95 m. Near the silhouette

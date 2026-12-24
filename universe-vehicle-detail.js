@@ -302,7 +302,7 @@ function maps(T,kind){
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(at(x-1,y)-at(x+1,y))*2,dz=(at(x,y-1)-at(x,y+1))*2,l=Math.hypot(dx,dz,1);nm.data.set([128+127*dx/l,128+127*dz/l,128+127/l,255],(y*n+x)*4);}
  ac.putImageData(al,0,0);bc.putImageData(nm,0,0);cc.putImageData(rm,0,0);
  const tex=(canvas,srgb)=>{const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(3,3);t.anisotropy=(window.UniverseRuntime?.constrained?8:16) /* batch204 */;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
- return {map:tex(a,true),normalMap:tex(b,false),roughnessMap:tex(c,false)};
+ const set192={map:tex(a,true),normalMap:tex(b,false),roughnessMap:tex(c,false)};return window.LunxAssets?.proceduralSet192?.(set192,'vehicle-legacy-'+kind,512)||set192; /*192 baked KTX2 twin, generator fallback*/
 }
 function legacyCabin(T,booster,upper,stage2){
  if(typeof document==='undefined'||!T.CanvasTexture||!T.TorusGeometry||!T.Box3||!stage2)return null;
@@ -448,7 +448,7 @@ function textureSet(T,kind){
  const at=(x,y)=>h[(y+n)%n*n+(x+n)%n];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(at(x-1,y)-at(x+1,y))*.85,dy=(at(x,y-1)-at(x,y+1))*.85,l=Math.hypot(dx,dy,1);nm.set([128+127*dx/l,128+127*dy/l,128+127/l,255],4*(y*n+x));}
  const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;const repeat=kind==='solar'||kind==='ablator'?1:kind==='tank'?4:2;t.repeat.set(repeat,repeat);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
- return {map:tex(a,true),normalMap:tex(nm),roughnessMap:tex(r)};
+ const set192={map:tex(a,true),normalMap:tex(nm),roughnessMap:tex(r)};return window.LunxAssets?.proceduralSet192?.(set192,'vehicle-'+kind,512)||set192; /*192 baked KTX2 twin, generator fallback*/
 }
 /* Polish4 texture dedupe: per-panel roughness offsets used to clone
    the roughness texture for EVERY tank/ceramic/weld mesh. A clone
@@ -467,7 +467,7 @@ function roughnessVariant(maps,h){
   * a NaN bucket. Normalise into 0..15; sane h>=0 bit-identical. */
  const bucket=Number.isFinite(h)?((Math.trunc(h)%ROUGHNESS_VARIANTS)+ROUGHNESS_VARIANTS)%ROUGHNESS_VARIANTS:0;
  let tex=cache.get(bucket);
- if(!tex){tex=maps.roughnessMap.clone();tex.offset.set(((bucket*613)%997)/997,(((bucket*389)+197)%991)/991);tex.needsUpdate=true;cache.set(bucket,tex);}
+ if(!tex){tex=maps.roughnessMap.clone();tex.offset.set(((bucket*613)%997)/997,(((bucket*389)+197)%991)/991);tex.needsUpdate=true;tex=window.LunxAssets?.registerProceduralClone192?.(tex,maps.roughnessMap)||tex;cache.set(bucket,tex);} /*192 variant clone identity swap*/
  return tex;
 }
 /* Polish5: v60Hash was fract(sin(dot(...))*43758) — 8 sin() per
@@ -670,7 +670,7 @@ function shieldFinishMaps(T){
  const at=(x,y)=>h[((y+n)%n)*n+((x+n)%n)];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(at(x-1,y)-at(x+1,y))*1.35,dy=(at(x,y-1)-at(x,y+1))*1.35,l=Math.hypot(dx,dy,1);normal.set([128+127*dx/l,128+127*dy/l,128+127/l,255],4*(y*n+x));}
  const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
- return {map:tex(a,true),normalMap:tex(normal),roughnessMap:tex(r)};
+ const set192={map:tex(a,true),normalMap:tex(normal),roughnessMap:tex(r)};return window.LunxAssets?.proceduralSet192?.(set192,'vehicle-shield',1024)||set192; /*192 baked KTX2 twin, generator fallback*/
 }
 function shieldDecor(T,root,cx,cz,y,radius){
  const tile=shieldTileLayout(cx,cz,y,radius),g=new T.BufferGeometry();
@@ -813,6 +813,7 @@ function trunkTiles(T,section){
     p.set([24+v+noise,43+v+noise,72+v+noise,255],(j*n+i)*4);
    }
    const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=8;map.needsUpdate=true;
+   window.LunxAssets?.proceduralSet192?.({map},'vehicle-trunk-solar',256); /*192 baked KTX2 twin, generator fallback*/
    const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.42,metalness:.08,envMapIntensity:.35,side:T.DoubleSide});
    for(const [source,g] of groups){
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(g.color,3));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();
@@ -1204,13 +1205,15 @@ function apply(T,booster,upper,stage2,options={}){
  if(report.heatshield.created){const a=report.assemblies.dragon||(report.assemblies.dragon={meshes:0,classes:{},details:0});a.meshes++;a.details++;a.classes.ablator=(a.classes.ablator||0)+1;report.paint++;report.details++;report.materialMaps++;}
  }
  let collarCount=0;for(const {o,stats} of candidates){if(collarCount>=64)break;const n=collars(T,o,collarMat);collarCount+=n;report.details+=n;stats.details+=n;}report.collars=collarCount;
+ /*192 bind procedural material slots for async KTX2 identity swap*/
+ try{report.procedural192=(window.LunxAssets?.bindProcedural192?.(booster)||0)+(window.LunxAssets?.bindProcedural192?.(upper)||0);}catch(e){}
  return report;
 }
 
 // Shared cosmetic capsule TPS, usable without modifying the booster.
 function ensureCapsuleShield(T,section){
  if(find98(section?.root,'V60_visual_heatshield_surface'))return {created:false,existing:true};
- return visualShield(T,section,textureSet(T,'ablator'));
+ const shield192=visualShield(T,section,textureSet(T,'ablator'));try{window.LunxAssets?.bindProcedural192?.(section?.root);}catch(e){}return shield192; /*192 bind shield procedural slots*/
 }
 root.UniverseVehicleDetail={apply,roughnessVariant,ROUGHNESS_VARIANTS,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms,walkStats98};
 })(typeof window!=='undefined'?window:globalThis);

@@ -345,7 +345,7 @@ function physicalReturnSnapshot(s){
  const drogueFraction=(r.phase==='main'?1:r.phase==='drogue'?(canopy?canopy.canopyScale:smooth(r.phaseTime/5)):0)*(r.phase==='drogue'?1:1-collapse);
  const mainFraction=r.phase==='main'?(canopy?canopy.canopyScale:smooth(r.phaseTime/12)*(1-collapse)):0;
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
-  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:12,orientation:'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
+  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:12,orientation:'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
 }
 function clipFractions(st){
  const t=st&&Number.isFinite(st.t)?st.t:-10;
@@ -485,17 +485,17 @@ function splashRadius(speedMps){
 }
 function splashState(returnSnap){
  if(!returnSnap)return {visible:false,radiusM:0};
- var splash=returnSnap.phase==='sea-level-contact'||returnSnap.phase==='impact';
+ var splash=returnSnap.phase==='sea-level-contact'||returnSnap.phase==='impact'||!!returnSnap.surfaceContact; /*197a live rv phase stays main/drogue; actual contact drives splash*/
  /*161 spray from impact velocity+mass; radius pin preserved at the
   * default capsule mass, ground impact gets the dust cue instead. */
  var EA=typeof window!=='undefined'?window.UniverseEntryAero:null;
- var spray=splash&&EA?EA.splashState({impactSpeedMps:returnSnap.speedRel||0,
+ var spray=splash&&EA?EA.splashState({impactSpeedMps:returnSnap.contactSpeedMps??returnSnap.speedRel??0,
   massKg:returnSnap.massKg||9500,contactAgeS:returnSnap.contactAgeS||0,
-  water:returnSnap.phase==='sea-level-contact'}):null;
- var dust=splash&&EA&&returnSnap.phase==='impact'?EA.groundImpactState({
-  impactSpeedMps:returnSnap.speedRel||0,massKg:returnSnap.massKg||9500,
+  water:returnSnap.phase==='sea-level-contact'||!!returnSnap.waterContact}):null; /*197a preserved impact speed; air.speed is 0 after contact*/
+ var dust=splash&&EA&&(returnSnap.phase==='impact'||(returnSnap.surfaceContact&&!returnSnap.waterContact))?EA.groundImpactState({
+  impactSpeedMps:returnSnap.contactSpeedMps??returnSnap.speedRel??0,massKg:returnSnap.massKg||9500,
   contactAgeS:returnSnap.contactAgeS||0}):null;
- return {visible:splash,radiusM:splash?(spray&&spray.water?spray.radiusM:splashRadius(returnSnap.speedRel||0)):0,spray,dust};
+ return {visible:splash,radiusM:splash?(spray&&spray.water?spray.radiusM:splashRadius(returnSnap.contactSpeedMps??returnSnap.speedRel??0)):0,spray,dust};
 }
 
 function collectResources(obj,into){
@@ -652,6 +652,12 @@ function createColdResourceManager(scope,eligible,opts={}){
     // using intact CPU data. Material needsUpdate recompiles its
     // program (disposed below); texture needsUpdate re-uploads.
     if(resource.isTexture||resource.isMaterial)resource.needsUpdate=true;
+    /*195b CPU-released geometry reused after GPU dispose: CPU
+     * arrays are empty, selective package/meshopt restore refills
+     * them (re-armed, re-releases after re-upload). First draw may
+     * precede restore completion; attributes swap heals next frame. */
+    if(resource.userData?.cpuRelease195?.state==='released')
+     window.LunxAssets?.restoreGeometryCpu195?.([resource],{rearm:'natural'})?.catch?.(()=>{});
     if(resource.isMaterial)counts.materialsRestored++;
     released.delete(resource);counts.restored++;restoredInWindow++;
    }
@@ -690,6 +696,14 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // demand — follow booster mid-flight — never waits behind a speculative
  // or invisible assembly restore queued earlier.
  const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),consecutiveFailures=new Map(),pendingSince=new Map(),restoreQueue=[],restoredAt=new Map();
+ /*192 merged-original cold: site geometries referenced only by
+  * hidden rigidMerged originals (merged copy draws instead) are
+  * wanted-cold in every scan and never gate an assembly: coldWalk
+  * skips them, restore never queues them while merged. Vehicle
+  * assemblies excluded (breakup/inspection read originals);
+  * instanced-batch originals excluded (shared geometry). Shared
+  * geometry protection is the existing used-set deletion. */
+ const mergedCold192=new Set();let mergedColdBytes192=0;
  let lastWantedGeometries=new Set(),lastWantedImages=new Set();
  /* deep-local-91: isCold/coldIn are called per frame from
   * applyRenderBudget for every visible assembly, and each call
@@ -798,7 +812,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
     for(const source of images.values())if(!source.data)throw Error('Missing restored image');
     for(const {source,textures} of compressed.values())if(!source.data||[...textures].some(t=>!t.mipmaps?.length))throw Error('Missing restored compressed image');
-    for(const g of geometries.values()){const _e=cold.get(g);if(_e&&cold.delete(g))coldCountAdd(_e.assembly,-1);restoredAt.set(g,Date.now());stats.restored++;}wantedColdDirty=true;
+    for(const g of geometries.values()){const _e=cold.get(g);if(_e&&cold.delete(g))coldCountAdd(_e.assembly,-1);mergedCold192.delete(g);restoredAt.set(g,Date.now());stats.restored++;}wantedColdDirty=true;
     for(const source of images.values()){const _e=coldImages.get(source);for(const t of _e?.textures||[])t.needsUpdate=true;if(_e&&coldImages.delete(source))coldCountAdd(_e.address.assembly,-1);restoredAt.set(source,Date.now());stats.imagesRestored++;}
     for(const {source,textures} of compressed.values()){const _e=coldImages.get(source);for(const t of textures)t.needsUpdate=true;if(_e&&coldImages.delete(source))coldCountAdd(_e.address.assembly,-1);stats.compressedRestored++;}coldVersion++; /* deep-local-91 memo invalidation */
     stats.cacheBytesRead+=result?.cachedBytes||0;if(result?.selective){stats.selectiveRestores++;stats.selectivePayloadBytes+=result.payloadBytes||0;}else stats.fullAssemblyRestores++;if(result?.range){stats.rangeRestores++;stats.rangeChunkReads+=result.range.chunkReads;stats.rangeVerifiedBytes+=result.range.verifiedBytes;stats.rangeRequestedBytes+=result.range.requestedBytes;}
@@ -840,10 +854,10 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
    * the used sets exactly as assembly eviction. */
   const detailNodes=new Set();for(const r of opts.detailRoots||[])walk98(r,o=>detailNodes.add(o));
   const detailAssemblies=opts.detailAssemblies||null;
-  const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map(),assemblyWantedGeometry=new Set(),assemblyWantedImages=new Set();
+  const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map(),assemblyWantedGeometry=new Set(),assemblyWantedImages=new Set(),mergedWanted192=new Set();
   walk98(scope,o=>{
    const isCold=coldNodes.has(o)||detailNodes.has(o);
-   if(o.geometry){(isCold?wanted:used).add(o.geometry);if(coldNodes.has(o))assemblyWantedGeometry.add(o.geometry);}
+   if(o.geometry){const merged192=!!(o.userData?.rigidMerged&&o.geometry.userData?.v60StreamSource?.assembly==='site');if(merged192)mergedWanted192.add(o.geometry);(isCold||merged192?wanted:used).add(o.geometry);if(coldNodes.has(o))assemblyWantedGeometry.add(o.geometry);} /*192 merged site original wanted-cold; used-set deletion below protects shared geometry*/
    if(imageEligible.size)imageUses(o,(source,texture)=>{
     if(texture.isCompressedTexture)for(const m of texture.mipmaps||[]){const buf=m.data?.buffer;if(!buf)continue;let owners=mipOwners.get(buf);if(!owners)mipOwners.set(buf,owners=new Set());owners.add(source);}
     if(isCold){if(!wantedImages.has(source))wantedImages.set(source,new Set());wantedImages.get(source).add(texture);if(coldNodes.has(o))assemblyWantedImages.add(source);}
@@ -879,6 +893,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
    const source=g.userData?.v60StreamSource;
    if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||Date.now()-(restoredAt.get(g)||0)<30000||!g.attributes?.position||!allowSource(g,source))continue;
    if(detailAssemblies&&!detailAssemblies.has(source.assembly)&&!assemblyWantedGeometry.has(g))continue;
+   const merged192=mergedWanted192.has(g)&&!assemblyWantedGeometry.has(g);
    if(enqueueEvict(g,()=>{
     if(cold.has(g)||pending.has(source.assembly)||!g.attributes?.position)return;
     if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
@@ -887,6 +902,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     const bytes=[...arrays].reduce((n,a)=>n+a.byteLength,0);
     g.dispose();g.attributes={};g.index=null;
     cold.set(g,source);coldVersion++;coldCountAdd(source.assembly,1);wantedColdDirty=true;stats.evicted++;stats.bytesReleased+=bytes;
+    if(merged192&&!mergedCold192.has(g)){mergedCold192.add(g);mergedColdBytes192+=bytes;} /*192 merged-original cold accounting*/
    },()=>lastWantedGeometries.has(g),(()=>{const arrays=new Set([...Object.values(g.attributes||{}).map(a=>a?.array),g.index?.array].filter(Boolean));let n=0;for(const a of arrays)n+=a.byteLength||0;return n;})()))evictEnqueued++;
   }
   if(allowEviction)for(const [source,textures] of wantedImages){
@@ -932,7 +948,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   while(stack.length){
    const o=stack.pop();if(!o)continue;
    const g=o.geometry;
-   if(g&&cold.has(g)&&!(excludeWanted&&lastWantedGeometries.has(g))&&!(excludeGeometries&&excludeGeometries.has(g)))return true;
+   if(g&&cold.has(g)&&!mergedCold192.has(g)&&!(excludeWanted&&lastWantedGeometries.has(g))&&!(excludeGeometries&&excludeGeometries.has(g)))return true; /*192 merged-original cold never gates an assembly*/
    if(coldImages.size){
     let hit=false;
     imageUses(o,source=>{if(!hit&&coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source))&&!(excludeImages&&excludeImages.has(source)))hit=true;});
@@ -966,7 +982,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  function retireAssemblies(ids){for(const id of ids||[])retiredAssemblies.add(id);wantedColdDirty=true;
    for(let i=restoreQueue.length-1;i>=0;i--)if(retiredAssemblies.has(restoreQueue[i].id)){const j=restoreQueue.splice(i,1)[0];pending.delete(j.id);const _was=pendingSince.get(j.id);pendingSince.delete(j.id);if(_was&&_was===oldestPendingSince){oldestPendingSince=0;for(const v of pendingSince.values())if(!oldestPendingSince||v<oldestPendingSince)oldestPendingSince=v;}}
    return [...retiredAssemblies];}
- return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,clearRetired(){retiredAssemblies.clear();wantedColdDirty=true;},pumpEvict,report:()=>({...stats,evictQueued:evictSize(),evictQueuedBytes,evictCancelled,evictErrors,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:oldestPendingSince?Date.now()-oldestPendingSince:0,wantedCold:wantedColdDirty?recomputeWantedCold():wantedColdCount,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,clearRetired(){retiredAssemblies.clear();wantedColdDirty=true;},pumpEvict,report:()=>({...stats,mergedCold192:{geometries:mergedCold192.size,bytesReleased:mergedColdBytes192},evictQueued:evictSize(),evictQueuedBytes,evictCancelled,evictErrors,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:oldestPendingSince?Date.now()-oldestPendingSince:0,wantedCold:wantedColdDirty?recomputeWantedCold():wantedColdCount,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
 }
 function named(root,name){return find98(root,name);} /* deep-local-98: first preorder match, early exit */
 
@@ -1013,9 +1029,20 @@ function freezeStaticPad(root){
 }
 /*c*/
 function freezeRigid(T,root,clips,protectedNodes=[]){
- const stats={frozen:0,clipTargets:0,protected:0,skipped:0};
+ const stats={frozen:0,clipTargets:0,protected:0,protectedAncestors:0,skipped:0};
  if(!root||!T?.PropertyBinding||typeof root.traverse!=='function')return stats;
  const keep=new Set([root,...protectedNodes.filter(Boolean)]);
+ /*193 optimizer freeze exemption: a protected node's PARENT chain
+  * (Dragon upper -> its parent -> root) carries live transforms —
+  * return/separation writers move upper and reparent it under the
+  * flown group. Freezing an ancestor left its matrix stale while
+  * position/quaternion changed underneath. Ancestors of every
+  * protected node stay matrixAutoUpdate-live; rigid leaves freeze
+  * exactly as before. */
+ for(const n of protectedNodes.filter(Boolean)){
+  let a=n.parent,guard=0;
+  while(a&&guard++<1024){if(!keep.has(a)){keep.add(a);stats.protectedAncestors++;}if(a===root)break;a=a.parent;}
+ }
  const targets=new Set();
  try{
   for(const clip of clips||[])for(const track of clip.tracks){
@@ -1052,10 +1079,13 @@ function batchEligible(o){
    hidden original userData.rigidBatched=true, so LOD/cold-geometry
    passes can tell a replaced original from a live mesh and never
    resurrect it or release geometry the batch still draws. */
-function tagRigidBatch(mesh,items,kind){
+function tagRigidBatch(mesh,items,kind,merged192=false){
  mesh.userData=mesh.userData||{};mesh.userData.rigidBatch={instances:items.length};
  if(kind)mesh.userData.siteKind=kind;
- for(const {o} of items){o.userData=o.userData||{};o.userData.rigidBatched=true;o.visible=false;}
+ /*192 merged (not instanced) originals: the batch draws a merged
+  * copy, so the hidden original geometry is a cold candidate;
+  * instanced originals share geometry with the batch and are not*/
+ for(const {o} of items){o.userData=o.userData||{};o.userData.rigidBatched=true;if(merged192)o.userData.rigidMerged=true;o.visible=false;}
 }
 function rigidKindStats(stats,kind,instances){
  const k=kind||'other',s=stats.byKind[k]||(stats.byKind[k]={batches:0,instances:0,savedDraws:0});
@@ -1232,7 +1262,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
     g=mergeGeometries(copies,false);if(!g)continue;
     const box=new T.Box3().setFromBufferAttribute(g.attributes.position);g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());
     const o=group[0].o;mesh=new T.Mesh(g,o.material);mesh.name='V60 spatial rigid batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;mesh.frustumCulled=true;
-    p.add(mesh);tagRigidBatch(mesh,group,kind);
+    p.add(mesh);tagRigidBatch(mesh,group,kind,true); /*192 merged originals cold-eligible (site only, residency scan)*/ 
     stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;stats.mergedBytes+=bytes;rigidKindStats(stats,kind,group.length);
    }catch(e){stats.unbatchedLeaves+=group.length;if(mesh)mesh.removeFromParent();if(g)g.dispose();console.warn('V60 merge skipped',e);}finally{copies.forEach(c=>c.dispose());}
  }
@@ -1335,7 +1365,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
   * visual.set() (return-effects subtrees excluded; elsewhere visibility
   * and geometry swaps only) — plus the caller's group transform and
   * cockpit telemetry textures. Freeze the rest of the V60 hierarchy. */
- const frozenTransforms=freezeRigid(T,model,[clip]);
+ const frozenTransforms=freezeRigid(T,model,[clip],[upper]); /*193 Dragon parent chain exempt*/
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
  // Keep the actual authored camera under the original animated capsule hierarchy.
  const cabinCamera=find98(upper,'V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
@@ -1411,7 +1441,7 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   * the group transform and swaps materials. module.group is a sibling
   * of model and stays fully live — module.pose() writes its leg/shield/
   * exhaust transforms. model.position was placed above, before this. */
- const frozenTransforms=freezeRigid(T,model,clips);
+ const frozenTransforms=freezeRigid(T,model,clips,[upper]); /*193 Dragon parent chain exempt*/
  function pose(l,profile,stopped=false){
   module.group.visible=true;const report=module.pose(l,profile,stopped);
   return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,capsuleShield,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,originalEnvelopeRadiusM:envelopeRadius,interfaceShellSamples:shellRadii.length,interfaceShellRadiusM:sampledRadius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
@@ -1511,7 +1541,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  if(production&&typeof T.InstancedMesh==='function'){
   const siteStatic=o=>{let ok=false,bad=false;ancestors98(o,function(p){if(p===root){ok=true;return false;}if(p===booster||p===upper||p===lz||/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section/i.test(p.name)){bad=true;return false;}});return ok&&!bad;}; /* deep-local-98 */
-  if(productionConstrained){batchStats.materialDedupe=dedupeMaterials(T,root,gltf.animations,siteStatic);
+  if(production){/*189 exact-material dedupe every device: identical signature, no pixel change, fewer programs/state under Heavy triple submission*/batchStats.materialDedupe=dedupeMaterials(T,root,gltf.animations,siteStatic);
    /* Vehicle exterior exact-material dedupe (programs 212 in owner
       corrective log): identical signature => identical program and
       sampling, so canonicalising cannot change a pixel; it removes
@@ -1716,6 +1746,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
     if(o.boundingBox){proto(o.boundingBox,T.Box3);proto(o.boundingBox.min,T.Vector3);proto(o.boundingBox.max,T.Vector3);}
     if(o.isMesh&&typeof o.intersectsFrustum!=='function')o.intersectsFrustum=function(f){return f.intersectsObject(this);};
    });
+   /*190 Heavy clone lights enter same six-light budget before paint*/
+   try{registerCloneLights190(core.root);updateLighting(null,true);}catch(e){}
    /* Side-core LOD records (universe-heavy.js classify/lodShouldHide
     * mirror the centre booster's scene-LOD rules). Managed meshes
     * get the same accessor ownership as the centre: the getter is
@@ -2260,8 +2292,22 @@ window.loadLunxAsset=async function(T,L,parent,file){
    localToWorld98(o,center.copy(a.local));getWorldScale98(o,scale);
    const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
-   const pixels=2*radius*focal/Math.max(near,1);a.pixels=pixels;
-   const hide=near>(cam.far||Infinity)*1.5||(pixels<(a.culled?1.25:.5)&&(a.kind==='pad'?'site':a.kind)!==camTarget0);
+   const pixels=2*radius*focal/Math.max(near,1);a.pixels=pixels;a.near195d=near;
+   /*195-D pad/site distance eviction: subpixel culling alone kept
+     the whole launch complex resident through ascent/orbit/entry
+     (bounding radius hundreds of m => subpixel only ~860 km out).
+     Owner: evict pad/site after ascent, back before return. Pure
+     camera distance (never flight phase): ground 55 m / site
+     ~310 m / plan 330 m views are untouched; beyond 6 km near-
+     distance the 70 m tower spans <12 px and the assemblies cull,
+     become cold-eligible after the existing 12 s grace, and GPU+
+     site-CPU payload evicts through the existing budgeted queues.
+     Hysteresis: visible again inside 4.5 km; return prefetch below
+     demands CPU restore inside 9 km on a return snapshot so the
+     complex is resident before entry/landing frames need it. */
+   const scenery195d=(a.kind==='site'||a.kind==='pad');
+   const far195d=scenery195d&&near>(a.culled?4500:6000);
+   const hide=far195d||near>(cam.far||Infinity)*1.5||(pixels<(a.culled?1.25:.5)&&(a.kind==='pad'?'site':a.kind)!==camTarget0);
    if(productionPaging&&a.culled&&hide&&near<=(cam.far||Infinity)*1.5){
     const score=window.UniverseRuntime?.prefetchScore(a.predictSample,pixels,now)||0;
     if(score>bestScore&&geometryResidency?.isCold(a.o)){candidate=a;bestScore=score;}
@@ -2291,6 +2337,13 @@ window.loadLunxAsset=async function(T,L,parent,file){
      whole-assembly restore the owner cannot see. */
   for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)&&!(a.kind==='upper'&&retired)&&((a.pixels??Infinity)>=2||assemblyId(a)===camTarget))demanded.set(assemblyId(a),assemblyId(a)===camTarget?20:10);
   if(prefetchAssembly)demanded.set(assemblyId(prefetchAssembly),Math.max(demanded.get(assemblyId(prefetchAssembly))||0,1));
+  /*195-D return prefetch: on a return snapshot inside 9 km, demand
+    site CPU restore while still culled so pad/tower/landing zone
+    are resident before the 4.5 km reveal; ascent (no returnSnap)
+    never re-demands, so eviction is not undone on the way up. */
+  if(st.returnSnap)for(const a of renderAssemblies)
+   if((a.kind==='site'||a.kind==='pad')&&a.culled&&(a.near195d??Infinity)<9000)
+    demanded.set(assemblyId(a),Math.max(demanded.get(assemblyId(a))||0,20)); /* >=20 overrides kept-cold-under-culled-root in scan() */
   coldScan(now,returning||retirementChanged||oldPrefetch!==prefetchAssembly,demanded);
   const waitingIds=[];
   // A cold retired stage must not hide the still-active capsule. Only
@@ -2324,7 +2377,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
       and a full residency scan per frame would become the jank. */
    if(now-lastGateForceAt>=(productionMobile?5000:2000)){lastGateForceAt=now;coldScan(now,true,demanded);}
   }),{demanded:waitingIds});
-  renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
+  renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel, far-plane and 195-D pad/site 6km distance culling',scenery195d:renderAssemblies.filter(a=>a.kind==='site'||a.kind==='pad').map(a=>({kind:a.kind,culled:!!a.culled,nearM:a.near195d!=null?Math.round(a.near195d):null,cold:geometryResidency?geometryResidency.isCold(a.o,true):null}))};
  }
 
  /* deep-local-153 GLB component registry. Owner pad census
@@ -2703,8 +2756,17 @@ window.loadLunxAsset=async function(T,L,parent,file){
   previewAction=mixer.clipAction(clip);previewAction.reset();previewAction.paused=false;previewAction.enabled=true;previewAction.setLoop(T.LoopRepeat,Infinity);previewAction.clampWhenFinished=false;previewAction.play();
   return true;
  }
- const lights=[];if(mobile||productionConstrained)walk98(root,o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light')lights.push(o);}); /* batch110 plasma light constant-count, never culled */let lastLight=0;
- function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:getWorldPosition98(o,p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
+ /*190 light budget every production device: 26 authored V60 point
+    lights + sun/exhaust compiled 29-light programs on desktop, then
+    9/13 as counts changed (shader spike, context-loss class). Select
+    nearest 6 before first paint and keep count constant; Heavy clone
+    lights join the same budget when cores are created. Plasma light
+    constant-count, never culled. */
+ const lights=[];if(production||mobile||productionConstrained)walk98(root,o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light')lights.push(o);});
+ let lastLight=0,lightBudget190={total:lights.length,visible:0,budget:6};
+ function registerCloneLights190(cloneRoot){let added=0;walk98(cloneRoot,o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light'&&!lights.includes(o)){lights.push(o);added++;}});if(added)lightBudget190.total=lights.length;return added;}
+ function updateLighting(cam,force=false){if(!lights.length)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const eye=cam?.position||L.padPos||new T.Vector3();const sorted=lights.map(o=>({o,d:getWorldPosition98(o,p).distanceToSquared(eye)})).sort((a,b)=>a.d-b.d);let vis=0;sorted.forEach(({o},i)=>{o.visible=i<6;if(o.visible)vis++;});lightBudget190={total:lights.length,visible:vis,budget:6};}
+ updateLighting(null,true); /*190 selection before first paint*/
  /* deep-local-158 one flown capsule: the wrapper group is created
  * once at model setup and permanently parents the flown upper
  * stack. There is no adoption, no second parse for a flight, no
@@ -2743,7 +2805,7 @@ function resetFlownCapsule(){flownCapsuleActive=false;flownPoseKey=null;flownNos
   precompileObjects:()=>[splashRing,aeroRig?.mesh,severCapRig?.mesh,...(cutawayRig?.precompileObjects||[]),...(returnVisual?.precompileObjects||[]),...(returnVisual?.draco?.precompileObjects||[])].filter(Boolean), /*161 aero + 162 cutaway + 166 sever caps pad-settle*/
   entryAeroReport:()=>aeroReport,prepareCutaway,cutawayReport:()=>cutawayReport, /*162*/
   severCapReport:()=>severCapReport, /*166*/
-  flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  flameAligned,batchStats,updateLighting,lightBudgetReport:()=>({...lightBudget190}),detailReport,cabinHeroReport,returnVisual,
   /* deep-local-44: separation watched in launch scene before handoff */
   stage2SeparationLaunch(ageS){return s2Sep.apply(ageS,'separating');}, /* deep-local-113 */
   stage2SeparationReport(){return s2Sep.report();},

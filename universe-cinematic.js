@@ -375,7 +375,7 @@ async function apply(T,renderer,scene,group,L){
      (1536x2048 HalfFloat = 24 MiB); share it instead of a second. */
   else if(L.liveSiteEnv){if(!scene.environment)scene.environment=L.liveSiteEnv.texture;L.cinematicEnv=L.liveSiteEnv;}
   else{const pmrem=new T.PMREMGenerator(renderer);const map=pmrem.fromEquirectangular(hdr);if(!scene.environment)scene.environment=map.texture;L.cinematicEnv=map;pmrem.dispose();}
-  if(new URLSearchParams(location.search).get('realearth')!=='1'){L.cinematicSky=hdr;}else if(!renderer.isWebGPURenderer&&scene.environment!==hdr)hdr.dispose(); /* deep-local-157 background stays the one scene colour; HDR is environment only */
+  if(new URLSearchParams(location.search).get('realearth')!=='1'){L.cinematicSky=hdr;L.cinematicSkyReleased192=false;}else if(!renderer.isWebGPURenderer&&scene.environment!==hdr)hdr.dispose(); /* deep-local-157 background stays the one scene colour; HDR is environment only */
   if(gen!==L._cinematicGen){if(hdr!==L.cinematicSky)hdr.dispose?.();return;}
   scene.environmentIntensity=.48;hdrOk=true;
  }catch(e){console.warn('HDR environment missing',e.message);}
@@ -392,7 +392,7 @@ async function apply(T,renderer,scene,group,L){
  // Genuine 4K photo-based microdetail for selected unbranded surfaces.
  // Keep original albedo, decals, metallic masks and geometry unchanged.
  try{
-  const load=async name=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/lighting/detail/'+name,ok,undefined,bad));const t=await (window.UniverseRuntime?UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.hires,{disposeLate:t=>t.dispose?.()}):run());t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=padAnis;t.needsUpdate=true;return t;};
+  const load=async name=>{/*191 detail normals KTX2 UASTC first: 4096px clones were 85.3MiB RGBA each, duplicate census 181.3MiB; same 4K image, GPU-compressed, JPG fallback*/const run=async()=>{try{const kt=await window.LunxAssets?.loadKTX2Texture?.('assets/lighting/detail/'+name.replace(/\.jpg$/,'.ktx2'));if(kt)return kt;}catch(e){}return new Promise((ok,bad)=>new T.TextureLoader().load('assets/lighting/detail/'+name,ok,undefined,bad));};const t=await (window.UniverseRuntime?UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.hires,{disposeLate:t=>t.dispose?.()}):run());t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=padAnis;t.needsUpdate=true;return t;};
   /* Polish23: two 4K detail decodes sequential through the queue
    * (was Promise.all parallel, outside every gate). */
   const needSteel=meshes.some(o=>o.geometry?.attributes?.uv&&(Array.isArray(o.material)?o.material:[o.material]).some(m=>m?.isMeshStandardMaterial&&!m.transparent&&!(m.transmission>0)&&STEEL_RE.test(m.name||'')&&!(m.normalMap?.image?.width>=4096)));
@@ -478,7 +478,18 @@ function reconcileTransmission(renderer,L){
  const st=L?.liveSiteLighting;if(!st)return;
  const q=window.UniverseRuntime?.effects();if(!q)return;
  const allowed=q.transmission!==false;
- const scale=allowed?(q.transmissionScale??1):1;
+ /*193 native main buffer (3840x2160 stays 3840x2160); refraction
+  * target capped at 1920x1080 px via UniverseRuntime.refractionScale
+  * (cinematic scale 1 at 4K -> effective 0.5). Census estimate below
+  * stores this effective scale, never the requested one. */
+ const _dw193=renderer.domElement?.width||0,_dh193=renderer.domElement?.height||0;
+ /*195b refraction on residency factor under the 193 cap; gate
+  * closed defers to the 0.25 floor (a stray transmissive frame
+  * allocates small; authored scale returns when gate reopens).
+  * Three retains the target after close — census keeps counting
+  * the last allowed size below, never reads zero. */
+ const _rt195={allowed,constrained:!!window.UniverseRuntime?.constrained,weakDesktop:!!window.UniverseRuntime?.weakDesktop,widerMiB:window.__census191?.residencyWiderTotalMiBEstimate||0,cinematic:q.preset==='cinematic'};
+ const scale=window.UniverseRuntime?.refractionScale195?UniverseRuntime.refractionScale195(_dw193,_dh193,q.transmissionScale??1,_rt195):(allowed?(q.transmissionScale??1):1);
  if('transmissionResolutionScale' in renderer&&renderer.transmissionResolutionScale!==scale)renderer.transmissionResolutionScale=scale;
  /* Polish33 census: three retains the transmission target after the
     gate closes; remember its last allowed size so the recorder can
@@ -530,7 +541,36 @@ async function live(T,renderer,scene,group,L){
    const {RGBELoader}=await import('three/addons/loaders/RGBELoader.js');
    const hdr=await (window.UniverseRuntime?UniverseRuntime.queueTexture(()=>new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'),UniverseRuntime.BASE_TEX_PRIORITY.hires,{disposeLate:t=>t.dispose?.()}):new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'));hdr.mapping=T.EquirectangularReflectionMapping;
    if(renderer.isWebGPURenderer){L.liveSiteEnv={texture:hdr};L._liveEnvCreated=L.liveSiteEnv;}
-   else{const pmrem=new T.PMREMGenerator(renderer);try{L.liveSiteEnv=pmrem.fromEquirectangular(hdr);L._liveEnvCreated=L.liveSiteEnv;}finally{pmrem.dispose();hdr.dispose();}}
+   else{const pmrem=new T.PMREMGenerator(renderer);try{
+     /*196 live PMREM cap: 2048x1024 HDR -> 1536x2048 cubeUV
+      * HalfFloat = 24 MiB resident for roughness-blurred site
+      * reflections. Box-downsample the equirect source to
+      * 1024x512 before PMREM (768x1024 cubeUV = 6 MiB, -18);
+      * sun/sky energy preserved by averaging, cinematic QA
+      * apply() keeps the full HDR. ?envfull=1 opt-out. */
+     let envSrc=hdr;
+     try{
+      const img=hdr.image,full=new URLSearchParams(location.search).get('envfull')==='1';
+      if(!full&&img?.data&&img.width>1024&&T.DataUtils?.fromHalfFloat){
+       const w=img.width>>1,h=img.height>>1,src=img.data,out=new Uint16Array(w*h*4);
+       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        const o=(y*w+x)*4;
+        for(let c=0;c<4;c++){
+         let s=0;
+         for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)
+          s+=T.DataUtils.fromHalfFloat(src[(((y*2+dy)*img.width)+(x*2+dx))*4+c]);
+         out[o+c]=T.DataUtils.toHalfFloat(s/4);
+        }
+       }
+       envSrc=new T.DataTexture(out,w,h,T.RGBAFormat,T.HalfFloatType);
+       envSrc.mapping=T.EquirectangularReflectionMapping;
+       envSrc.colorSpace=hdr.colorSpace;envSrc.needsUpdate=true;
+       L.liveEnvTier196={from:[img.width,img.height],to:[w,h]};
+      }
+     }catch(e){console.warn('196 env tier',e.message);envSrc=hdr;}
+     L.liveSiteEnv=pmrem.fromEquirectangular(envSrc);L._liveEnvCreated=L.liveSiteEnv;
+     if(envSrc!==hdr)envSrc.dispose();
+    }finally{pmrem.dispose();hdr.dispose();}}
   }
   if(L.liveSiteLighting!==st){/* Exited/re-entered mid-load: dispose only the env this generation created, never a newer session's. */const mine=L._liveEnvCreated;if(mine&&mine!==L.cinematicEnv&&L.liveSiteEnv===mine){if(mine.dispose)mine.dispose();else mine.texture?.dispose?.();L.liveSiteEnv=null;}return;}
   if(!scene.environment)scene.environment=L.liveSiteEnv.texture;scene.environmentIntensity=.42; /* deep-local-157 claim once */
@@ -549,7 +589,10 @@ function updateLiveShadows(renderer,L,now,auto,moving){
  // casters are reclassified against the new texel, and normalBias
  // scales with texel size. renderer.shadowMap.enabled stays untouched.
  const q=window.UniverseRuntime?.effects();
- const wantShadows=q?q.shadows:true,wantSize=q?.shadowSize??2048;
+ const wantShadows=q?q.shadows:true;
+ /*195b shadow depth target resizes on residency factor (2048
+  * 32 MiB -> 1024 8 MiB under pressure, constrained/weak only). */
+ const wantSize=window.UniverseRuntime?.shadowSize195?UniverseRuntime.shadowSize195(q?.shadowSize??2048,{constrained:!!window.UniverseRuntime.constrained,weakDesktop:!!window.UniverseRuntime.weakDesktop,widerMiB:window.__census191?.residencyWiderTotalMiBEstimate||0,cinematic:q?.preset==='cinematic'}):(q?.shadowSize??2048);
  if(st.applied?.shadows!==wantShadows){shadow.intensity=wantShadows?1:0;shadow.needsUpdate=!!wantShadows;}
  /* Polish33: governor shadows off (step>=8/performance) previously
     kept the 2048/1024 map resident (32/8 MiB) unsampled for the
@@ -613,11 +656,24 @@ function releaseLiveShadowMap(L){
  const shadow=L?.liveSiteLighting?.sun?.shadow;
  return disposeShadowMap(shadow);
 }
+/*192 far PMREM-source release after ascent (handoff hook): the
+ * retained HDR equirect source (cinematicSky) is not the scene
+ * environment (157 identity kept: liveSiteEnv/cinematicEnv PMREM
+ * stays whole flight) and is only read as a truthy sky flag, so
+ * dispose it and keep the flag. Shadow map release stays
+ * releaseLiveShadowMap/disposeShadowMap, which re-arms
+ * needsUpdate — the armed rule is not weakened to suppress
+ * reallocation. */
+function releaseFarEnv192(L,scene){
+ const sky=L?.cinematicSky;
+ if(!sky||sky===scene?.environment||sky===L.liveSiteEnv?.texture||sky===L.cinematicEnv?.texture)return false;
+ sky.dispose?.();L.cinematicSky=null;L.cinematicSkyReleased192=true;return true;
+}
 function tuneVehicleSampling(renderer,root){
  const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8),seen=new Set();
  const visit=m=>{if(!m||seen.has(m))return;seen.add(m);for(const key of VEHICLE_TEXTURE_KEYS)if(m[key]){m[key].anisotropy=anis;m[key].needsUpdate=true;}};
  walk98(root,o=>{if(!o.isMesh)return;if(Array.isArray(o.material))for(const m of o.material)visit(m);else visit(o.material);});
 }
 /* deep-local-78: orbital reflection split to universe-orbital-env.js (both worlds); this site stack is Simulation-only. Merge, never overwrite the orbital keys. */
-window.UniverseCinematic=Object.assign(window.UniverseCinematic||{},{apply,live,updateLiveShadows,endLive,releaseLiveShadowMap,reconcileTransmission,tuneVehicleSampling,shadowCaster,detailNormalClone,disposeShadowMap,walkStats98});
+window.UniverseCinematic=Object.assign(window.UniverseCinematic||{},{apply,live,updateLiveShadows,endLive,releaseLiveShadowMap,releaseFarEnv192,reconcileTransmission,tuneVehicleSampling,shadowCaster,detailNormalClone,disposeShadowMap,walkStats98});
 })();

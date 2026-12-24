@@ -343,7 +343,7 @@ function micro(T,kind){
   normal.set([128+127*dx/l,128+127*dy/l,128+127/l,255],4*(y*n+x));
  }
  const make=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;const scale=liner?1:insert?2:fabrics?3:floor?5:metal?2:3;t.repeat.set(scale,scale);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
- return {normalMap:make(normal),roughnessMap:make(rough),map:make(albedo,true)};
+ const set192={normalMap:make(normal),roughnessMap:make(rough),map:make(albedo,true)};return window.LunxAssets?.proceduralSet192?.(set192,'cabin-'+kind,512)||set192; /*192 baked KTX2 twin, generator fallback*/
 }
 // Fit the optical normal to the actual pane's thinnest principal direction.
 // Preserve every vertex and the original window rim. The central surface
@@ -798,7 +798,7 @@ function panelVariant(t,hashName){
  const cache=t._panelVariants||(t._panelVariants=new Map());
  const bucket=hashName%PANEL_VARIANTS;
  let variant=cache.get(bucket);
- if(!variant){variant={};for(const prop of ['map','normalMap','roughnessMap']){const tex=t[prop].clone();tex.offset.set(((bucket*613)%991)/991,(((bucket*389)+197)%983)/983);tex.rotation=(bucket%4)*Math.PI/2;tex.center.set(.5,.5);tex.needsUpdate=true;variant[prop]=tex;}cache.set(bucket,variant);}
+ if(!variant){variant={};for(const prop of ['map','normalMap','roughnessMap']){const tex=t[prop].clone();tex.offset.set(((bucket*613)%991)/991,(((bucket*389)+197)%983)/983);tex.rotation=(bucket%4)*Math.PI/2;tex.center.set(.5,.5);tex.needsUpdate=true;variant[prop]=window.LunxAssets?.registerProceduralClone192?.(tex,t[prop])||tex;} /*192 panel variant clone identity swap*/cache.set(bucket,variant);}
  return variant;
 }
 function apply(T,upper){
@@ -933,6 +933,7 @@ function apply(T,upper){
  if(bank.report.bound!==3)console.warn('Original cockpit display binding incomplete',report.liveDisplays);
  report.lighting=balanceCabinLighting(T,cabin);
  report.indirectOcclusion=bakeCabinOcclusion(T,cabin);
+ try{report.procedural192=window.LunxAssets?.bindProcedural192?.(cabin)||0;}catch(e){} /*192 bind cabin procedural slots for async KTX2 swap*/
  cabin.userData.heroReport=report;return report;
 }
 // Dedicated console shot: keep all seat and wall geometry present. Render

@@ -21,7 +21,6 @@ test('114 handoffStops: every stop crosses with its own yaw/pitch/dist/fov', () 
     orbit: { yaw: 0.7, pitch: 0.42, dist: 320, fov: 44 },
     booster: { yaw: -1.2, pitch: 0.3, dist: 125, fov: 58 },
     dragon: { yaw: 0.2, pitch: 0.1, dist: 7, fov: 66 },
-    cutaway: { yaw: 0.7, pitch: 0.18, dist: 110, fov: 60 }, /*162*/
     cabin: { yaw: 0.3, pitch: -0.2, dist: 0, fov: 35 },
     screens: { yaw: -0.1, pitch: 0.05, dist: 0, fov: 55 },
     'window-fwd': { yaw: 0.9, pitch: 0.4, dist: 0, fov: 70 },
@@ -34,7 +33,7 @@ test('114 handoffStops: every stop crosses with its own yaw/pitch/dist/fov', () 
       const o = hv.eyeOrbits[m];
       near(o.yaw, views[m].yaw, 1e-12, m + ' yaw');
       near(o.pitch, views[m].pitch, 1e-12, m + ' pitch');
-      near(o.zoom * 24.25, views[m].dist, 1e-9, m + ' distance metres preserved');
+      near(o.zoom * 24 /*193*/, views[m].dist, 1e-9, m + ' distance metres preserved');
       near(o.fov, views[m].fov, 1e-12, m + ' fov preserved');
     }
     for (const m of Cam.CABIN_VIEWS) {
@@ -59,22 +58,22 @@ test('114 handoffStops: every stop crosses with its own yaw/pitch/dist/fov', () 
   assert.ok(Number.isFinite(bad.cameraOrbit.yaw + bad.cameraOrbit.pitch + bad.cameraOrbit.zoom + bad.cameraOrbit.fov));
 });
 
-test('114 eye cycle: launch order, all 12 stops, kit skips cabin only', () => { /*162 cutaway*/
+test('114 eye cycle: launch order, all 11 stops, kit skips cabin only', () => {
   assert.deepEqual(Cam.DESTINATION_VIEWS,
     ['observer', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon',
-     'cutaway', 'cabin', 'screens', 'window-fwd', 'window-side']);
+     'cabin', 'screens', 'window-fwd', 'window-side']);
   let cur = 'observer'; const seen = [];
-  for (let i = 0; i < 12; i++) { cur = Cam.destinationEyeNext(cur); seen.push(cur); }
+  for (let i = 0; i < 11; i++) { cur = Cam.destinationEyeNext(cur); seen.push(cur); }
   assert.deepEqual(seen, [...Cam.DESTINATION_VIEWS.slice(1), 'observer']);
   // Kit-attached cycle as wired in app.js: cabin stops skipped,
   // every external stop + observer still reachable.
   cur = 'observer'; const kit = [];
-  for (let i = 0; i < 8; i++) { /*162 cutaway external reachable with kit*/
+  for (let i = 0; i < 7; i++) {
     let nxt = Cam.destinationEyeNext(cur), guard = 0;
     while (Cam.CABIN_VIEWS.includes(nxt) && guard++ < 12) nxt = Cam.destinationEyeNext(nxt);
     kit.push(nxt); cur = nxt;
   }
-  assert.deepEqual(kit, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway', 'observer']);
+  assert.deepEqual(kit, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'observer']);
   assert.match(app, /while\(LC\?\.CABIN_VIEWS\.includes\(nxt\)/);
 });
 
@@ -238,7 +237,7 @@ test('114 wiring: handoff all stops, aliases, carried by reference, transported 
   assert.match(app, /_tf\._camFrameKey=_hv\.eyeOrbits/);
   assert.match(app, /syncDestinationStopAliases\(craftView\)/); // render resolves current stop
   assert.match(app, /orbitPoseInto\(cv,_baseArr114,_upArr114,cv\.yaw,cv\.pitch,cv\.zoom/);
-  assert.match(app, /worldCamera\.fov=cv\.fov\|\|60/);
+  assert.match(app, /destinationCamera\.fov=cv\.fov\|\|60/);
   // Carried view: same objects, no spread copies losing transport.
   assert.match(app, /eyeOrbits:_priorView\.eyeOrbits\|\|null/);
   assert.doesNotMatch(app, /cameraOrbit:_priorView\.cameraOrbit\?\{\.\.\._priorView\.cameraOrbit\}/);
@@ -247,8 +246,8 @@ test('114 wiring: handoff all stops, aliases, carried by reference, transported 
   // Pose branches: transported frame, no cross(nose,up) basis left.
   assert.ok((app.match(/_chaseFrame114\(/g) || []).length >= 4, 'frame helper + 3 branches');
   assert.doesNotMatch(app, /const side=_poseSide\.crossVectors\(nose,up\)/);
-  assert.match(app, /setLength\(24\.256\)\.add\(_destOriginV\)/); // exact chase distance metres, deep-local-155
+  assert.match(app, /setLength\(24\.256\*unit\/1000\)/); // exact chase distance
   // Drag: kind/control resolved once, finite-guarded.
-  assert.match(app, /const _kind=worldCameraKind\(\),c=worldCameraControl\(\)/); /* 157 one camera */
+  assert.match(app, /const _kind=destinationCameraKind\(\),c=destinationCameraControl\(\)/);
   assert.match(app, /if\(!Number\.isFinite\(c\.yaw\)\)c\.yaw=0/);
 });

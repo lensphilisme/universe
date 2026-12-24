@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "bytes": 9421092,
+  "sha256": "ea3416bc6f38e66c1bf2e384cadbfe625379bbc543f5e24b87be6c215522e34e",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 9421092,
+      "sha256": "ea3416bc6f38e66c1bf2e384cadbfe625379bbc543f5e24b87be6c215522e34e"
+    }
+  ],
+  "sourceKind": "lunx-site-v60",
+  "sourceSHA256": "136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b",
+  "sourceBytes": 24202780,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization",
+    "KHR_texture_basisu"
+  ],
+  "animations": [],
+  "textureEvidenceCount": 49,
+  "approvedForRuntime": false,
+  "far1024": true
+}

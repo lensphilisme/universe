@@ -174,12 +174,20 @@ function cloudSelfShadowUv172(dir,sun,ang){
  return uv;}
 function photoState168(altM){
  const h=Number.isFinite(altM)?Math.max(0,altM):0;
- const px=2*R*1000/(R+h);
+ /*197 ISS benchmark fix: projectedPx was 2R/(R+h) ~1.94 at
+  * 196 km, so glint/night/cloud/shadow strengths sat at their
+  * floors and atlas/night admission (neededWidth<=2048/512)
+  * never fired in orbit — dark navy Earth, no clouds/city
+  * lights. Real projected diameter: angular diameter
+  * 2*asin(R/(R+h)) at fov60 over a 959 px reference frame
+  * (~2430 px at 196 km, ~2877 at surface). */
+ const px=2*Math.asin(Math.min(1,R/(R+h)))*180/Math.PI/60*959;
  return {altitudeM:h,projectedPx:px,
   glintStrength:clamp168(px/900,0.15,1),
   nightStrength:clamp168(px/700,0.3,1),
   cloudStrength:clamp168(px/500,0.4,1),
-  shadowStrength:clamp168(px/600,0.3,1)};} /*170*/
+  shadowStrength:clamp168(px/600,0.3,1),
+  orbitSky197:smooth168(30000,120000,h)};} /*170; 197earth Rayleigh disc skylight fades in with altitude only, pad terrain untouched*/
 function geoUv168(dir){
  if(!dir||![dir[0],dir[1],dir[2]].every(Number.isFinite))return null;
  const n=Math.hypot(dir[0],dir[1],dir[2]);if(!(n>0))return null;
@@ -215,7 +223,7 @@ function makePhotoUniforms168(T){
   uCloud168:{value:1},
   uCloudTex170:{value:blank},uCloudOn170:{value:0},
   uCloudAng170:{value:0},uShadow170:{value:1},
-  uCloudOp172:{value:0.9}};} /*170+172*/
+  uCloudOp172:{value:0.9},uOrbitSky197:{value:0}};} /*170+172+197earth*/
 const PHOTO_FRAG168=[
  '{ float mu168=dot(normal,normalize(vSunV168));',
  ' float tw168=1.-smoothstep(.04,.4,mu168);',
@@ -223,7 +231,10 @@ const PHOTO_FRAG168=[
  '  vec3 tint168=mix(vec3(1.),exp(-vec3(.077,.161,.294)*am168),tw168);',
  '  reflectedLight.directDiffuse*=tint168;',
  '  reflectedLight.directSpecular*=tint168; }',
- ' if(uKind168>.5){',
+ ' if(uKind168>.5){ diffuseColor.a=clamp(smoothstep(.02,.95,pow(diffuseColor.a,.66)),0.,1.);', /*197earth fragmented cumulus: defined edges, thin veil stays thin, same 2K map, no census*/
+ '  float under197=(dot(normal,geometryViewDir)<0.?.42:1.)*mix(.06,1.,smoothstep(-.05,.25,mu168));', /*197earth underside grey; night deck dark, not hemi-lit white*/
+ '  reflectedLight.directDiffuse*=under197;',
+ '  reflectedLight.indirectDiffuse*=under197;',
  '  if(uCloudOn170>.5&&mu168>0.){',
  '   vec3 gd172=normalize(uGeo168*normalize(vW168-uCentre168));',
  '   vec3 gs172=normalize(uGeo168*uSunW168);',
@@ -245,7 +256,7 @@ const PHOTO_FRAG168=[
  '  float edge168=diffuseColor.a*(1.-diffuseColor.a)*4.;',
  '  reflectedLight.directDiffuse+=min(vec3(1.,.92,.82)*hg168*.06*',
  '   edge168*max(mu168,0.)*uCloud168,vec3(1.2));',
- ' } else if(uMaskOn168+uNightOn168+uCloudOn170>0.){',
+ ' } else {', /*197 skylight unconditional on surface*/
  '  vec3 gd168=normalize(uGeo168*normalize(vW168-uCentre168));',
  '  vec2 guv168=vec2(atan(gd168.y,gd168.x)/6.2831853+.5,',
  '   asin(clamp(gd168.z,-1.,1.))/3.14159265+.5);',
@@ -259,12 +270,12 @@ const PHOTO_FRAG168=[
  '     uCloudAng170/6.2831853),',
  '     asin(clamp(q170.z,-1.,1.))/3.14159265+.5);',
  '    float cov170=texture2D(uCloudTex170,cuv170).g;',
- '    sh170=1.-.88*pow(clamp(cov170,0.,1.),1.15)*',
+ '    sh170=1.-.88*pow(smoothstep(.12,.80,clamp(cov170,0.,1.)),1.15)*', /*197earth defined cumulus shadows on ocean*/
  '     smoothstep(0.,.05,mu168)*uShadow170;',
  '    reflectedLight.directDiffuse*=sh170;',
  '    reflectedLight.directSpecular*=sh170; } }',
+ '  float m168=uMaskOn168>.5?texture2D(uMask168,guv168).r:0.;',
  '  if(uMaskOn168>.5&&mu168>0.){',
- '   float m168=texture2D(uMask168,guv168).r;',
  '   vec3 hv168=normalize(normalize(vSunV168)+geometryViewDir);',
  '   float ndh168=max(dot(normal,hv168),0.);',
  '   float ndv168=max(dot(normal,geometryViewDir),.001);',
@@ -273,16 +284,23 @@ const PHOTO_FRAG168=[
  '   float F168=.02+.98*pow(1.-max(dot(geometryViewDir,hv168),0.),5.);',
  '   reflectedLight.directSpecular+=vec3(1.,.97,.92)*min(m168*sh170*',
  '    uGlint168*smoothstep(0.,.08,mu168)*D168*F168*mu168/(4.*ndv168),2.5); }',
- '  if(uNightOn168>.5){ float nf168=1.-smoothstep(-.12,.08,mu168);',
- '   if(nf168>0.)reflectedLight.indirectDiffuse+=',
- '    texture2D(uNight168,guv168).rgb*vec3(1.,.72,.42)*nf168*uNightStr168; }',
+ '  float ndvH168=max(dot(normal,geometryViewDir),0.);',
+ '  float skyMu197=pow(clamp(mu168*2.2,0.,1.),.7);', /*197earth low-sun disc still day-bright (ISS), terminator still falls to night*/
+ '  reflectedLight.indirectDiffuse+=(diffuseColor.rgb*vec3(.10,.16,.24)*max(mu168,0.)',
+ '   +vec3(.02,.14,.42)*(.25+.75*m168)*uOrbitSky197*skyMu197)*mix(1.,sh170,.55)',
+ '   +vec3(.012,.028,.06)*pow(1.-ndvH168,3.)*max(mu168,0.)*uOrbitSky197;', /*197earth Rayleigh path radiance over disc (bright ISS ocean, land haze, cloud shadows still read) + thin pale limb, no census*/
+ '  float nf168=1.-smoothstep(-.12,.08,mu168);',
+ '  reflectedLight.indirectDiffuse+=vec3(.004,.014,.010)*pow(1.-ndvH168,3.)*nf168*uOrbitSky197', /*197earth night airglow limb*/
+ '   +vec3(.0015,.003,.007)*nf168*uOrbitSky197;', /*197earth faint night earthshine floor, space stays black*/
+ '  if(uNightOn168>.5&&nf168>0.)reflectedLight.indirectDiffuse+=',
+ '    texture2D(uNight168,guv168).rgb*vec3(1.8,1.3,.76)*nf168*uNightStr168;', /*197earth city lights read at entry/chute night*/
  ' } }'].join('\n');
 function patchEarthMaterial(mat,kind,uniforms){
  const u=uniforms||photoUniforms168;
  if(!mat||!u||mat.userData?.earthPhoto168!=null)return mat;
  (mat.userData??={}).earthPhoto168=kind?1:0;
  const mine={...u,uKind168:{value:kind?1:0}};
- mat.customProgramCacheKey=()=>'earth-photo-172'; /*170 shadows+172 self-shadow*/
+ mat.customProgramCacheKey=()=>'earth-photo-197earth'; /*170+172+197earth disc skylight*/
  mat.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,mine);
   shader.vertexShader=shader.vertexShader
@@ -298,7 +316,7 @@ function patchEarthMaterial(mat,kind,uniforms){
     'uniform sampler2D uCloudTex170;uniform vec3 uSunW168;\n'+
     'uniform float uNightOn168,uMaskOn168,uGlint168,uNightStr168,'+
     'uCloud168,uKind168,uCloudOn170,uCloudAng170,uShadow170,'+
-    'uCloudOp172;\n'+
+    'uCloudOp172,uOrbitSky197;\n'+
     'varying vec3 vW168;varying vec3 vSunV168;')
    .replace('#include <lights_fragment_end>',
     '#include <lights_fragment_end>\n'+PHOTO_FRAG168);};
@@ -345,11 +363,17 @@ function makeState176(T,L,group,scene){
  state.pose=(centreM,quaternion,rootOffsetM,altitudeM)=>{
   const o=rootOffsetM||{};
   const ox=o.x??o[0]??0,oy=o.y??o[1]??0,oz=o.z??o[2]??0;
-  earthGroup.position.set(centreM[0]+ox,centreM[1]+oy,
-   centreM[2]+oz);
+  /*197a group local position is the centre itself; the parent
+   * worldRoot applies rootOffset (-observer) once in world
+   * space. Adding it here double-counted (Earth at
+   * centre-2*observer, entry/chute black). uCentre168 is a
+   * world-space uniform (vW168 is modelMatrix world), so it
+   * alone takes centre+rootOffset. */
+  earthGroup.position.set(centreM[0],centreM[1],centreM[2]);
   if(quaternion)earthGroup.quaternion.copy(quaternion);
   else earthGroup.quaternion.identity();
-  photoU.uCentre168.value.copy(earthGroup.position);
+  photoU.uCentre168.value.set(centreM[0]+ox,centreM[1]+oy,
+   centreM[2]+oz);
   if(m4&&m3&&geoLocal){
    m4.makeRotationFromQuaternion(earthGroup.quaternion);
    m3.setFromMatrix4(m4).transpose();
@@ -375,6 +399,7 @@ function makeState176(T,L,group,scene){
   photoU.uNightStr168.value=ps.nightStrength;
   photoU.uCloud168.value=ps.cloudStrength;
   photoU.uShadow170.value=ps.shadowStrength;
+  photoU.uOrbitSky197.value=ps.orbitSky197; /*197earth*/
   return h;};
  state.setSun=(direction,irradiance)=>{
   if(direction){photoU.uSunW168.value.copy(direction);
@@ -441,7 +466,9 @@ async function attachInner(T,L,group,scene,state){
  /* Decode through the bounded texture queue: the initial atlas and
     cloud map are launch-scene essential; the altitude promotion is
     a hires job. Uploads already release under the frame budget. */
- const loadAtlas=(path,prio,sharedKey)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));return root.UniverseRuntime?root.UniverseRuntime.queueTexture(run,prio??root.UniverseRuntime.BASE_TEX_PRIORITY.essential,sharedKey?{key:sharedKey}:{disposeLate:t=>t.dispose?.()}):run();}; /* deep-local-87: key only on the registry-owned path; private QA/fallback loads dispose late, never join a shared job */
+ /*192 KTX2-first for daymap/clouds; shared/queue keys stay the
+  * JPG path. JPG fallback presets colorSpace + CPU release. */
+ const loadAtlas=(path,prio,sharedKey)=>{const run=async()=>{const m=root.LunxAssets?.ktx2For192?.(path);if(m){try{const kt=await root.LunxAssets.loadKTX2Texture(m.ktx2);if(kt)return kt;}catch(e){}}const t=await new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));t.colorSpace=m?(m.srgb?T.SRGBColorSpace:T.NoColorSpace):T.SRGBColorSpace;root.LunxAssets?.releaseOrdinary192?.(t,path); /*196 hires JPG CPU release too*/return t;};return root.UniverseRuntime?root.UniverseRuntime.queueTexture(run,prio??root.UniverseRuntime.BASE_TEX_PRIORITY.essential,sharedKey?{key:sharedKey}:{disposeLate:t=>t.dispose?.()}):run();}; /* deep-local-87: key only on the registry-owned path; private QA/fallback loads dispose late, never join a shared job */
  /* Polish32: daymap/clouds acquired shared by URL (one GPU copy);
  * swaps release this consumer ref. QA keeps its private 8K atlas. */
  const shared=root.UniverseRuntime?.sharedTextures||null;
@@ -452,7 +479,7 @@ async function attachInner(T,L,group,scene,state){
  };
  const releaseShared=(tex,owner,wasShared)=>{if(tex&&wasShared&&shared)shared.release(tex,owner);else if(tex)tex.dispose();};
  const daymap=qa?{tex:await loadAtlas('assets/tex/hires/earth.jpg'),shared:false}:await acquireShared('assets/tex/earth_daymap_2k.jpg','continuous-earth');
- const tex=daymap.tex;tex.colorSpace=T.SRGBColorSpace;if(!(tex.anisotropy>=8&&Number.isFinite(tex.anisotropy))){tex.anisotropy=8;tex.needsUpdate=true;} /* deep-local-105: Infinity anisotropy stayed; a shared 16 is still never lowered */
+ const tex=daymap.tex;tex.colorSpace=T.SRGBColorSpace;if(!(tex.anisotropy>=16&&Number.isFinite(tex.anisotropy))){tex.anisotropy=16; /*197 grazing orbit texture, no census*/if(!tex.isCompressedTexture&&!tex.userData?.restore191)tex.needsUpdate=true;} /* deep-local-105: Infinity anisotropy stayed; a shared 16 is still never lowered; 192 bind-time anisotropy, no restore-triggering needsUpdate*/
  state.atlas={texture:tex,shared:daymap.shared,high:qa,width:qa?8192:2048,pending:false,attemptedAt:0};
  if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,earthGroup,origin,tex,d);state.tiles.parent.position.set(0,R,0);state.tiles.parent.updateMatrix();state.surface=state.tiles.parent; /*176 publish layer as created*/}catch(e){console.warn('Global tile fallback',e);}} /* deep-local-156 tiles parent permanent Earth-group local pose; mount origin stays the tangent camera origin for update math */
  // Do not allocate a second 260k-vertex globe behind complete tiled coverage.
@@ -473,17 +500,17 @@ async function attachInner(T,L,group,scene,state){
  // Existing archived real cloud map, registered to the same geographic UVs as terrain.
  const cloudLoad=await acquireShared('assets/tex/earth_clouds_2k.jpg','continuous-earth-clouds').catch(()=>null);
  const cloudTex=cloudLoad?.tex||null;state.cloudShared=!!cloudLoad?.shared;
- if(cloudTex){photoU.uCloudTex170.value=cloudTex;photoU.uCloudOn170.value=1;state.photo.shadowOn=true;cloudTex.colorSpace=T.NoColorSpace; /*170 shadow sampler = same shared cloud map, no second GPU copy*/const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((cloudTex.anisotropy||1)<wantAniso){cloudTex.anisotropy=wantAniso;cloudTex.needsUpdate=true;}}
+ if(cloudTex){photoU.uCloudTex170.value=cloudTex;photoU.uCloudOn170.value=1;state.photo.shadowOn=true;cloudTex.colorSpace=T.NoColorSpace; /*170 shadow sampler = same shared cloud map, no second GPU copy*/const wantAniso=Math.min(16,root.UniverseRuntime?.quality?.().anisotropy||16);if((cloudTex.anisotropy||1)<wantAniso){cloudTex.anisotropy=wantAniso;if(!cloudTex.isCompressedTexture&&!cloudTex.userData?.restore191)cloudTex.needsUpdate=true;}}
  /* Same real cloud map, coarse/fine geometry by altitude; detail only. */
  const cloudGeometry=(cs,cr)=>{
   const cxyz=[],cuv=[],cidx=[];
   for(let j=0;j<=cr;j++)for(let i=0;i<=cs;i++){cxyz.push(...local(Math.PI/2-j/cr*Math.PI,-Math.PI+i/cs*2*Math.PI,6500));cuv.push(i/cs,1-j/cr);}
-  for(let j=0;j<cr;j++)for(let i=0;i<cs;i++){const a=j*(cs+1)+i,b=a+cs+1;cidx.push(a,a+1,b,a+1,b+1,b);}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));g.setIndex(cidx);g.computeVertexNormals();return g;
+  for(let j=0;j<cr;j++)for(let i=0;i<cs;i++){const a=j*(cs+1)+i,b=a+cs+1;cidx.push(a,b,a+1,a+1,b,b+1); /*197orbit outward winding: visible orbit faces are FrontSide, shader normal stays outward (BackSide flipped it inward -> dark deck, shadows only)*/ }
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));g.setIndex(cidx);g.computeVertexNormals();return g; /*197orbit outward winding => outward normals, no negation*/
  };
  const _cseg=root.UniverseRuntime?.constrained?240:360;const cloudFine=cloudGeometry(_cseg,_cseg/2); /* batch219 */let cloudCoarse=null,cloudIsCoarse=false;
  /* Lit clouds: terminator applies as on terrain (168 Standard+photo). */
- const clouds=new T.Mesh(cloudFine,patchEarthMaterial(new T.MeshStandardMaterial({color:0xf7f8fa,roughness:1,metalness:0,alphaMap:cloudTex,transparent:true,opacity:.90,depthWrite:false,side:T.BackSide,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),1,photoU)); /*168 lit clouds, no night veil; batch168 cloud scatter*/(clouds.material.userData??={}).sideFlip=true; /* shell side flip precompiled */clouds.position.set(0,R,0);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';earthGroup.add(clouds); /* deep-local-156 shell centre at Earth-group origin */clouds.updateMatrix();clouds.matrixAutoUpdate=true; /* advected about polar axis in update() */
+ const clouds=new T.Mesh(cloudFine,patchEarthMaterial(new T.MeshStandardMaterial({color:0xf7f8fa,roughness:1,metalness:0,alphaMap:cloudTex,transparent:true,opacity:.90,depthWrite:false,side:T.FrontSide,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),1,photoU)); /*168 lit clouds, no night veil; batch168 cloud scatter*/(clouds.material.userData??={}).sideFlip=true; /* shell side flip precompiled */clouds.position.set(0,R,0);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';earthGroup.add(clouds); /* deep-local-156 shell centre at Earth-group origin */clouds.updateMatrix();clouds.matrixAutoUpdate=true; /* advected about polar axis in update() */
  const _cloudAxis=new T.Vector3(0,Math.sin(LAT),-Math.cos(LAT)),_cloudC=new T.Vector3(0,-R,0),_cloudQc=new T.Vector3(); /* deep-local-100 pooled update scratch */
  photoU.uCloudOp172.value=clouds.material.opacity; /*172 own-coverage recovery*/
  state.globe=globe;state.clouds=clouds;state.surface=state.tiles?.parent||globe;
@@ -491,7 +518,7 @@ async function attachInner(T,L,group,scene,state){
   * geometry registration as the near surface, drawn only beyond
   * the LOD band. No destination catalogue mesh is adopted. */
  const _fseg=root.UniverseRuntime?.constrained?240:360;
- const globeFar=new T.Mesh(cloudGeometry(_fseg,_fseg/2),patchEarthMaterial(new T.MeshStandardMaterial({map:tex,roughness:.82,metalness:0,side:T.FrontSide,fog:false}),0,photoU));
+ const globeFar=new T.Mesh(cloudGeometry(_fseg,_fseg/2),patchEarthMaterial(new T.MeshStandardMaterial({map:tex,roughness:.82,metalness:0,side:T.FrontSide,fog:false}),0,photoU)); /*197orbit outward winding*/
  /* cloudGeometry vertices sit at R+6500; scale to the surface. */
  globeFar.scale.setScalar(R/(R+6500));globeFar.position.set(0,R*R/(R+6500),0); /* scaled geometry centre lands on group origin */globeFar.visible=false;
  globeFar.name='Earth far globe — same NASA atlas, distance LOD';earthGroup.add(globeFar);
@@ -520,19 +547,25 @@ async function attachInner(T,L,group,scene,state){
   }
   const wantCoarse=cloudIsCoarse?h<30000:h<25000;
   if(wantCoarse!==cloudIsCoarse){cloudIsCoarse=wantCoarse;if(wantCoarse&&!cloudCoarse)cloudCoarse=cloudGeometry(180,90);clouds.geometry=wantCoarse?cloudCoarse:cloudFine;}
-  const wantSide=h>6500?T.FrontSide:T.BackSide;
+  /*197orbit cloud winding outward: orbit FrontSide, pad inside BackSide. */
+  const wantSide=h>6500?T.FrontSide:T.BackSide; /*197orbit outward winding: orbit FrontSide lit top, pad inside BackSide underside*/
   if(clouds.material.side!==wantSide){clouds.material.side=wantSide;clouds.material.needsUpdate=true;}
  };
  const promoteAtlas=(h)=>{ /* batch183 atlas quality lazy: promotion only above 25 km */
   const a=state.atlas;
   if(a.high||a.pending||!(h>25000)||root.UniverseRuntime?.quality()?.name==='low'||Date.now()-a.attemptedAt<=30000)return;
-  const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';
+  const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth',{limit:4096}):'earth-4k.jpg'; /*196 atlas 4K tier, 8K was 170.7 GPU + 128 CPU MiB*/
   /* deep-local-167 angular-size admission: close orbit admits the
  * same detailed Earth; far departure defers hires decode. */
   const admit=root.UniverseAssetConditioning?.textureAdmission?.(
    {projectedPx:2*R*1000/(R+h)});
   a.admission=admit||null;
   if(admit&&admit.neededWidth<=2048){a.attemptedAt=Date.now();return;}
+  /*197 4K atlas +32 MiB and night +10.7 must not break the
+   * close-zoom wider<500 gate (upper full adds ~96 over far):
+   * admit only with published census headroom for all three. */
+  const wider197=root.__census191?.residencyWiderTotalMiBEstimate;
+  if(Number.isFinite(wider197)&&wider197+43+96>=500){a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'197 wider headroom '+wider197};return;}
   a.pending=true;a.attemptedAt=Date.now();
   acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:hi,shared:hiShared})=>{
    hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
@@ -574,6 +607,7 @@ async function attachInner(T,L,group,scene,state){
   photoU.uNightStr168.value=ps.nightStrength;
   photoU.uCloud168.value=ps.cloudStrength;
   photoU.uShadow170.value=ps.shadowStrength; /*170*/
+  photoU.uOrbitSky197.value=ps.orbitSky197; /*197earth*/
   return h;};
  return state;
 }

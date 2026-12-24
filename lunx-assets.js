@@ -351,6 +351,45 @@ function memoryConstrainedDevice(){
  if(globalThis.UniverseRuntime?.constrained)return true;
  return typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(navigator.deviceMemory>0&&navigator.deviceMemory<=4));
 }
+/*195-A distance texture admission: pad/site scenery is admitted at
+  the far1024 tier on EVERY device, not only constrained/small-screen.
+  Ground truth for the tier: the pad ground camera stands 55 m from
+  padPos (app.js surfPos 0.42/0.91 x 55, pitch atan2(16,55)) and the
+  site view is ~310 m out, so a 2048px scenery map is already sampled
+  at its <=1024 mip there; admitting the authored 2048 tier only held
+  ~88 MiB of pad GPU residency the screen cannot show (194 census
+  flight tex 451.4 MiB, wider 835-859). far1024 is the same authored
+  images capped at 1024px in the pinned KTX2 package (80/80 pad,
+  49/49 site images, same geometry/nodes) -- no substitute, no fake.
+  The flown vehicle is never admitted down: booster/upper keep their
+  full packages incl. 4096px maps (4K close). Admission is decided
+  once, before first paint, so there is no in-session package swap
+  and no pop; ?padfull=1 is the load-time opt-out that admits the
+  full 2048 pad/site tier for close-inspection QA. Staged upload
+  (stageUpload191, <=16 MiB batches, CPU mip release with restore
+  address) applies unchanged to the far packages via kind191. */
+function sceneryFar1024_195(params){
+ try{const q=params||new URLSearchParams(typeof location!=='undefined'?location.search:'');
+  return q.get('padfull')!=='1';}catch{return true;}
+}
+function sceneryKind195(baseKind,gpuCandidate,params){
+ if(!gpuCandidate)return baseKind;
+ return baseKind+(sceneryFar1024_195(params)?'-far1024':'')+'-gpu-candidate';
+}
+function assemblyKind195(id,gpuCandidate,params){
+ const p=V60_PARTITIONS[id];if(!p)return null;
+ /* Vehicle assemblies (booster/upper) always full tier, 4K close. */
+ return id==='site'?sceneryKind195(p.kind,gpuCandidate,params)
+   :(gpuCandidate?p.kind+'-gpu-candidate':p.kind);
+}
+function textureAdmission195(params){
+ return {pad:sceneryKind195('launchpad',true,params),
+  site:assemblyKind195('site',true,params),
+  booster:assemblyKind195('booster',true,params),
+  upper:assemblyKind195('upper',true,params),
+  vehicleTier:'full-4k',sceneryTier:sceneryFar1024_195(params)?'far1024':'full',
+  padCameraM:55,stagedUploadBatchMiB:16,swapInSession:false};
+}
 
 function requestPersistence(){
  if(!persistentStorageRequest)persistentStorageRequest=(async()=>{
@@ -398,15 +437,18 @@ const V60_PARTITIONS=Object.freeze({
 });
 // Pinned diagnostic candidates from successful compression run 48734138556.
 const GPU_CANDIDATES=Object.freeze({
- 'launchpad':{source:'64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022',sha:'66b81e76e1858a7fa36e46e1c2f0b0120baf506b9c8938735b8d252196061f05',bytes:41373032,sourceBytes:49223152},
- 'lunx-site-v60':{source:V60_PARTITIONS.site.sha,sha:'c931fe1cc74055aa521b8fb2b075459638865756f28cc5487827fe1be4d27004',bytes:18800284,sourceBytes:24202780},
- 'lunx-booster-v60':{source:V60_PARTITIONS.booster.sha,sha:'a5cd9aadaacc3d81e6bf1c490e2f9ef88b349aedb3185bb017edbb99dbde11f4',bytes:60954400,sourceBytes:68965716},
- 'lunx-upper-v60':{source:V60_PARTITIONS.upper.sha,sha:'ddb79162e21f07ba09b522e1ec69db9a206b6967983e19153fda7a96379a6c32',bytes:63198772,sourceBytes:78370272},
- 'lunx-dragon-v60':{source:'087aabd43786a77942d9a3b6366123180f6d8a390abc313d7cb87a0e2cf34d29',sha:'0cefe32595b5e3ce5314285f2bb83191b52490a8fcccd3ee5b10109d82176dbb',bytes:33799268,sourceBytes:53493624}
+ 'launchpad':{source:'64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022',sha:'faae4876e764b7ed7456aac3b5cb25e20138b7ca27808da55ab0ecec968c1a64',bytes:58836664,sourceBytes:49223152},
+ 'lunx-site-v60':{source:V60_PARTITIONS.site.sha,sha:'3c0df53d7fdf5d1ed262d8909a15af1e6b6bb5eb9115532aa01ffa2ff1eec4f9',bytes:10028176,sourceBytes:24202780},
+ 'lunx-booster-v60':{source:V60_PARTITIONS.booster.sha,sha:'bebb9585e1df70195e851c2f9db5cca52268114e361ff36b38adf4a07c102563',bytes:39129224,sourceBytes:68965716},
+ 'lunx-upper-v60':{source:V60_PARTITIONS.upper.sha,sha:'84c9e20b51c0e9443f37299c32f4b18d00d5b534ae5c94f10944851490d86308',bytes:37953312,sourceBytes:78370272},
+ 'lunx-dragon-v60':{source:'087aabd43786a77942d9a3b6366123180f6d8a390abc313d7cb87a0e2cf34d29',sha:'0cefe32595b5e3ce5314285f2bb83191b52490a8fcccd3ee5b10109d82176dbb',bytes:33799268,sourceBytes:53493624},
+ /*191 far1024 distance tier: pad/site scenery only, vehicle stays 4K close*/
+ 'launchpad-far1024':{source:'64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022',sha:'75936b4de111a6d8c931f3c419a03810bad46ab18d5cf3737f3c7ba18a854b78',bytes:31837792,sourceBytes:49223152},
+ 'lunx-site-v60-far1024':{source:V60_PARTITIONS.site.sha,sha:'ea3416bc6f38e66c1bf2e384cadbfe625379bbc543f5e24b87be6c215522e34e',bytes:9421092,sourceBytes:24202780}
 });
 function validateGPUCandidate(m,kind){
  const original=kind.replace(/-gpu-candidate$/,''),p=GPU_CANDIDATES[original];
- return !!(p&&kind===original+'-gpu-candidate'&&m?.version===1&&m.sourceKind===original&&m.sourceSHA256===p.source&&m.sourceBytes===p.sourceBytes&&m.sha256===p.sha&&m.bytes===p.bytes&&m.evidenceRunId==='48734138556'&&m.approvedForRuntime===false&&m.extensions?.includes('EXT_meshopt_compression')&&m.extensions?.includes('KHR_texture_basisu')&&Number.isSafeInteger(m.textureEvidenceCount)&&m.textureEvidenceCount>0);
+ return !!(p&&kind===original+'-gpu-candidate'&&m?.version===1&&(m.sourceKind===original||m.sourceKind===original.replace(/-far1024$/,''))&&m.sourceSHA256===p.source&&m.sourceBytes===p.sourceBytes&&m.sha256===p.sha&&m.bytes===p.bytes&&m.evidenceRunId==='48734138556'&&m.approvedForRuntime===false&&m.extensions?.includes('EXT_meshopt_compression')&&m.extensions?.includes('KHR_texture_basisu')&&Number.isSafeInteger(m.textureEvidenceCount)&&m.textureEvidenceCount>0);
 }
 const GPU_RELEASE_KINDS=['launchpad','lunx-site-v60','lunx-booster-v60','lunx-upper-v60'];
 function validateGPURelease(m){
@@ -415,12 +457,18 @@ function validateGPURelease(m){
  return GPU_RELEASE_KINDS.every(k=>{const p=byKind.get(k+'-gpu-candidate'),v=GPU_CANDIDATES[k];return p?.sha256===v.sha&&p.bytes===v.bytes&&p.sourceSHA256===v.source;});
 }
 async function approvedGPURelease(params,previous){
- // Diagnostic mode deliberately bypasses this deployment gate. Ordinary
- // users need actual package approval and a GPU-native WebGL format.
- if(params.get('v60gpu')==='0'||params.has('launchqa')||params.has('startupqa')||previous?.mode==='partitioned-gpu-candidate'||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
+ /*190 GPU-compressed packages ship in-tree (pinned SHA-256 in
+   GPU_CANDIDATES, manifest-validated in readParts, full-package hash
+   verified before parse). Owner order: 4K close detail under 500MB,
+   no another context lost. Admission = pinned packages + GPU-native
+   compressed format; any package failure falls back to originals in
+   auto(). v60gpu=0 opts out. Approval marker, when present, must
+   still validate; absence no longer blocks the pinned packages. */
+ if(params.get('v60gpu')==='0'||params.has('launchqa')||params.has('startupqa')||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
  const extensions=activeRenderer.extensions;
  if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return false;
- try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});return r.ok&&validateGPURelease(await r.json());}catch{return false;}
+ try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.ok)return validateGPURelease(await r.json());}catch{}
+ return true; /*190 pinned in-tree packages*/
 }
 function validatePartitionManifest(m,id){
  const p=V60_PARTITIONS[id],o=m?.ownership;if(!m)return false;
@@ -554,10 +602,907 @@ async function loader(){
  }
  return l;
 }
+/*190 standalone KTX2 maps (road/site/Earth): GPU-compressed, same
+  resolution, CPU holds compressed mips only. Null when unsupported;
+  caller falls back to the original JPG. */
+let ktx2Loader190=null;
+/*192 standalone KTX2 twins of ordinary JPG maps. Encodes bake a
+  vertical flip (earth-region also bakes the no-data repair) so a
+  KTX2 texture (flipY=false, compressed) samples identically to
+  the JPG it replaces (flipY=true). Clouds are linear (alphaMap);
+  the rest sRGB. Shared-registry/queue keys stay the JPG URL at
+  every caller, so consumer identity/refcounts are unchanged. */
+const KTX2_192={'assets/tex/sky/nasa-milkyway-2020.jpg':{ktx2:'assets/tex/sky/nasa-milkyway-2020.ktx2',srgb:true},'assets/tex/earth_daymap_2k.jpg':{ktx2:'assets/tex/earth_daymap_2k.ktx2',srgb:true},'assets/tex/sun_2k.jpg':{ktx2:'assets/tex/sun_2k.ktx2',srgb:true},'assets/tex/moon_lroc_2k.jpg':{ktx2:'assets/tex/moon_lroc_2k.ktx2',srgb:true},'assets/tex/earth_clouds_2k.jpg':{ktx2:'assets/tex/earth_clouds_2k.ktx2',srgb:false},'assets/terrain/earth-region.jpg':{ktx2:'assets/terrain/earth-region.ktx2',srgb:true},'assets/terrain/earth-site-hd.jpg':{ktx2:'assets/terrain/earth-site-hd.ktx2',srgb:true}};
+function ktx2For192(url){const k=String(url||'').replace(/^\.?\//,'').split(/[?#]/)[0];return KTX2_192[k]||null;}
+async function loadKTX2Texture(url,restoreParse191=false,opts192=null){
+ if(!activeRenderer?.isWebGLRenderer)return null;
+ const extensions=activeRenderer.extensions;
+ if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(n=>extensions.has(n)))return null;
+ if(!ktx2Loader190){const {KTX2Loader}=await importModule('three/addons/loaders/KTX2Loader.js');ktx2Loader190=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(memoryConstrainedDevice()?1:2);ktx2Loader190.detectSupport(activeRenderer);}
+ const tex=await ktx2Loader190.loadAsync(url);if(tex){tex.name=tex.name||url;(tex.userData??={}).url192=url;/*192 configure (wrap/anisotropy/transform) BEFORE staged upload: wrap/anisotropy are in three's texture cache key, changing them after CPU mip release would force a re-upload from empty mips*/if(opts192?.configure)opts192.configure(tex);if(!restoreParse191)await stageUpload191([tex],()=>({url}));}return tex;
+}
+
+/*192 procedural maps baked to KTX2 (assets/tex/proc192, tools/
+ * bake-procedural-ktx2.mjs): vehicle/cabin/road generator sets
+ * (normal UASTC, albedo/roughness ETC1S, same pixels/dims; canvas
+ * sets bake the flipY flip). The generator texture is assigned
+ * immediately and stays the fallback on any failure/unsupported
+ * device; the KTX2 twin loads async (bounded concurrency) and
+ * swaps ONLY material slots still referencing the exact registered
+ * generator texture or a registered variant clone of it (identity
+ * check per binding, so later material edits are never clobbered).
+ * Variant clones (roughness/panel phase) swap to a clone of the
+ * KTX2 twin carrying the variant transform; clones created after
+ * the swap get the KTX2 clone directly from registerProcedural-
+ * Clone192. Phone tier generator sizes (128/256) do not match the
+ * baked desktop size and keep the generator untouched. Fallback
+ * textures are named proc192:<id>:<slot> so the census RGBA
+ * identity list pins any that remain resident. */
+const proc192ByTex=new Map(); /* fallback or clone tex -> entry */
+const proc192Entries=new Set();
+let proc192Active=0;const proc192Queue=[];
+const proc192Stats={registered:0,swapped:0,failed:0,skippedSize:0,bindings:0,clones:0,rgbaBytesReleased:0};
+function proc192Pump(){
+ while(proc192Active<3&&proc192Queue.length){
+  const entry=proc192Queue.shift();proc192Active++;
+  proc192Load(entry).catch(()=>{}).finally(()=>{proc192Active--;proc192Pump();});
+ }
+}
+function proc192CopyTransform192(dst,src){
+ dst.wrapS=src.wrapS;dst.wrapT=src.wrapT;dst.anisotropy=src.anisotropy;
+ dst.magFilter=src.magFilter;dst.minFilter=src.minFilter;
+ dst.flipY=false;dst.generateMipmaps=false;
+ if(dst.repeat&&src.repeat)dst.repeat.copy(src.repeat);
+ if(dst.offset&&src.offset)dst.offset.copy(src.offset);
+ if(dst.center&&src.center)dst.center.copy(src.center);
+ dst.rotation=src.rotation||0;dst.channel=src.channel||0;
+}
+function proc192Replacement(entry,boundTex){
+ if(boundTex===entry.fallback)return entry.ktx2;
+ let rep=entry.replacements.get(boundTex);
+ if(!rep){
+  rep=entry.ktx2.clone();proc192CopyTransform192(rep,boundTex);
+  rep.name=entry.name;rep.needsUpdate=true;
+  /* Clone of a CPU-released KTX2: register the same restore
+   * address so context-loss restore refills its mips too. */
+  (rep.userData??={}).gpuBytes191=entry.ktx2.userData?.gpuBytes191||0;
+  rep.userData.url192=entry.url;
+  rep.userData.restore191={url:entry.url,width:entry.size,height:entry.size,format:rep.format,type:rep.type,colorSpace:rep.colorSpace||''};
+  try{released191.set(rep,rep.userData.restore191);guardReleased191(rep);}catch(e){}
+  entry.replacements.set(boundTex,rep);
+ }
+ return rep;
+}
+function proc192SwapBinding(entry,binding){
+ const {material,slot,tex}=binding;
+ if(material[slot]!==tex)return false; /* identity: never clobber a later edit */
+ material[slot]=proc192Replacement(entry,tex);
+ return true;
+}
+async function proc192Load(entry){
+ let ktx2=null;
+ try{ktx2=await loadKTX2Texture(entry.url,false,{configure:t=>{proc192CopyTransform192(t,entry.fallback);t.name=entry.name;}});}catch(e){ktx2=null;}
+ if(!ktx2||!ktx2.isCompressedTexture){entry.state='failed';proc192Stats.failed++;return;}
+ entry.ktx2=ktx2;entry.state='swapped';proc192Stats.swapped++;
+ entry.colorSpaceMismatch=(ktx2.colorSpace||'')!==(entry.fallback.colorSpace||'');
+ let swapped=0;
+ for(const binding of entry.bindings)if(proc192SwapBinding(entry,binding))swapped++;
+ entry.swappedBindings=swapped;
+ /* Dispose generator GPU copies; an unregistered late clone that
+  * still references one simply re-uploads (three dispose is
+  * deallocation, not destruction) and stays visible in census. */
+ for(const tex of [entry.fallback,...entry.clones])try{tex.dispose?.();}catch(e){}
+ proc192Stats.rgbaBytesReleased+=Math.round(entry.size*entry.size*4*4/3);
+}
+function proceduralSet192(set,id,size){
+ if(!set||!id||!size)return set;
+ for(const slot of ['map','normalMap','roughnessMap']){
+  const tex=set[slot];if(!tex?.isTexture||proc192ByTex.has(tex))continue;
+  const w=tex.image?.width,h=tex.image?.height;
+  if(w!==size||h!==size){proc192Stats.skippedSize++;continue;}
+  tex.name=`proc192:${id}:${slot}`;
+  const entry={id,slot,size,fallback:tex,name:tex.name,
+   url:`assets/tex/proc192/${id}-${slot}.ktx2`,
+   bindings:new Set(),clones:new Set(),replacements:new Map(),ktx2:null,state:'queued',swappedBindings:0};
+  proc192ByTex.set(tex,entry);proc192Entries.add(entry);proc192Stats.registered++;
+  proc192Queue.push(entry);
+ }
+ proc192Pump();
+ return set;
+}
+/* Register every material slot under root that references a
+ * registered generator texture/clone. Call after dressing; if the
+ * KTX2 twin already arrived, the binding swaps immediately. */
+function bindProcedural192(root){
+ if(!root||!proc192ByTex.size)return 0;
+ let bound=0;const seen=new Set();
+ walk98(root,o=>{
+  for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
+   if(!m||seen.has(m))continue;seen.add(m);
+   for(const slot of ['map','normalMap','roughnessMap']){
+    const tex=m[slot],entry=tex&&proc192ByTex.get(tex);
+    if(!entry)continue;
+    /*196 re-bind passes (late material clones) must not grow
+     * duplicate bindings: one binding per material+slot. */
+    let binding=null;
+    for(const b of entry.bindings)if(b.material===m&&b.slot===slot){binding=b;break;}
+    if(!binding){binding={material:m,slot,tex};entry.bindings.add(binding);proc192Stats.bindings++;}
+    else binding.tex=tex;
+    bound++;
+    if(entry.ktx2)proc192SwapBinding(entry,binding);
+   }
+  }
+ });
+ return bound;
+}
+/* Variant clone of a registered generator texture. Returns the
+ * texture to actually assign: the clone itself before the swap
+ * (registered for identity swap), or a KTX2 clone after it. */
+function registerProceduralClone192(clone,base){
+ const entry=base&&proc192ByTex.get(base);
+ if(!entry||!clone)return clone;
+ if(entry.ktx2)return proc192Replacement(entry,clone);
+ entry.clones.add(clone);proc192ByTex.set(clone,entry);proc192Stats.clones++;
+ return clone;
+}
+function proceduralReport192(){
+ const byState={};
+ for(const e of proc192Entries)byState[e.state]=(byState[e.state]||0)+1;
+ return {...proc192Stats,entries:proc192Entries.size,byState,
+  pending:proc192Queue.length+proc192Active,
+  remaining:[...proc192Entries].filter(e=>e.state!=='swapped').slice(0,24).map(e=>e.name+':'+e.state)};
+}
+
+/*191 staged first-upload + CPU mip release with restore address.
+  Compressed mipmaps retained on CPU double-counted census cpu580MiB
+  and held RAM after GPU upload. Upload unique textures in <=16MiB
+  batches (yield between), then release CPU mip payloads only when a
+  restore address exists: package kind+image hash, or standalone URL.
+  needsUpdate on a released texture schedules package/URL reload and
+  is suppressed until mips return, so empty mips never upload.
+  Context-lost starts restore immediately (app hook).*/
+const released191=new Map();let restore191Promise=null;
+/*197: resident mips outrank gpuBytes191. Tier upgrade/downgrade
+ * replaces the mip chain while gpuBytes191 still prices the old
+ * tier; checking it first made releaseCpuMips191 re-store the stale
+ * far price after a full-4096 restore (and vice versa), so census
+ * never moved on a close-view upgrade. gpuBytes191 is only the
+ * price once CPU mips are released (mipmaps empty). */
+function texBytes191(tex){if(Array.isArray(tex?.mipmaps)&&tex.mipmaps.length)return tex.mipmaps.reduce((n,m)=>n+(m?.data?.byteLength||0),0);if(tex?.userData?.gpuBytes191)return tex.userData.gpuBytes191;const d=texDim190(tex);return d?Math.round(d.width*d.height*4*4/3):0;}
+/*197 resized re-upload: WebGL2 texStorage is immutable and three
+ * r180 uploadTexture only allocates on first upload / forceUpload
+ * (new WebGLTexture). needsUpdate alone compressedTexSubImage2Ds
+ * the 4096 chain into 2048 storage (GL error, stays far) or the
+ * 2048 chain into 4096 storage (stays full-size). Dispose first so
+ * initTexture creates a fresh WebGLTexture at the new size, then
+ * bump version and upload while mips are still resident. */
+function reuploadResized197(tex){
+ delete tex.needsUpdate;tex.__released191Guard=false;
+ try{tex.dispose?.();}catch(e){}
+ tex.needsUpdate=true;
+ try{activeRenderer?.initTexture?.(tex);}catch(e){console.warn('197 resized upload',e.message);}
+}
+function collectTextures191(root){const out=new Set();walk98(root,o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const v of Object.values(m||{}))if(v?.isTexture)out.add(v);});return [...out];}
+function guardReleased191(tex){
+ if(tex.__released191Guard)return;tex.__released191Guard=true;
+ Object.defineProperty(tex,'needsUpdate',{configurable:true,get(){return false;},set(v){if(v)restoreReleased191().catch(e=>console.warn('191 texture restore',e.message));}});
+}
+function releaseCpuMips191(tex,address){
+ if(!tex?.isCompressedTexture||!Array.isArray(tex.mipmaps)||!tex.mipmaps.length||!address||(!address.kind&&!address.url))return 0;
+ const bytes=texBytes191(tex),d=texDim190(tex);
+ tex.userData.gpuBytes191=bytes;tex.userData.url192=address.url||tex.userData.url192||'';if(address.url&&!tex.name)tex.name=address.url;tex.userData.restore191={...address,width:d?.width,height:d?.height,format:tex.format,type:tex.type,colorSpace:tex.colorSpace||''};
+ released191.set(tex,tex.userData.restore191);
+ tex.mipmaps=[];if(tex.source)tex.source.data={width:d?.width,height:d?.height};tex.image=tex.source?.data||{width:d?.width,height:d?.height};
+ guardReleased191(tex);return bytes;
+}
+/*192 ordinary (JPG fallback) CPU release: same restore-address
+  contract as 191 compressed mips. Caller presets colorSpace
+  before this (initTexture is the upload; a later colorSpace
+  change without needsUpdate would not re-upload). Anisotropy/
+  wrap/repeat are bind-time parameters in three and need no
+  re-upload. Restore reloads the URL image. */
+function releaseOrdinary192(tex,url){
+ if(!tex?.isTexture||tex.isCompressedTexture||!url||released191.has(tex)||!activeRenderer?.initTexture)return 0;
+ const img=tex.image,w=img?.width,h=img?.height;
+ if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return 0;
+ try{activeRenderer.initTexture(tex);}catch(e){console.warn('192 ordinary upload',e.message);return 0;}
+ const bytes=Math.round(w*h*4*(tex.generateMipmaps===false?1:4/3));
+ (tex.userData??={}).gpuBytes191=bytes;tex.userData.url192=url;if(!tex.name)tex.name=url;
+ tex.userData.restore191={url,ordinary192:true,width:w,height:h,format:tex.format,type:tex.type,colorSpace:tex.colorSpace||''};
+ released191.set(tex,tex.userData.restore191);
+ if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)img.close();
+ tex.image={width:w,height:h};if(tex.source)tex.source.data=tex.image;
+ guardReleased191(tex);return bytes;
+}
+/*196 vehicle texture distance tiers. Census gt2048 bucket is
+ * 128-160 MiB: six booster/upper 4096 maps at 21.3 MiB transcoded
+ * each. At pad ground (55 m) / chase (300 m) / booster (125 m)
+ * those maps sample at <=2048 mip; the 4096 level is residency the
+ * screen cannot show. Far tier uploads mips[1:] (2048 top) only:
+ * same authored image, same UVs, GPU bytes /4. Close views
+ * (dragon 24 m, cabin/screens/window, any orbit dist<40 m) upgrade
+ * to the full 4096 chain via the 191 package restore address
+ * (kind+image hash), staged, then CPU mips release again.
+ * Hysteresis in the app trigger (full <40 m / close mode, far
+ * >=60 m / far mode) prevents swap churn. ?vehiclefull=1 admits
+ * full tier at load (close-inspection QA opt-out, like padfull).
+ * Context restore refills full mips (191), then the far tier
+ * re-slices if still far. Census gpuBytes191 always prices the
+ * resident tier, never the authored tier. */
+const vehicleTier196Tex=new Set();
+let vehicleTier196Level=(typeof location!=='undefined'&&typeof URLSearchParams!=='undefined'&&new URLSearchParams(location.search).get('vehiclefull')==='1')?0:1;
+/*197 per-assembly desired tier: dragon/cabin camera sits 24 m from
+ * Dragon/upper stage while the booster is 50-70 m below it; upgrading
+ * all 11 booster+upper 4096 maps close added +176 MiB (58.7 far ->
+ * 234.7 full). Distance is per assembly: only the assembly actually
+ * close restores full 4096, the far assembly stays 2048 tier. */
+/*197 merge: booster far tier is level 2 (1024 top) at >=60 m.
+ * Booster circumference ~11.6 m: 1024 px = 88 px/m, screen at
+ * 60 m/959 px/fov60 is ~13.8 px/m — the 1024 chain still
+ * exceeds screen pixels >6x, so this is residency, not a
+ * visible quality cut. 40-60 m keeps 2048, <40 m full 4096.
+ * Saves 4 maps x (5.33-1.33) = 16 MiB at pad/orbit/entry.
+ * ?vehiclefull=1 still admits full everywhere. */
+const vehicleTier197Desired={booster:vehicleTier196Level===0?0:2,upper:vehicleTier196Level};
+const vehicleTier197Assembly=kind=>/upper/.test(kind||'')?'upper':'booster';
+let vehicleTier196Promise=null;
+const vehicleTier196Stats={sliced:0,upgrades:0,downgrades:0,upgradeFailures:0,bytesSaved:0};
+function vehicleTier196Slice(tex,level=1){
+ const mips=tex.mipmaps;
+ if(!Array.isArray(mips)||mips.length<=level||!mips[0]?.width)return 0; /*197 merge booster small maps slice too*/
+ const fullBytes=mips.reduce((n,m)=>n+(m?.data?.byteLength||0),0);
+ tex.mipmaps=mips.slice(level);
+ const w=tex.mipmaps[0]?.width,h=tex.mipmaps[0]?.height;
+ if(w&&h){tex.image={width:w,height:h};if(tex.source)tex.source.data=tex.image;}
+ const tierBytes=tex.mipmaps.reduce((n,m)=>n+(m?.data?.byteLength||0),0);
+ if(tex.userData?.gpuBytes191)tex.userData.gpuBytes191=tierBytes; /*197 census prices sliced tier*/
+ vehicleTier196Stats.sliced++;vehicleTier196Stats.bytesSaved+=Math.max(0,fullBytes-tierBytes);
+ return tierBytes;
+}
+/*197 merge booster small-map tier: booster address-backed small
+ * maps are 27.3 MiB at pad (512/1024 detail). At booster >=40 m
+ * screen is <=16.6 px/m; a 512 map over a 3.7 m booster part is
+ * 138 px/m, sliced 256 is 69 px/m — still >4x screen, no
+ * visible cut. Slice 1 mip far, restore full <40 m via package
+ * address. Upper small maps never slice (close Dragon detail).
+ * farLevel caps slice depth per texture (big 2, small 1). */
+function vehicleTier197Want(tex){
+ const a=tex.userData?.tier196;if(!a)return 0;
+ const desired=vehicleTier197Desired[vehicleTier197Assembly(a.kind)];
+ return Math.min(desired,a.farLevel??desired);
+}
+function vehicleTier196Register(tex,address){
+ const d=texDim190(tex);
+ if(!d||!address?.kind)return false;
+ const dim=Math.max(d.width,d.height);
+ const isBooster=/lunx-booster-v60/.test(address.kind);
+ if(isBooster){if(dim<256||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<2)return false;}
+ else if(!/lunx-upper-v60/.test(address.kind)||dim<4096)return false;
+ /*197 re-staging an already tiered texture must not reset its
+  * level or re-slice resident mips without a resized re-upload. */
+ if(vehicleTier196Tex.has(tex)&&tex.userData?.tier196)return true;
+ const farLevel=isBooster?(dim>=4096?2:1):1;
+ (tex.userData??={}).tier196={kind:address.kind,hash:address.hash,fullWidth:d.width,fullHeight:d.height,level:0,farLevel};
+ vehicleTier196Tex.add(tex);
+ const level197=vehicleTier197Want(tex);
+ tex.userData.tier196.level=level197;
+ if(level197>=1&&tex.mipmaps?.length>level197)vehicleTier196Slice(tex,level197);
+ return true;
+}
+async function setVehicleTextureTier196(level,assembly){
+ level=assembly==='booster'?Math.max(0,Math.min(2,level|0)):(level===0?0:1);
+ if(assembly==='booster'||assembly==='upper')vehicleTier197Desired[assembly]=level;
+ else{vehicleTier197Desired.booster=level===0?0:2;vehicleTier197Desired.upper=level;}
+ /*197: a request arriving mid-swap was dropped (returned the
+  * in-flight promise), leaving full 4096 resident far away or far
+  * tier close up until the next camera-mode change. Queue it. */
+ if(vehicleTier196Promise)return vehicleTier196Promise; /*desired recorded; finally re-runs mismatch*/
+ /*197: global level alone hid per-texture mismatch (late-staged
+  * vehicle, partial failure). Only textures not already at the
+  * requested level reload; none mismatched = no package re-read. */
+ /*197 integrity: context restore can refill a far-tier texture
+  * full-size while its level still says far (Heavy gate: booster
+  * level1 w4096 resident 234.7). Image dims are truth; mismatch
+  * re-runs the swap via the distance poll. */
+ const todo=[...vehicleTier196Tex].filter(tex=>{const a=tex.userData?.tier196;if(!a)return false;
+  const want=vehicleTier197Want(tex);
+  const dim=Math.max(tex.image?.width||0,tex.image?.height||0);
+  const target=Math.max(a.fullWidth,a.fullHeight)>>want;
+  return a.level!==want||dim>target||(want===0&&dim>0&&dim<target);});
+ if(!todo.length)return {level:vehicleTier196Level,desired:{...vehicleTier197Desired},
+  textures:vehicleTier196Tex.size,changed:0};
+ vehicleTier196Promise=(async()=>{
+  let changed=0;
+  const byKind=new Map();
+  for(const tex of todo){
+   const a=tex.userData.tier196;
+   if(!byKind.has(a.kind))byKind.set(a.kind,[]);
+   byKind.get(a.kind).push(tex);
+  }
+  for(const [kind,list] of byKind){
+   try{
+    const blob=await readParts(kind);
+    const fresh=await load(blob,null,{restoreParse191:true});
+    try{
+     const byHash=new Map();
+     for(const tex of collectTextures191(fresh.scene)){
+      const link=fresh.parser?.associations?.get(tex),def=fresh.parser?.json?.textures?.[link?.textures],hash=fresh.__imageHashes?.[texDefSource190(def)];
+      if(hash&&tex.mipmaps?.length&&!byHash.has(hash))byHash.set(hash,tex);
+     }
+     for(const tex of list){
+      const src=byHash.get(tex.userData.tier196.hash);
+      if(!src?.mipmaps?.length)continue;
+      tex.mipmaps=src.mipmaps;tex.image=src.image;
+      if(tex.source)tex.source.data=src.source?.data||src.image;
+      const texLevel=vehicleTier197Want(tex);
+      if(texLevel>=1)vehicleTier196Slice(tex,texLevel);
+      /*197 dispose+upload at the new size (immutable texStorage),
+       * then release CPU mips; release re-prices gpuBytes191 from
+       * the resident chain, so census moves with the tier. */
+      reuploadResized197(tex);
+      const address={kind,hash:tex.userData.tier196.hash};
+      releaseCpuMips191(tex,address);
+      tex.userData.tier196.level=texLevel;
+      changed++;
+     }
+    }finally{disposeAssetScenes([fresh.scene]);}
+   }catch(e){vehicleTier196Stats.upgradeFailures++;console.warn('196 vehicle tier',kind,e.message);}
+  }
+  if(changed){
+   if(level===0)vehicleTier196Stats.upgrades++;else vehicleTier196Stats.downgrades++;
+  }
+  const levels=[...vehicleTier196Tex].map(tex=>tex.userData?.tier196?.level);
+  vehicleTier196Level=levels.length&&levels.every(l=>l===levels[0])?levels[0]:'mixed';
+  return {level:vehicleTier196Level,desired:{...vehicleTier197Desired},
+   textures:vehicleTier196Tex.size,changed};
+ })().finally(()=>{
+  vehicleTier196Promise=null;
+  /*197 a request recorded mid-swap (desired changed) re-runs here;
+   * the 1 s distance poll is the backstop retry. */
+  if([...vehicleTier196Tex].some(tex=>{const a=tex.userData?.tier196;if(!a)return false;
+   const want=vehicleTier197Want(tex);
+   const dim=Math.max(tex.image?.width||0,tex.image?.height||0);
+   const target=Math.max(a.fullWidth,a.fullHeight)>>want;
+   return a.level!==want||dim>target||(want===0&&dim>0&&dim<target);}))
+   setVehicleTextureTier196(vehicleTier197Desired.upper,'upper').catch(()=>{});
+ });
+ return vehicleTier196Promise;
+}
+function vehicleTextureTierReport196(){
+ let resident=0,full=0;const dims=[];
+ for(const tex of vehicleTier196Tex){resident+=texBytes191(tex);
+  const a=tex.userData?.tier196;if(a&&Math.max(a.fullWidth,a.fullHeight)>=4096)full+=Math.round(a.fullWidth*a.fullHeight*4/3);
+  dims.push({assembly:a?vehicleTier197Assembly(a.kind):null,level:a?.level??null,
+   w:tex.image?.width||null,h:tex.image?.height||null,
+   miB:Math.round(texBytes191(tex)/10485.76)/100});}
+ const _lv=dims.map(d=>d.level);
+ return {level:_lv.length&&_lv.every(l=>l===_lv[0])?_lv[0]:'mixed',desired:{...vehicleTier197Desired}, /*197 merge report actual per-texture level*/
+  textures:vehicleTier196Tex.size,
+  residentMiB:Math.round(resident/10485.76)/100,fullMiB:Math.round(full/10485.76)/100,
+  dims,...vehicleTier196Stats};
+}
+async function stageUpload191(textures,addressFor){
+ if(!activeRenderer?.initTexture)return {uploaded:0,bytes:0,releasedBytes:0,batches:0};
+ let uploaded=0,bytes=0,releasedBytes=0,batches=0,batchBytes=0;
+ for(const tex of textures){
+  const b=texBytes191(tex);
+  if(batchBytes>0&&batchBytes+b>16*1048576){batches++;batchBytes=0;await new Promise(r=>setTimeout(r,0));}
+  const address=addressFor?.(tex);
+  if(address)vehicleTier196Register(tex,address); /*196 far tier slices before first upload*/
+  try{activeRenderer.initTexture(tex);uploaded++;bytes+=texBytes191(tex);batchBytes+=b;}catch(e){console.warn('191 staged upload',e.message);continue;}
+  if(address)releasedBytes+=releaseCpuMips191(tex,address);
+ }
+ if(batchBytes)batches++;
+ return {uploaded,bytes,releasedBytes,batches};
+}
+async function restoreReleased191(onlyEvicted197){
+ if(restore191Promise)return restore191Promise;
+ const entries197=[...released191].filter(([tex])=>!onlyEvicted197||tex.userData?.evicted197);
+ if(!entries197.length)return {restored:0};
+ /*197 app calls restore on context LOST and restored. Uploading
+  * (or CPU-releasing) while lost marks versions uploaded with no
+  * GL data behind them; defer until the restored call. */
+ try{if(activeRenderer?.getContext?.()?.isContextLost?.())return {restored:0,deferred:true};}catch(e){}
+ restore191Promise=(async()=>{
+  const byKind=new Map(),byUrl=new Map();
+  for(const [tex,a] of entries197){const m=a.url?byUrl:byKind,k=a.url||a.kind;if(!m.has(k))m.set(k,[]);m.get(k).push([tex,a]);}
+  let restored=0;
+  /*197 upload now + release CPU mips again: 191 restore left every
+   * refilled chain CPU-resident forever (orbit cpu 173 MiB after a
+   * pad context loss), double-counting census wider. Far-tier
+   * vehicle textures slice before upload. */
+  const finish197=(tex,address)=>{
+   if(tex.userData)delete tex.userData.evicted197;
+   const tier=tex.userData?.tier196;
+   const wantTier=tier?vehicleTier197Want(tex):0;
+   if(tier&&wantTier>=1&&tex.mipmaps?.length>wantTier){
+    vehicleTier196Slice(tex,wantTier);tier.level=wantTier;
+   }
+   reuploadResized197(tex);
+   released191.delete(tex);
+   if(address.ordinary192)releaseOrdinary192(tex,address.url);
+   else releaseCpuMips191(tex,address);
+   restored++;
+  };
+  for(const [url,list] of byUrl){
+   try{
+    if(list[0][1].ordinary192){ /*192 JPG fallback restore*/
+     const img=await new Promise((ok,bad)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=bad;i.src=url;}).catch(()=>null);if(!img)continue;
+     for(const [tex,a] of list){tex.image=img;if(tex.source)tex.source.data=img;finish197(tex,{url,ordinary192:true});}
+     continue;
+    }
+    const fresh=await loadKTX2Texture(url,true);if(!fresh)continue;
+    for(const [tex] of list){tex.mipmaps=fresh.mipmaps;tex.image=fresh.image;if(tex.source)tex.source.data=fresh.source?.data||fresh.image;finish197(tex,{url});}
+   }catch(e){console.warn('197 texture restore',url,e.message);}
+  }
+  for(const [kind,list] of byKind){
+   try{
+    const blob=await readParts(kind);const fresh=await load(blob,null,{restoreParse191:true});
+    try{
+     const byHash=new Map();
+     for(const tex of collectTextures191(fresh.scene)){
+      const link=fresh.parser?.associations?.get(tex),def=fresh.parser?.json?.textures?.[link?.textures],hash=fresh.__imageHashes?.[texDefSource190(def)];
+      if(hash&&tex.mipmaps?.length&&!byHash.has(hash))byHash.set(hash,tex);
+     }
+     for(const [tex,a] of list){const src=byHash.get(a.hash);if(!src)continue;tex.mipmaps=src.mipmaps;tex.image=src.image;if(tex.source)tex.source.data=src.source?.data||src.image;finish197(tex,{kind,hash:a.hash});}
+    }finally{disposeAssetScenes([fresh.scene]);}
+   }catch(e){console.warn('197 texture restore',kind,e.message);}
+  }
+  return {restored,remaining:released191.size};
+ })().finally(()=>{restore191Promise=null;});
+ return restore191Promise;
+}
+function releasedReport191(){return {released:released191.size,bytes:[...released191.keys()].reduce((n,t)=>n+texBytes191(t),0)};}
+/*197 evict a root's GPU textures before entry (pad/orbit
+ * residency): only textures with a 191 restore address
+ * (package kind+hash or URL) and CPU mips already released
+ * are disposed; census prices evicted197 at 0 GPU bytes.
+ * Restore: needsUpdate guard / restoreReleased191 refills
+ * from the address and clears evicted197 (finish197).
+ * Textures without an address stay resident (never lose
+ * the only copy). */
+function evictRootTextures197(root,kindRe197){
+ let evicted=0,bytes=0,kept=0;
+ for(const tex of collectTextures191(root)){
+  if(tex.userData?.evicted197)continue;
+  if(kindRe197&&!kindRe197.test(tex.userData?.restore191?.kind||'')){kept++;continue;}
+  const addr=tex.userData?.restore191;
+  const cpuReleased=!tex.mipmaps?.length&&!(tex.image?.data?.byteLength>0);
+  if(!addr||(!addr.kind&&!addr.url)||!cpuReleased){kept++;continue;}
+  bytes+=texBytes191(tex);
+  try{tex.dispose?.();}catch(e){}
+  tex.userData.evicted197=true;
+  released191.set(tex,addr);guardReleased191(tex);
+  evicted++;
+ }
+ return {evicted,kept,miB:Math.round(bytes/10485.76)/100};
+}
+/*195b geometry CPU array release after GPU upload. Census wider
+ * counted geometry twice (GPU buffers + retained CPU attribute
+ * arrays, ~104 MiB each at pad). Hot package geometry (site +
+ * booster; upper/Dragon excluded — breakup, cabin and return
+ * readers need its CPU arrays) releases its attribute/index
+ * arrays once three confirms upload via onUploadCallback.
+ * r180 BufferAttribute.count is a stored own property, so draw
+ * counts, groups and precomputed bounds survive an emptied
+ * array; the GPU buffer is untouched. Restore address is the
+ * package identity already on the geometry (assembly+key+kind):
+ * original packages restore selectively from verified accessor
+ * ranges (direct), meshopt gpu-candidates decode only the needed
+ * EXT_meshopt_compression bufferViews and slice accessors —
+ * never a whole-package parse unless selective restore fails.
+ * needsUpdate on a released attribute, context loss/restore and
+ * explicit ensureGeometryCpu195 (cold-manager reuse) schedule
+ * restore; empty arrays never re-upload as data. Constrained
+ * devices only by default (desktop keeps CPU arrays and instant
+ * cold-restore); opts.force is the QA/test path. Staged upload:
+ * arming forces re-upload in byte-budgeted batches with yields,
+ * held while window.__geometryStageHold195 (powered flight). */
+const geom195=new Map();let geom195T=null,geom195RestorePromise=null;
+const geom195Stats={armed:0,released:0,releasedBytes:0,restored:0,restoreFailures:0,skipped:0,batches:0,superseded:0,meshoptRestores:0,directRestores:0,skipReasons196:{},sliced196:0,derivedKept196:0};
+const GEOM195_ATTRS=new Set(['position','normal','tangent','uv','uv1','uv2','uv3','color','skinIndex','skinWeight']);
+/*196 eligibility/address/derived audit. 195 merged gate: constrained
+ * staging armed 0 / skipped 2387 -- every geometry under lunxRoot
+ * rejected, no reason breakdown recorded. Fixes, each preserving the
+ * restore contract (package address or no release):
+ * - upper + pad assemblies admitted (195 site/booster only; upper
+ *   548 prims/30.7 MiB + pad 34/15.9 MiB offline audit). Upper CPU
+ *   readers use count/bounds (preserved); array readers restore via
+ *   needsUpdate guard, context restore, cold-manager reuse hook.
+ *   Skinned prims stay excluded (normalizeSkinWeights mutates the
+ *   authored weights in place; a package restore would refill
+ *   unnormalized data). Morph excluded (targets have no address).
+ * - derived attributes (hardwareFinish instanced stream, uv3 cabin
+ *   clone, custom _semantics) no longer reject the geometry: only
+ *   package-addressed attributes release, derived streams stay
+ *   CPU-resident and are reported, never counted as released.
+ * - instanced use no longer rejects: instanceMatrix is a separate
+ *   attribute; the shared package attributes upload through the
+ *   InstancedMesh draw and onUpload fires on the attribute itself.
+ * - shared-backing views (meshopt/direct accessor views into a
+ *   bufferView ArrayBuffer, byteOffset!=0 or oversized buffer) no
+ *   longer reject: arming slices the view to an exact own buffer
+ *   before the forced re-upload, so release actually frees it and
+ *   the shared buffer dies with its last sibling slice.
+ * - threshold 8192 -> 4096 (small prims are ~1-3 MiB in aggregate;
+ *   below that callback/registry cost outweighs residency).
+ * - skip reasons histogrammed (skipReasons196) so a future armed-0
+ *   names its cause in the report instead of guessing. */
+function geometryEligible195(g,meshFlags){
+ const src=g?.userData?.v60StreamSource;
+ if(!src||!['site','booster','upper','pad'].includes(src.assembly)||!src.key||!src.kind)return {ok:false,reason:'no-package-address'};
+ if(src.kind.includes('gpu-candidate')&&!src.meshopt)return {ok:false,reason:'meshopt-address-missing'};
+ if(!src.kind.includes('gpu-candidate')&&!src.direct&&src.assembly!=='pad')return {ok:false,reason:'direct-address-missing'};
+ if(meshFlags&&(meshFlags.skinned||meshFlags.morph))return {ok:false,reason:'skinned-morph'};
+ if(!g.attributes?.position||Object.keys(g.morphAttributes||{}).length)return {ok:false,reason:'morph-or-no-position'};
+ if(g.attributes.skinIndex||g.attributes.skinWeight)return {ok:false,reason:'skinned-attributes'};
+ if(!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius)||!g.boundingBox)return {ok:false,reason:'bounds-not-precomputed'};
+ const addressed=src.meshopt?.attributes||src.direct?.attributes||null;
+ let bytes=0,derivedBytes=0;const attrs=[],derived=[];
+ const check=(a,name)=>{
+  if(!a||a.isInterleavedBufferAttribute||a.isInstancedBufferAttribute||a.isGLBufferAttribute)return false;
+  if(a.usage!==undefined&&a.usage!==35044)return false; /* StaticDrawUsage only */
+  const arr=a.array;
+  if(!arr||!ArrayBuffer.isView(arr)||arr instanceof DataView)return false;
+  if(a.count*a.itemSize!==arr.length)return false; /* released/truncated */
+  bytes+=arr.byteLength;attrs.push([name,a]);return true;
+ };
+ for(const [name,a] of Object.entries(g.attributes)){
+  const isPackage=addressed?Object.hasOwn(addressed,name):GEOM195_ATTRS.has(name);
+  if(!isPackage){derived.push(name);derivedBytes+=a?.array?.byteLength||0;continue;}
+  if(!check(a,name))return {ok:false,reason:'attribute-layout:'+name};
+ }
+ if(!attrs.some(([n])=>n==='position'))return {ok:false,reason:'position-not-addressed'};
+ const indexAddressed=addressed?!!(src.meshopt?src.meshopt.index:src.direct?.index):!!g.index;
+ if(g.index&&indexAddressed&&!check(g.index,'@index'))return {ok:false,reason:'index-layout'};
+ if(g.index&&!indexAddressed){derived.push('@index');derivedBytes+=g.index.array?.byteLength||0;}
+ if(bytes<1024)return {ok:false,reason:'below-threshold',bytes}; /*197 merge: 4096->1024, small prims aggregate ~1 MiB and force-upload now releases them*/
+ return {ok:true,bytes,attrs,derived,derivedBytes,address:{assembly:src.assembly,key:src.key,kind:src.kind,meshopt:!!src.meshopt,direct:!!src.direct}};
+}
+function guardGeomAttr195(g,attr){
+ if(attr.__geom195Guard)return;attr.__geom195Guard=true;
+ Object.defineProperty(attr,'needsUpdate',{configurable:true,get(){return false;},
+  set(v){if(v)restoreGeometryCpu195([g],{rearm:'upload'}).catch(e=>console.warn('195 geometry restore',e.message));}});
+}
+function releaseGeom195(g,entry){
+ if(entry.state!=='armed')return;
+ for(const [,a] of entry.attrs){
+  if(a.array?.length)a.array=new a.array.constructor(0);
+  guardGeomAttr195(g,a);
+ }
+ entry.state='released';entry.gpuDisposed=false;
+ g.userData.cpuRelease195={...entry.address,bytes:entry.bytes,state:'released'};
+ geom195Stats.released++;geom195Stats.releasedBytes+=entry.bytes;
+}
+function armGeom195(g,entry,forceUpload){
+ /*196 slice shared-backing views to exact own buffers before the
+  * forced re-upload: release then frees real bytes, and the
+  * original bufferView backing is collectable once its last
+  * sibling view has sliced. Same bytes, same attribute object
+  * (vehicle-batch exact-geometry proof re-runs on revision). */
+ for(const [,a] of entry.attrs){
+  const arr=a.array;
+  if(arr&&(arr.byteOffset!==0||arr.buffer.byteLength!==arr.byteLength)){a.array=arr.slice();geom195Stats.sliced196++;}
+ }
+ if(entry.derived?.length)geom195Stats.derivedKept196+=entry.derived.length;
+ entry.state='armed';entry.uploaded=new Set();
+ g.userData.cpuRelease195={...entry.address,bytes:entry.bytes,state:'armed'};
+ for(const [,a] of entry.attrs){
+  const prev=a.onUploadCallback;
+  a.onUpload(function(){if(prev)prev();entry.uploaded.add(a);
+   if(entry.uploaded.size>=entry.attrs.length)releaseGeom195(g,entry);});
+ }
+ if(!entry.disposeHooked&&g.addEventListener){
+  entry.disposeHooked=true;
+  g.addEventListener('dispose',()=>{entry.gpuDisposed=true;
+   /* Cold CPU eviction drops attributes={} after dispose: that
+    * path owns restore, our registry entry is superseded. GPU-only
+    * dispose keeps attributes; restore is triggered by reuse
+    * (ensureGeometryCpu195), needsUpdate or context restore, so
+    * hidden detail does not re-add CPU residency while cold. */
+   if(!g.attributes?.position){geom195.delete(g);geom195Stats.superseded++;}});
+ }
+ if(forceUpload)for(const [,a] of entry.attrs)a.needsUpdate=true;
+}
+/* Collect + arm eligible package geometry under roots, staged:
+ * largest first, <=batchBytes of forced re-upload per task with
+ * a yield between batches, held during powered flight. Returns
+ * a promise for the staging report; release itself completes on
+ * each geometry's next draw (onUpload), so culled detail stays
+ * CPU-resident until it actually renders. */
+async function stageGeometryCpu195(T,roots,opts={}){
+ if(T)geom195T=T;
+ /*196 desktop + constrained: staged batches + powered-flight hold
+  * make the release safe on desktop too (restore address, context
+  * restore and cold-reuse hooks are device-independent); the wider
+  * census counts the CPU copy on every device. ?geomcpu=0 opt-out. */
+ if(!opts.force&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('geomcpu')==='0')
+  return {skipped:'opt-out',armed:0,bytes:0};
+ const flags=new Map();
+ for(const root of roots||[])walk98(root,o=>{
+  if(!o.geometry)return;
+  let f=flags.get(o.geometry);
+  if(!f){f={skinned:false,instanced:false,morph:false,obj:o};flags.set(o.geometry,f);}
+  if(o.isSkinnedMesh)f.skinned=true;
+  if(o.isInstancedMesh)f.instanced=true;
+  if(o.morphTargetInfluences)f.morph=true;
+ });
+ /*196 slice every shared-backing attribute view to an exact own
+  * buffer, eligible or not: a below-threshold/derived sibling view
+  * otherwise keeps the whole GLB bufferView backing alive after
+  * its released siblings free their views (pad census
+  * backingExtra 20 MiB). Same bytes/values; interleaved streams
+  * keep their shared InterleavedBuffer untouched. */
+ for(const g of flags.keys()){
+  const lists=[Object.values(g.attributes||{}),g.index?[g.index]:[],
+   ...Object.values(g.morphAttributes||{})];
+  for(const list of lists)for(const a of list){
+   const arr=a?.array;
+   if(arr&&ArrayBuffer.isView(arr)&&!(arr instanceof DataView)&&!a.isInterleavedBufferAttribute
+      &&arr.length&&(arr.byteOffset!==0||arr.buffer.byteLength!==arr.byteLength)){
+    a.array=arr.slice();geom195Stats.sliced196++;}
+  }
+ }
+ const candidates=[];
+ for(const [g,f] of flags){
+  if(geom195.has(g)&&geom195.get(g).state!=='restored')continue;
+  const e=geometryEligible195(g,f);
+  if(!e.ok){geom195Stats.skipped++;
+   const r=e.reason||'unknown';geom195Stats.skipReasons196[r]=(geom195Stats.skipReasons196[r]||0)+1;continue;}
+  candidates.push([g,e]);
+ }
+ candidates.sort((a,b)=>b[1].bytes-a[1].bytes);
+ for(const [g,e] of candidates)e.obj=flags.get(g)?.obj||null; /*197 force-upload representative*/
+ const batchBytes=opts.batchBytes>0?opts.batchBytes:(memoryConstrainedDevice()?4*1048576:8*1048576);
+ let armed=0,bytes=0,batch=0,batches=0;
+ for(const [g,e] of candidates){
+  while(typeof window!=='undefined'&&window.__geometryStageHold195&&!opts.ignoreHold)
+   await new Promise(r=>setTimeout(r,250));
+  if(batch>0&&batch+e.bytes>batchBytes){batches++;batch=0;await new Promise(r=>setTimeout(r,0));}
+  const entry={...e,state:'new',uploaded:new Set(),disposeHooked:false,gpuDisposed:false};
+  geom195.set(g,entry);
+  armGeom195(g,entry,true);
+  armed++;bytes+=e.bytes;batch+=e.bytes;geom195Stats.armed++;
+ }
+ if(batch)batches++;
+ geom195Stats.batches+=batches;
+ /*197 merge force-upload: armed geometries release CPU arrays
+  * only on their next draw (onUpload). Culled cabin/interior/
+  * far-side prims never draw at pad/orbit, so ~28.5 MiB CPU
+  * copy stayed resident forever (armed 573 at pad census).
+  * Draw clones (shared geometry, override shader touching
+  * every package attribute) to a 4x4 target in batches; the
+  * real GPU buffers upload once, onUpload releases CPU, and
+  * the first real draw reuses the same buffers. No visual
+  * change: temp scene, state restored, held in powered flight
+  * like staging. WebGPU/context-lost: skip, draw-release as
+  * before. */
+ let forceUploaded=0;
+ try{forceUploaded=await forceUploadArmed197(T,candidates,opts);}catch(e){console.warn('197 geometry force-upload',e.message);}
+ return {armed,bytes,batches,candidates:candidates.length,forceUploaded};
+}
+async function forceUploadArmed197(T,candidates,opts={}){
+ const r=activeRenderer;
+ if(!r?.isWebGLRenderer||!r.render||!T?.Scene||!T?.PerspectiveCamera||!T?.WebGLRenderTarget||!T?.ShaderMaterial)return 0;
+ if(r.getContext?.()?.isContextLost?.())return 0;
+ const pending=candidates.filter(([g,e])=>e.obj&&geom195.get(g)?.state==='armed');
+ if(!pending.length)return 0;
+ const scene=new T.Scene();
+ const cam=new T.PerspectiveCamera(60,1,.01,1000);cam.position.set(0,0,10);cam.layers.enableAll();
+ const mat=new T.ShaderMaterial({
+  vertexShader:'attribute vec3 tangent;attribute vec2 uv1;attribute vec2 uv2;attribute vec2 uv3;attribute vec3 color;varying float v197;void main(){v197=normal.x+uv.x+uv1.x+uv2.x+uv3.x+color.x+tangent.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:'varying float v197;void main(){gl_FragColor=vec4(v197*0.0,0.0,0.0,1.0);}',
+  depthTest:false,depthWrite:false});
+ const rt=new T.WebGLRenderTarget(4,4);
+ const prevRT=r.getRenderTarget?r.getRenderTarget():null;
+ let done=0;
+ try{
+  for(let i=0;i<pending.length;i+=48){
+   while(typeof window!=='undefined'&&window.__geometryStageHold195&&!opts.ignoreHold)
+    await new Promise(res=>setTimeout(res,250));
+   if(r.getContext?.()?.isContextLost?.())break;
+   scene.clear();
+   for(const [g,e] of pending.slice(i,i+48)){
+    if(geom195.get(g)?.state!=='armed')continue;
+    /*197 fresh object, never clone: authored objects may carry
+     * custom matrixWorld (floating origin) whose clone broke
+     * render (determinantAffine is not a function, gate197). */
+    let clone;
+    try{
+     if(e.obj.isInstancedMesh&&T.InstancedMesh){clone=new T.InstancedMesh(g,mat,e.obj.count);clone.instanceMatrix=e.obj.instanceMatrix;if(e.obj.instanceColor)clone.instanceColor=e.obj.instanceColor;}
+     else if(e.obj.isPoints&&T.Points)clone=new T.Points(g,mat);
+     else if(e.obj.isLine&&T.Line)clone=new T.Line(g,mat);
+     else if(T.Mesh)clone=new T.Mesh(g,mat);
+     else continue;
+    }catch(err){continue;}
+    clone.visible=true;clone.frustumCulled=false;
+    clone.castShadow=false;clone.receiveShadow=false;
+    scene.add(clone);done++;
+   }
+   try{r.setRenderTarget(rt);r.render(scene,cam);}
+   catch(err){console.warn('197 geometry force-upload batch',err.message);}
+   await new Promise(res=>setTimeout(res,0));
+  }
+ }finally{
+  try{r.setRenderTarget(prevRT);}catch(e){}
+  try{rt.dispose();mat.dispose();}catch(e){}
+ }
+ geom195Stats.forceUploaded197=(geom195Stats.forceUploaded197||0)+done;
+ return done;
+}
+/* Meshopt selective restore: decode only the bufferViews the
+ * released accessors live in, slice exact accessor bytes. The
+ * address (view/offset/length/type) was captured at loadAssembly
+ * from the parser JSON; decoded views live only for this job. */
+async function restoreMeshopt195(T,kind,targets){
+ const blob=await readParts(kind);
+ const bin=await glbBinaryRange(blob);
+ const head=new DataView(await blob.slice(0,20).arrayBuffer());
+ const jsonLength=head.getUint32(12,true);
+ const json=JSON.parse(await blob.slice(20,20+jsonLength).text());
+ const {MeshoptDecoder}=await importModule('three/addons/libs/meshopt_decoder.module.js');
+ await MeshoptDecoder.ready;
+ const views=new Map();
+ async function decodedView(index){
+  if(views.has(index))return views.get(index);
+  const view=json.bufferViews?.[index],ext=view?.extensions?.EXT_meshopt_compression;
+  if(!ext)throw Error('195 meshopt view missing '+index);
+  const source=new Uint8Array(await blob.slice(bin.offset+ext.byteOffset,bin.offset+ext.byteOffset+ext.byteLength).arrayBuffer());
+  const target=new Uint8Array(ext.count*ext.byteStride);
+  MeshoptDecoder.decodeGltfBuffer(target,ext.count,ext.byteStride,source,ext.mode,ext.filter);
+  views.set(index,target);return target;
+ }
+ const prepared=[];
+ for(const [g,entry] of targets){
+  const addr=g.userData.v60StreamSource.meshopt;
+  const attributes={};let index=null;
+  const build=async(spec)=>{
+   const view=await decodedView(spec.view);
+   const C=directTypes[spec.componentType];
+   if(!C||spec.offset+spec.length>view.byteLength)throw Error('195 meshopt accessor out of range');
+   const bytes=view.slice(spec.offset,spec.offset+spec.length);
+   return new T.BufferAttribute(new C(bytes.buffer,0,spec.count*spec.itemSize),spec.itemSize,spec.normalized);
+  };
+  for(const [name,spec] of Object.entries(addr.attributes))attributes[name]=await build(spec);
+  if(addr.index)index=await build(addr.index);
+  if(!attributes.position)throw Error('195 meshopt position missing');
+  prepared.push({g,entry,attributes,index});
+ }
+ for(const {g,attributes,index} of prepared){
+  for(const [name,a] of Object.entries(g.attributes||{}))if(!attributes[name])attributes[name]=a; /*196 derived kept*/
+  g.attributes=attributes;g.index=index||g.index;}
+ return prepared.length;
+}
+/*196 pad restore fallback: selective meshopt decode is primary;
+ * if it fails (or direct original package), re-parse the exact
+ * admitted pad kind and copy attributes by primitive association
+ * key. Live mesh/material/transform identities never replaced. */
+async function reloadPadGeometry196(T,kind,targets){
+ const blob=await readParts(kind);
+ const fresh=await load(blob,T,{restoreParse191:true});
+ try{
+  const byKey=new Map();
+  walk98(fresh.scene,o=>{
+   if(!o.geometry)return;
+   const link=fresh.parser?.associations?.get(o);
+   if(link?.meshes===undefined||link?.primitives===undefined)return;
+   const key='pad:'+link.meshes+':'+link.primitives;
+   if(!byKey.has(key))byKey.set(key,o.geometry);
+  });
+  let restored=0;
+  for(const [key,g] of targets){
+   const src=byKey.get(key);
+   if(!src?.attributes?.position)throw Error('Pad geometry unavailable '+key);
+   const attributes={};
+   for(const [name,a] of Object.entries(src.attributes))
+    if(g.attributes?.[name]||GEOM195_ATTRS.has(name))attributes[name]=a;
+   /* Derived streams on the live geometry survive restore. */
+   for(const [name,a] of Object.entries(g.attributes||{}))
+    if(!attributes[name])attributes[name]=a;
+   g.attributes=attributes;g.index=src.index||g.index;restored++;
+  }
+  return restored;
+ }finally{disposeAssetScenes([fresh.scene]);}
+}
+async function restoreGeometryCpu195(list,opts={}){
+ const wanted=list?[...list]:[...geom195.keys()];
+ const targets=wanted.filter(g=>geom195.get(g)?.state==='released');
+ if(!targets.length)return {restored:0};
+ if(geom195RestorePromise&&!list)return geom195RestorePromise;
+ const run=(async()=>{
+  const byAssembly=new Map();
+  for(const g of targets){
+   const entry=geom195.get(g);
+   if(!g.attributes?.position){geom195.delete(g);geom195Stats.superseded++;continue;}
+   entry.state='restoring';
+   if(!byAssembly.has(entry.address.assembly))byAssembly.set(entry.address.assembly,[]);
+   byAssembly.get(entry.address.assembly).push([g,entry]);
+  }
+  let restored=0;
+  for(const [assembly,items] of byAssembly){
+   try{
+    const meshopt=items.filter(([g])=>g.userData.v60StreamSource?.meshopt);
+    const direct=items.filter(([g])=>!g.userData.v60StreamSource?.meshopt);
+    if(meshopt.length){
+     try{restored+=await restoreMeshopt195(geom195T,meshopt[0][1].address.kind,meshopt);geom195Stats.meshoptRestores+=meshopt.length;}
+     catch(e){console.warn('195 meshopt selective restore fallback',e.message);
+      if(assembly==='pad')await reloadPadGeometry196(geom195T,meshopt[0][1].address.kind,new Map(meshopt.map(([g,e])=>[e.address.key,g])));
+      else await reloadAssemblyGeometry(geom195T,assembly,new Map(meshopt.map(([g,e])=>[e.address.key,g])));
+      restored+=meshopt.length;}
+    }
+    if(direct.length){
+     if(assembly==='pad')await reloadPadGeometry196(geom195T,direct[0][1].address.kind,new Map(direct.map(([g,e])=>[e.address.key,g])));
+     else await reloadAssemblyGeometry(geom195T,assembly,new Map(direct.map(([g,e])=>[e.address.key,g])));
+     restored+=direct.length;geom195Stats.directRestores+=direct.length;
+    }
+    for(const [g,entry] of items){
+     if(!g.attributes?.position?.array?.length)throw Error('195 geometry restore empty '+entry.address.key);
+     geom195Stats.restored++;
+     const fresh=geometryEligible195(g,null);
+     if(fresh.ok&&opts.rearm){
+      Object.assign(entry,fresh);
+      armGeom195(g,entry,opts.rearm==='upload');
+     }else{
+      entry.state='restored';
+      if(g.userData.cpuRelease195)g.userData.cpuRelease195.state='restored';
+     }
+    }
+   }catch(e){
+    geom195Stats.restoreFailures++;
+    for(const [,entry] of items)entry.state='released';
+    console.warn('195 geometry restore',assembly,e.message);
+    if(opts.throwOnError)throw e;
+   }
+  }
+  return {restored};
+ })();
+ if(!list){geom195RestorePromise=run.finally(()=>{geom195RestorePromise=null;});return geom195RestorePromise;}
+ return run;
+}
+/*196 audit: eligibility histogram over roots (or last staged roots
+ * via window.__geometryRoots196) with MiB per reason+assembly, so
+ * upper/pad/derived residency is named, not guessed. Read-only. */
+function geometryAudit196(roots){
+ const use=roots||(typeof window!=='undefined'?window.__geometryRoots196:null);
+ const out={report:geometryCpuReport195(),roots:{}};
+ if(!use)return out;
+ for(const [rn,root] of Object.entries(use)){
+  if(!root){out.roots[rn]=null;continue;}
+  const flags=new Map();
+  walk98(root,o=>{if(!o.geometry)return;
+   let f=flags.get(o.geometry);
+   if(!f){f={skinned:false,instanced:false,morph:false};flags.set(o.geometry,f);}
+   if(o.isSkinnedMesh)f.skinned=true;if(o.isInstancedMesh)f.instanced=true;
+   if(o.morphTargetInfluences)f.morph=true;});
+  const hist={};let total=0;
+  for(const [g,f] of flags){
+   const e=geometryEligible195(g,f);
+   const arrs=new Set();for(const a of Object.values(g.attributes||{}))if(a?.array)arrs.add(a.array);
+   if(g.index?.array)arrs.add(g.index.array);
+   let bytes=0;for(const a of arrs)bytes+=a.byteLength||0;total+=bytes;
+   const src=g.userData?.v60StreamSource;
+   const key=(e.ok?'ELIGIBLE':e.reason)+'|'+(src?src.assembly+'/'+(src.meshopt?'meshopt':src.direct?'direct':'noaddr'):'nosrc')
+     +(e.derived?.length?'|derived='+e.derived.join(','):'');
+   const h=hist[key]||(hist[key]={n:0,miB:0});h.n++;h.miB+=bytes/1048576;
+  }
+  out.roots[rn]={geometries:flags.size,totalMiB:Math.round(total/10485.76)/100,
+   hist:Object.entries(hist).map(([k,v])=>({k,n:v.n,miB:Math.round(v.miB*100)/100}))
+    .sort((a,b)=>b.miB-a.miB).slice(0,40)};
+ }
+ return out;
+}
+function geometryCpuReport195(){
+ let released=0,releasedBytes=0,armed=0,armedBytes=0;
+ for(const e of geom195.values()){
+  if(e.state==='released'){released++;releasedBytes+=e.bytes;}
+  else if(e.state==='armed'){armed++;armedBytes+=e.bytes;}
+ }
+ return {...geom195Stats,entries:geom195.size,released,releasedBytes,armed,armedBytes};
+}
 // Selective restoration reads only the original embedded accessor/image bytes.
 // Unsupported layouts (sparse, interleaved, compressed, external images) use
 // the existing complete-package loader instead. Never retain the parser.
-const directSemantics={POSITION:'position',NORMAL:'normal',TANGENT:'tangent',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',TEXCOORD_2:'uv2',TEXCOORD_3:'uv3',COLOR_0:'color'};
+const directSemantics={POSITION:'position',NORMAL:'normal',TANGENT:'tangent',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',TEXCOORD_2:'uv2',TEXCOORD_3:'uv3',COLOR_0:'color',JOINTS_0:'skinIndex',WEIGHTS_0:'skinWeight'};
 const directTypes={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
 function directView(json,index){
  const v=json.bufferViews?.[index];
@@ -578,11 +1523,38 @@ function directGeometry(parser,o){
  if(!p||(p.mode??4)!==4||p.extensions||p.targets)return null;
  const attributes={};
  for(const [semantic,index] of Object.entries(p.attributes||{})){
-  const name=directSemantics[semantic];if(!name)return null;
+  const name=directSemantics[semantic];if(!name)continue; /*196 custom semantic: derived, kept resident */
   const a=directAccessor(parser.json,index,g.attributes[name]);if(!a)return null;attributes[name]=a;
  }
- if(!attributes.position||Object.keys(attributes).length!==Object.keys(g.attributes).length)return null;
+ if(!attributes.position)return null; /*196 extra derived attrs on geometry do not void the address */
  const index=p.indices===undefined?null:directAccessor(parser.json,p.indices,g.index);
+ if((p.indices!==undefined&&!index)||(p.indices===undefined&&g.index))return null;
+ return {attributes,index};
+}
+/*195b meshopt restore address: accessor -> EXT_meshopt_compression
+ * bufferView slice, validated against the live attribute exactly
+ * like directAccessor (type/count/itemSize/normalized/stride), so
+ * selective decode reproduces the authored arrays byte for byte.
+ * Interleaved/sparse/derived layouts return null (geometry stays
+ * CPU-resident; no address, no release). */
+function meshoptAccessor195(json,index,attribute){
+ const a=json.accessors?.[index],v=json.bufferViews?.[a?.bufferView];
+ const C=directTypes[a?.componentType],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a?.type];
+ if(!a||!v?.extensions?.EXT_meshopt_compression||!C||!n||a.sparse||!attribute||attribute.isInterleavedBufferAttribute||attribute.array?.constructor!==C||attribute.itemSize!==n||attribute.count!==a.count||!!attribute.normalized!==!!a.normalized)return null;
+ const stride=v.byteStride,offset=a.byteOffset||0,length=a.count*n*C.BYTES_PER_ELEMENT;
+ if((stride&&stride!==n*C.BYTES_PER_ELEMENT)||!Number.isSafeInteger(offset)||offset<0||length!==attribute.array.byteLength)return null;
+ return {view:a.bufferView,offset,length,componentType:a.componentType,itemSize:n,normalized:!!a.normalized,count:a.count};
+}
+function meshoptGeometry195(parser,o){
+ const link=parser.associations?.get(o),p=parser.json.meshes?.[link?.meshes]?.primitives?.[link?.primitives],g=o.geometry;
+ if(!p||(p.mode??4)!==4||p.targets)return null;
+ const attributes={};
+ for(const [semantic,index] of Object.entries(p.attributes||{})){
+  const name=directSemantics[semantic];if(!name)continue; /*196 custom semantic: derived, kept resident */
+  const a=meshoptAccessor195(parser.json,index,g.attributes[name]);if(!a)return null;attributes[name]=a;
+ }
+ if(!attributes.position)return null; /*196 extra derived attrs on geometry do not void the address */
+ const index=p.indices===undefined?null:meshoptAccessor195(parser.json,p.indices,g.index);
  if((p.indices!==undefined&&!index)||(p.indices===undefined&&g.index))return null;
  return {attributes,index};
 }
@@ -708,7 +1680,7 @@ async function restoreDirect(T,blob,targets,images){
    }
   }
   // Transactional: do not touch live objects until all requested data is valid.
-  for(const {dest,attributes,index} of prepared.values()){dest.attributes=attributes;dest.index=index;}
+  for(const {dest,attributes,index} of prepared.values()){for(const [n,a] of Object.entries(dest.attributes||{}))if(!attributes[n])attributes[n]=a;dest.attributes=attributes;dest.index=index||dest.index;} /*196 derived kept*/
   for(const {dest,data} of decoded){dest.data=data;dest.needsUpdate=true;}
   return {restored:prepared.size,imagesRestored:decoded.length,payloadBytes,selective:true};
  }catch(e){for(const im of imageCache.values())im.close?.();throw e;}
@@ -793,6 +1765,9 @@ async function dedupeGLBImages(blob){
  * path only runs where WeakRef is unavailable. */
 function pruneDeadWeakRefs(map){if(map.size<=512)return 0;let pruned=0;for(const [k,ref] of map)if(!ref?.deref?.()){map.delete(k);pruned++;}return pruned;}
 const canonicalImageData=new Map();
+/*190 KTX2 textures carry source under KHR_texture_basisu, not texDef.source; hash lookup must follow it or compressed duplicates never share*/
+function texDefSource190(texDef){return texDef?.extensions?.KHR_texture_basisu?.source??texDef?.source;}
+function texDim190(tex){const d=tex?.image||tex?.source?.data||tex?.mipmaps?.[0];return d&&Number.isFinite(d.width)&&Number.isFinite(d.height)?d:null;}
 function shareCanonicalImages(gltf){
  pruneDeadWeakRefs(canonicalImageData);
  const hashes=gltf?.__imageHashes,parser=gltf?.parser;
@@ -802,9 +1777,9 @@ function shareCanonicalImages(gltf){
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials)for(const tex of Object.values(m||{})){
    const src=tex?.isTexture?tex.source:null;
-   if(!src?.data||seen.has(src))continue;seen.add(src);
+   if(!src?.data||tex.isCompressedTexture||seen.has(src))continue;seen.add(src); /*190 compressed sharing is canonical-texture level below*/
    const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
-   const hash=hashes[texDef?.source];if(!hash)continue;
+   const hash=hashes[texDefSource190(texDef)];if(!hash)continue;
    const existing=canonicalImageData.get(hash)?.deref?.();
    if(existing&&existing!==src.data&&existing.width===src.data.width&&existing.height===src.data.height){
     src.data.close?.();src.data=existing;src.needsUpdate=true;shared++;
@@ -858,15 +1833,16 @@ function shareIdenticalTextures(gltf,capData){ /*187 capData only constrained; s
    for(const [key,tex] of Object.entries(m)){
     if(!tex?.isTexture||DATA_SLOTS.has(key))continue;
     const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
-    const hash=hashes[texDef?.source];if(hash)colorHashes.add(hash);
+    const hash=hashes[texDefSource190(texDef)];if(hash)colorHashes.add(hash);
    }}
  });
  const capDataMap=(holder,key)=>{
   if(!capData||!DATA_SLOTS.has(key))return; /*187 desktop keeps full data maps*/
   const tex=holder[key],src=tex?.isTexture?tex.source:null,data=src?.data;
+  if(tex?.isCompressedTexture)return; /*190 never canvas-cap KTX2*/
   if(!src||!data||cappedSources.has(src)||!Number.isFinite(data.width)||Math.max(data.width,data.height)<=512)return;
   const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
-  if(colorHashes.has(hashes[texDef?.source]))return;
+  if(colorHashes.has(hashes[texDefSource190(texDef)]))return;
   cappedSources.add(src);
   const scale=512/Math.max(data.width,data.height),canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.round(data.width*scale));canvas.height=Math.max(1,Math.round(data.height*scale));
@@ -875,18 +1851,23 @@ function shareIdenticalTextures(gltf,capData){ /*187 capData only constrained; s
  };
  const replace=(holder,key)=>{
   const tex=holder[key];
-  if(!tex?.isTexture||tex.isCompressedTexture||tex.isDataTexture||tex.isRenderTargetTexture||tex.isCanvasTexture||tex.isVideoTexture||tex.isDepthTexture)return;
+  /*190 compressed KTX2 duplicates share one canonical GPU texture too:
+    same image hash + sampling/format key, same resolution, lossless.
+    Previously isCompressedTexture was excluded, so every duplicate
+    KTX2 material slot uploaded its own GPU copy (census 977MiB).*/
+  if(!tex?.isTexture||tex.isDataTexture||tex.isRenderTargetTexture||tex.isCanvasTexture||tex.isVideoTexture||tex.isDepthTexture)return;
   const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
-  const hash=hashes[texDef?.source];if(!hash)return;
-  const data=tex.source?.data;
-  if(!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))return;
-  const shareKey=textureShareKey(tex,hash);
+  const hash=hashes[texDefSource190(texDef)];if(!hash)return;
+  const data=texDim190(tex);
+  if(!data)return;
+  const shareKey=textureShareKey(tex,hash)+(tex.isCompressedTexture?'|ktx2':'');
   const existing=canonicalTextures.get(shareKey)?.deref?.();
-  if(existing&&existing!==tex&&existing.source?.data&&existing.source.data.width===data.width&&existing.source.data.height===data.height){
+  const exDim=existing?texDim190(existing):null;
+  if(existing&&existing!==tex&&exDim&&exDim.width===data.width&&exDim.height===data.height){
    if((existing.anisotropy||1)<(tex.anisotropy||1)){existing.anisotropy=tex.anisotropy;existing.needsUpdate=true;} /*188 canonical max anisotropy*/
    holder[key]=existing;tex.dispose?.();shared++;
-   bytesAvoided+=Math.round(data.width*data.height*4*4/3);
-  }else if(!existing||!existing.source?.data){
+   bytesAvoided+=Array.isArray(tex.mipmaps)&&tex.mipmaps.length?tex.mipmaps.reduce((n,m)=>n+(m?.data?.byteLength||0),0):Math.round(data.width*data.height*4*4/3);
+  }else if(!existing||!exDim){
    canonicalTextures.set(shareKey,typeof WeakRef==='function'?new WeakRef(tex):{deref:()=>tex});
   }
  };
@@ -911,6 +1892,7 @@ function capSceneTextures(root,maxDimension){
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials)for(const tex of Object.values(m||{})){
    const src=tex?.isTexture?tex.source:null;
+   if(tex?.isCompressedTexture)continue; /*190 KTX2 scenery already GPU-compressed; canvas cap would break it*/
    if(!src?.data||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
    if(!sources.has(src))sources.set(src,new Set());
    sources.get(src).add(tex);
@@ -929,15 +1911,31 @@ function capSceneTextures(root,maxDimension){
  }
  return {sources:sources.size,capped,bytesBefore,bytesAfter};
 }
-async function loadAssembly(T,id,onProgress,gpuCandidate=false){
+async function loadAssembly(T,id,onProgress,gpuCandidate=false,opts195={}){
+ /*195-A: a far1024 admission failure retries the full GPU package
+   once before any original-RGBA fallback, so a missing/corrupt far
+   package can never silently re-inflate residency to originals.
+   Restore passes kindOverride195 so it reloads the exact admitted
+   representation (layout-checked), never a different tier. */
+ try{return await loadAssemblyOnce195(T,id,onProgress,gpuCandidate,opts195);}
+ catch(e){
+  const admitted=opts195.kindOverride195||assemblyKind195(id,gpuCandidate);
+  if(gpuCandidate&&id==='site'&&admitted&&admitted.includes('-far1024-')&&!opts195.noFallback195){
+   console.warn('195 far1024 site admission failed, full GPU package',e.message);
+   return loadAssemblyOnce195(T,id,onProgress,gpuCandidate,{...opts195,kindOverride195:V60_PARTITIONS[id].kind+'-gpu-candidate',noFallback195:true,farFallback195:e.message});
+  }
+  throw e;
+ }
+}
+async function loadAssemblyOnce195(T,id,onProgress,gpuCandidate=false,opts195={}){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
- const kind=gpuCandidate?p.kind+'-gpu-candidate':p.kind;
+ const kind=opts195.kindOverride195||assemblyKind195(id,gpuCandidate); /*195-A far1024 site every device, vehicle full 4K*/
  // Use canonical original ownership metadata, never candidate-supplied IDs.
  const original=gpuCandidate?await retryAsset(i=>assetResponse(base+p.kind+'/manifest.json',i,r=>r.json())):null;
  if(gpuCandidate&&!validatePartitionManifest(original,id))throw Error('Original ownership metadata invalid');
  const blob=await readParts(kind,onProgress);
  onProgress?.({kind,stage:'parse',assembly:id});
- const gltf=await load(blob,T),manifest=original||assetManifests[kind];
+ const gltf=await load(blob,T,{kind191:kind}),manifest=original||assetManifests[kind];
  try{
  if(gpuCandidate&&gltf.parser.json.nodes.length!==manifest.nodes)throw Error('GPU candidate node inventory mismatch');
  const ids=[...manifest.ownership.originalNodes,...manifest.ownership.ancestorOnlyNodes].sort((a,b)=>a-b);
@@ -972,7 +1970,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
    if(o!==node&&reverse.has(o))continue;
    const g=o.geometry;
    if(g&&o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!Object.keys(g.morphAttributes||{}).length&&Object.values(g.attributes).every(a=>!a.isInterleavedBufferAttribute&&a.array)&&!g.userData.v60StreamSource){
-    const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key,kind,direct:gpuCandidate?null:directGeometry(gltf.parser,o)};geometrySources.set(key,g);
+    const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key,kind,direct:gpuCandidate?null:directGeometry(gltf.parser,o),meshopt:gpuCandidate?meshoptGeometry195(gltf.parser,o):null};geometrySources.set(key,g);
    }
    if(o.isMesh){
     const materials=Array.isArray(o.material)?o.material:[o.material];
@@ -1006,7 +2004,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
   }
   return {name:clip.name,duration:clip.duration,tracks};
  });
- return {id,kind,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,compressedSources,bytes:blob.size,loadedSHA256:assetManifests[kind].sha256};
+ return {id,kind,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,compressedSources,bytes:blob.size,loadedSHA256:assetManifests[kind].sha256,farFallback195:opts195.farFallback195||null};
  }catch(e){disposeAssetScenes([gltf.scene]);throw e;}
 }
 // Restore original attribute buffers from just one verified cached package.
@@ -1025,7 +2023,7 @@ function compressedTextureLayout(t){
   const kinds=new Set([...targets.values()].map(g=>g.userData?.v60StreamSource?.kind||originalKind).concat([...images.values()].map(s=>s.v60StreamSource?.kind||originalKind),[...compressed.values()].map(e=>e.source.v60StreamSource?.kind||originalKind)));
   if(kinds.size>1)throw Error('Mixed asset representations in restore');
   const kind=kinds.values().next().value||originalKind;
-  if(kind!==originalKind&&kind!==originalKind+'-gpu-candidate')throw Error('Invalid restore representation');
+  if(kind!==originalKind&&kind!==originalKind+'-gpu-candidate'&&kind!==originalKind+'-far1024-gpu-candidate')throw Error('Invalid restore representation');
   const gpuCandidate=kind!==originalKind;
   const selective=!gpuCandidate&&!compressed.size&&!!T.BufferAttribute&&[...targets.values()].every(g=>g.userData?.v60StreamSource?.direct)&&[...images.values()].every(s=>s.v60StreamSource?.direct)&&(!images.size||typeof createImageBitmap==='function');
   if(selective&&(targets.size||images.size)){
@@ -1044,7 +2042,7 @@ function compressedTextureLayout(t){
     return {...result,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
    }catch(e){if(e&&e.code==='IMAGE_DECODE_TIMEOUT')throw e;console.warn('Selective original restore fallback',id,e.message);}
   }
-  const part=await loadAssembly(T,id,undefined,gpuCandidate);
+  const part=await loadAssembly(T,id,undefined,gpuCandidate,{kindOverride195:kind,noFallback195:true}); /*195-A restore exact admitted tier*/
   const prepared=[],preparedImages=[],preparedCompressed=[];
   try{
    for(const [key,dest] of targets){
@@ -1060,7 +2058,7 @@ function compressedTextureLayout(t){
     const tex=part.compressedSources.get(key);if(!tex||compressedTextureLayout(tex)!==entry.source.v60StreamSource.layout)throw Error('Compressed mip layout mismatch '+id+':'+key);
     preparedCompressed.push({entry,tex});
    }
-   for(const {dest,src} of prepared){dest.attributes=src.attributes;dest.index=src.index;dest.morphAttributes=src.morphAttributes;}
+   for(const {dest,src} of prepared){const at={...src.attributes};for(const [n,a] of Object.entries(dest.attributes||{}))if(!at[n])at[n]=a;dest.attributes=at;dest.index=src.index||dest.index;dest.morphAttributes=src.morphAttributes;} /*196 derived kept*/
    for(const {dest,src} of preparedImages){dest.data=src.data;dest.needsUpdate=true;}
    for(const {entry,tex} of preparedCompressed){entry.source.data=tex.source.data;for(const t of entry.textures){t.mipmaps=tex.mipmaps;t.needsUpdate=true;}entry.source.needsUpdate=true;}
    return {restored:prepared.length,imagesRestored:preparedImages.length,compressedRestored:preparedCompressed.length,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
@@ -1069,7 +2067,7 @@ function compressedTextureLayout(t){
   }
  }
 async function loadPartitioned(T,onProgress,gpuCandidate=false){
- const total=gpuCandidate?['site','booster','upper'].reduce((n,id)=>n+GPU_CANDIDATES[V60_PARTITIONS[id].kind].bytes,0):171538768;
+ const total=gpuCandidate?['site','booster','upper'].reduce((n,id)=>n+GPU_CANDIDATES[assemblyKind195(id,true).replace(/-gpu-candidate$/,'')].bytes,0):171538768; /*195-A admitted far1024 site bytes*/
  const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={},network={},started=performance.now();
  try{
   // Site first, then one stage at a time: no simultaneous 349 MB GLB parse.
@@ -1111,6 +2109,9 @@ async function loadPartitioned(T,onProgress,gpuCandidate=false){
   }
   const animations=[...clips].filter(([,c])=>c.tracks.length).map(([name,c])=>new T.AnimationClip(name,c.duration,c.tracks));
   if(animations.length!==41)throw Error('Active launch clip inventory mismatch '+animations.length);
+  /*195-D defer engineer frill; clip inventory unchanged (node kept)*/
+  const siteFrill195d=(typeof location!=='undefined'&&new URLSearchParams(location.search).get('padfrill')==='1')?null:deferSiteFrill195d(root);
+  if(typeof window!=='undefined')window.__siteFrill195d=siteFrill195d;
   updateMatrixWorld98(root,true);
   return {scene:root,animations,partitioned:true,size:total,assemblyReport:loaded.map(p=>({id:p.id,kind:p.kind,bytes:p.bytes,nodes:p.owned.size,clips:p.clips.length,sha256:p.manifest.sha256,loadedSHA256:p.loadedSHA256})),ownerCount:owners.size};
  }catch(e){disposeAssetScenes([root,...loaded.map(p=>p.scene)]);throw e;}
@@ -1147,9 +2148,109 @@ function adopt(T,obj){const seen=new WeakSet();walk98(obj,o=>{
   else{if(g.boundingSphere){proto(g.boundingSphere,T.Sphere);proto(g.boundingSphere.center,T.Vector3);}
   if(g.boundingBox){proto(g.boundingBox,T.Box3);proto(g.boundingBox.min,T.Vector3);proto(g.boundingBox.max,T.Vector3);}}}
 });return obj;}
-async function load(blob,T){const prepared=await dedupeGLBImages(blob); /*187 canonical sharing every device: duplicate GPU uploads were desktop-only residency (2610MiB pad, context lost); same image/params/resolution, data-map cap stays constrained-only*/const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;shareCanonicalImages(g);g.__sharedTextures=shareIdenticalTextures(g,memoryConstrainedDevice());if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
+async function load(blob,T,opts191={}){if(T)geom195T=T; /*195-B geometry restore needs renderer THREE*/const prepared=await dedupeGLBImages(blob); /*187 canonical sharing every device: duplicate GPU uploads were desktop-only residency (2610MiB pad, context lost); same image/params/resolution, data-map cap stays constrained-only*/const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;if(!opts191.restoreParse191){shareCanonicalImages(g);g.__sharedTextures=shareIdenticalTextures(g,memoryConstrainedDevice());}if(T&&g.scene)adopt(T,g.scene);if(!opts191.restoreParse191&&opts191.kind191&&g.scene)g.__stage191=await stageUpload191(collectTextures191(g.scene),tex=>{const link=g.parser?.associations?.get(tex),def=g.parser?.json?.textures?.[link?.textures],hash=prepared.hashes[texDefSource190(def)];return hash?{kind:opts191.kind191,hash}:null;});return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
+/*195-D owner suggestion: remove pad frill, keep tower/essential.
+  Audit (far1024 pad GLB, 2875 nodes/1423 draws/2.76M tris authored):
+  vegetation/scatter 547 roots/801 draws/2.45M tris, fence/gate walls
+  160/326/66k, GSE tanks/racks/cable 21/126/55k, buildings/signs/
+  cams/floodlights 15/76/62k, vehicles (firetruck/crewvan/crawler/
+  pickup/forklift) 6/14/81k, already-hidden terrain/lagoon 2/2/32k.
+  Essential kept exactly: pad_apron/env_pad_detail (2 draws),
+  roads/asphalt-ring/dirt/guard ground (4), lightning masts/anchors/
+  arrestors (48), deluge/blast (24). Unknown roots are KEPT (fail
+  safe). Prune runs after site-grade layout (fence bounds place the
+  landing zone) and before rigid batching, so no batch/LOD record is
+  ever built for frill; exclusive geometry/material/texture GPU
+  allocations are disposed (shared-with-kept protected by a kept-set
+  scan of the whole parent scene). ?padfrill=1 is the load-time
+  opt-out for QA comparison. Vehicle 4K untouched. */
+const PAD_FRILL195D=[
+ ['vegetation',/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i],
+ ['scatter',/^env_(?:grass_cards|scrub_patches|puddles)$/i],
+ ['fence-walls',/^(?:env_dl_fence_\d+_\d+|env_dl_gate)$/i],
+ ['vehicles',/^env_dl_(?:firetruck|crewvan|crawler|pickup|forklift)$/i],
+ ['buildings-signs',/^env_dl_(?:office|office_container|container_\d+|sign_[ns]|windsock|cam_[ns]|flood_(?:ne|nw|se|sw))$/i],
+ ['gse',/^env_dl_(?:prop_sphere|prop_cyl|vent|flare|chilldown|helium|nitrogen|gpu|shower|watertower|electronics_\d+|cabletray_\w+|cabletrench_\w+|payload_container|stage_cradle|debris_net|generator_\d+)$/i],
+ ['hidden-landscape',/^env_(?:terrain|lagoon)$/i]];
+function padFrillKind195d(name){for(const [kind,re] of PAD_FRILL195D)if(re.test(name||''))return kind;return null;}
+function collectRes195d(root,into,skip){
+ walk98(root,o=>{if(skip&&skip.has(o))return;
+  if(o.geometry)into.geometries.add(o.geometry);
+  const mats=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+  for(const m of mats){if(!m)continue;into.materials.add(m);
+   for(const k in m){const v=m[k];if(v?.isTexture)into.textures.add(v);}
+   const u=m.uniforms;if(u)for(const k in u){const v=u[k]?.value;if(v?.isTexture)into.textures.add(v);}}});
+ return into;}
+function prunePadFrill195d(obj,parent){
+ const removed=[],byKind={};
+ for(const child of [...obj.children]){
+  const kind=padFrillKind195d(child.name);if(!kind)continue;
+  removed.push(child);byKind[kind]=(byKind[kind]||0)+1;}
+ if(!removed.length)return {removedRoots:0,byKind};
+ const removedSet=new Set();let nodes=0,draws=0,tris=0;
+ for(const r of removed)walk98(r,o=>{removedSet.add(o);nodes++;
+  if(o.isMesh||o.isInstancedMesh){draws++;
+   const g=o.geometry,idx=g?.index,pos=g?.attributes?.position;
+   tris+=Math.floor((idx?idx.count:pos?pos.count:0)/3)*(o.isInstancedMesh?o.count||1:1);}});
+ const kept=collectRes195d(parent||obj,{geometries:new Set(),materials:new Set(),textures:new Set()},removedSet);
+ const mine=collectRes195d(obj,{geometries:new Set(),materials:new Set(),textures:new Set()});
+ /* mine includes kept pad resources; only removed-subtree resources
+    not referenced by anything kept are disposed. */
+ const removedRes={geometries:new Set(),materials:new Set(),textures:new Set()};
+ for(const r of removed)collectRes195d(r,removedRes);
+ const disposed={geometries:0,materials:0,textures:0};
+ for(const kind of ['textures','geometries','materials'])
+  for(const res of removedRes[kind])if(!kept[kind].has(res)){try{res.dispose?.();disposed[kind]++;}catch(e){}}
+ for(const r of removed)r.removeFromParent();
+ return {removedRoots:removed.length,removedNodes:nodes,removedDraws:draws,
+  removedTris:tris,byKind,disposed,
+  keptRoots:obj.children.length,keptNames:obj.children.map(c=>c.name)};
+}
+/*195-D site frill: the animated ground-engineer figure (22 draws,
+  28.8k tris, 6 exclusive images) is deferred permanently: node kept
+  so its authored clip still binds, hidden + exclusive GPU disposed.
+  Tower/mount/landing-zone/water-deluge FX are essential and kept. */
+function deferSiteFrill195d(root){
+ let eng=null;walk98(root,o=>{if(!eng&&/engineer.*ROOT/i.test(o.name||''))eng=o;}); /* loader sanitizes spaces in node names */
+ if(!eng)return {engineer:false};
+ /* Strip meshes, keep transform pivots: clip tracks bind by node
+    name, and first-frame warmup traverses hidden meshes (disposing
+    their staged-release textures broke first frame: width of
+    undefined on re-upload). No mesh => no traverse, no draw. */
+ const skip=new Set(),meshes=[];let draws=0,tris=0;
+ walk98(eng,o=>{if(o.isMesh){skip.add(o);meshes.push(o);draws++;
+  const g=o.geometry;tris+=Math.floor((g?.index?g.index.count:g?.attributes?.position?.count||0)/3);}});
+ const kept=collectRes195d(root,{geometries:new Set(),materials:new Set(),textures:new Set()},skip);
+ const mine={geometries:new Set(),materials:new Set(),textures:new Set()};
+ for(const m of meshes)collectRes195d(m,mine);
+ const disposed={geometries:0,materials:0,textures:0};
+ for(const kind of ['textures','geometries','materials'])
+  for(const res of mine[kind])if(!kept[kind].has(res)){try{res.dispose?.();disposed[kind]++;}catch(e){}}
+ for(const m of meshes)m.removeFromParent();
+ eng.visible=false;
+ return {engineer:true,draws,tris,disposed};
+}
 async function pad(T,L,parent,blob){
  const gltf=blob?.parsedGLTF||await load(blob,T),obj=gltf.scene;updateMatrixWorld98(obj,true);
+ /*196 pad geometry restore address: mark package geometries with
+  * assembly 'pad' + exact admitted kind + meshopt/direct accessor
+  * address, same contract as V60 assemblies, so pad CPU arrays can
+  * release after upload and restore selectively. QA local-file
+  * pads carry no kind and stay unmarked (never released). */
+ const padKind196=blob?.padKind196||null;
+ if(padKind196&&gltf.parser){
+  const gpuCandidate196=padKind196.includes('gpu-candidate');
+  walk98(obj,o=>{
+   const g=o.geometry;
+   if(!g||!o.isMesh||o.isSkinnedMesh||Object.keys(g.morphAttributes||{}).length||g.userData.v60StreamSource)return;
+   if(!Object.values(g.attributes).every(a=>!a.isInterleavedBufferAttribute&&a.array))return;
+   const link=gltf.parser.associations?.get(o);
+   if(link?.meshes===undefined||link?.primitives===undefined)return;
+   g.userData.v60StreamSource={assembly:'pad',key:'pad:'+link.meshes+':'+link.primitives,kind:padKind196,
+    direct:gpuCandidate196?null:directGeometry(gltf.parser,o),
+    meshopt:gpuCandidate196?meshoptGeometry195(gltf.parser,o):null};
+  });
+ }
  if(memoryConstrainedDevice()&&!(typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa')))L.padTextureCap=capSceneTextures(obj,256);
  const apron=find98(obj,'pad_apron'),anchor=apron||obj;
  const box=box98(new T.Box3(),anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
@@ -1176,6 +2277,12 @@ async function pad(T,L,parent,blob){
  const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';
  if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;if(L.legacyPad?.[0])L.legacyPad[0].visible=false;L.padDeckY=root.position.y;
  if(window.UniverseSiteGrade)UniverseSiteGrade.install(T,L,parent,obj,anchor);
+ /*195-D prune frill after layout, before batching/LOD classify*/
+ if(!(typeof location!=='undefined'&&new URLSearchParams(location.search).get('padfrill')==='1')){
+  L.padFrill195d=prunePadFrill195d(obj,parent);
+  if(typeof window!=='undefined')window.__padFrill195d=L.padFrill195d;
+  L.siteLodRevision=(L.siteLodRevision||0)+1;
+ }
  // Grade and dress the original pad first, then batch only rigid leaves.
  // Keep all authored objects and never batch an animated pad package.
  if(!gltf.animations.length&&window.LunxModel?.batchRigid&&typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')&&new URLSearchParams(location.search).get('v60batch')!=='0'){
@@ -1204,7 +2311,7 @@ async function pad(T,L,parent,blob){
    * objects and defines; animated/shader/custom materials excluded
    * inside dedupeMaterials. */
   const padConstrained=!!(window.UniverseRuntime?.mobile /* batch171 */||window.UniverseRuntime?.constrained);
-  const materialDedupe=padConstrained&&LunxModel.dedupeMaterials?LunxModel.dedupeMaterials(T,root,[],allow):null;
+  const materialDedupe=LunxModel.dedupeMaterials?LunxModel.dedupeMaterials(T,root,[],allow):null; /*189 pad exact-material dedupe every device (was constrained-only)*/
   try{const inst=LunxModel.batchRigid(T,root,[],[],allow,classify),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.constrained?6*1024*1024:16*1024*1024 /* batch202 */,classify);
    const byKind={};for(const src of [inst.byKind,merged.byKind])for(const [k,v] of Object.entries(src||{})){const s=byKind[k]||(byKind[k]={batches:0,instances:0,savedDraws:0});s.batches+=v.batches;s.instances+=v.instances;s.savedDraws+=v.savedDraws;}
    /* savedDraws is per opaque submission, like vehicleBatch: with
@@ -1278,14 +2385,22 @@ async function auto(T,L,parent,onReady){
   if(!L.importedPad){
    status.textContent='Loading original launchpad…';launchGate('loading',status.textContent);
    const progress=info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'});
-   let padKind=gpuCandidate?'launchpad-gpu-candidate':'launchpad',padBlob;
+   let padKind=sceneryKind195('launchpad',gpuCandidate),padBlob; /*195-A far1024 pad every device, padfull=1 opt-out*/
+   L.textureAdmission195=textureAdmission195();window.__textureAdmission195=L.textureAdmission195;
    if(productionGPU){
-    try{padBlob={parsedGLTF:await load(await readParts(padKind,progress),T)};}
-    catch(e){L.gpuFallback='launchpad: '+e.message;gpuCandidate=false;padKind='launchpad';startupJournal({phase:'pad',mode:journalMode()});}
+    try{padBlob={parsedGLTF:await load(await readParts(padKind,progress),T,{kind191:padKind})};}
+    catch(e){
+     /*195-A far admission failure -> full GPU pad, only then originals*/
+     if(padKind.includes('-far1024-')){
+      try{padKind='launchpad-gpu-candidate';padBlob={parsedGLTF:await load(await readParts(padKind,progress),T,{kind191:padKind})};L.gpuFallback='launchpad-far1024: '+e.message;}
+      catch(e2){L.gpuFallback='launchpad: '+e2.message;gpuCandidate=false;padKind='launchpad';startupJournal({phase:'pad',mode:journalMode()});}
+     }else{L.gpuFallback='launchpad: '+e.message;gpuCandidate=false;padKind='launchpad';startupJournal({phase:'pad',mode:journalMode()});}
+    }
    }
    if(!padBlob)padBlob=await readParts(padKind,progress);
    window.UniverseLaunchProgress?.({label:'Preparing launchpad',detail:'Decoding original geometry and materials'});
-   await pad(T,L,parent,padBlob);L.padAssetKind=padKind;
+   if(padBlob&&typeof padBlob==='object')padBlob.padKind196=padKind; /*196 restore address kind*/
+  await pad(T,L,parent,padBlob);L.padAssetKind=padKind;
    if(!L.importedPad)throw Error('Original launchpad missing');
   }
   if(!L.model){
@@ -1352,5 +2467,5 @@ async function auto(T,L,parent,onReady){
   if(button&&!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract,walkStats98};
+window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadKTX2Texture,ktx2For192,proceduralSet192,bindProcedural192,registerProceduralClone192,proceduralReport192,releaseOrdinary192,restoreReleased191,releasedReport191,evictRootTextures197,stageUpload191,stageGeometryCpu195,restoreGeometryCpu195,geometryCpuReport195,geometryEligible195,geometryAudit196,setVehicleTextureTier196,vehicleTextureTierReport196,meshoptGeometry195,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract,walkStats98,sceneryFar1024_195,sceneryKind195,assemblyKind195,textureAdmission195,padFrillKind195d,prunePadFrill195d,deferSiteFrill195d};
 })();

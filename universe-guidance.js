@@ -158,7 +158,11 @@ function stepComponentAssemblies(s,dt,points){
  }
  const rv=s.returnVehicle;
  const descending=air?.relative&&air?.up?dot(air.relative,air.up)<0:false;
- const contact=!!(air&&air.id==='earth'&&air.h<=0&&air.speed<=15);
+ /*197a: app clearance contact (ellipsoid+DEM) can fire while
+  * air.h vs the 6371 km reference radius is still ~1.2 km over
+  * terrain; that actual contact must drive canopy collapse/
+  * float, not wait for air.h<=0 which the stop pin prevents. */
+ const contact=!!(rv?.surfaceContact||(air&&air.id==='earth'&&air.h<=0&&air.speed<=15));
  const capsuleOrientation=rv?.phase==='drogue'||rv?.phase==='main'?'axial':
   air&&air.speed>500&&descending?'shield':'axial';
  Components.stepAssembly(box.capsule,

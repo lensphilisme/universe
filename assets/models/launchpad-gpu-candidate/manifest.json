@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "bytes": 58836664,
+  "sha256": "faae4876e764b7ed7456aac3b5cb25e20138b7ca27808da55ab0ecec968c1a64",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 41943040,
+      "sha256": "bce821797ae8b94964edb925e2aadd493cb574325f5d0024ac80932d8dab03b3"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 16893624,
+      "sha256": "b189a65f99985e0a83e89961b21c7ce5df9b99b90a69119cbb1dd23d2dd937da"
+    }
+  ],
+  "sourceKind": "launchpad",
+  "sourceSHA256": "64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022",
+  "sourceBytes": 49223152,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization",
+    "KHR_texture_basisu"
+  ],
+  "animations": [],
+  "nodes": 2875,
+  "meshes": 206,
+  "textureEvidenceCount": 80,
+  "approvedForRuntime": false
+}

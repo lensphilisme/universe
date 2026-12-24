@@ -157,7 +157,7 @@ function canopyState(input){
  /* Sustaining q: mains stay open at terminal q~30 Pa, drogues ~1.5 kPa;
   * well below that (or in vacuum) the canopy breathes/deflates. */
  const qSustain=phase==='main'?12:phase==='drogue'?600:1e9;
- const pressureFactor=inflation>0?(q>=qSustain?1:clamp(.35+.65*q/qSustain,0,1)):0;
+ const pressureFactor=inflation>0?(i.contact?1:q>=qSustain?1:clamp(.35+.65*q/qSustain,0,1)):0; /*197a contact: collapse law owns deflation, q=0 must not snap canopy to 35%*/
  const breathing=inflation>0&&collapse<1?
   clamp01(1-q/(q+qSustain*3))*.12*Math.sin(fin(i.elapsedS,0)*2.1):0;
  const scale=clamp01(inflation*pressureFactor*(1-collapse)+breathing*(1-collapse));

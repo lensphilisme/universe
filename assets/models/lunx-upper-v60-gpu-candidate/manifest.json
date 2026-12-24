@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "bytes": 37953312,
+  "sha256": "84c9e20b51c0e9443f37299c32f4b18d00d5b534ae5c94f10944851490d86308",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 37953312,
+      "sha256": "84c9e20b51c0e9443f37299c32f4b18d00d5b534ae5c94f10944851490d86308"
+    }
+  ],
+  "sourceKind": "lunx-upper-v60",
+  "sourceSHA256": "947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78",
+  "sourceBytes": 78370272,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+  ],
+  "animations": [
+    "Visual_shell_exploded_inspection",
+    "Preview_Side_hatch_HINGE",
+    "Preview_Nose_cone_HINGE",
+    "V26_Dragon_hatch_open_close",
+    "V26_Cinematic_liftoff",
+    "V26_First_stage_separation",
+    "V26_First_stage_landing_visual",
+    "V26_Dragon_separation",
+    "V26_Dragon_nose_cone_open",
+    "V26_Parachute_compartment_and_deployment",
+    "V26_Cinematic_montage_preview",
+    "V45 Astronaut 01 seated observation",
+    "V45 Astronaut 02 seated observation",
+    "V45 Astronaut 03 seated observation",
+    "V45 Astronaut 04 seated observation",
+    "V45 All crew coordinated seated idle"
+  ],
+  "nodes": 1390,
+  "meshes": 1066,
+  "textureEvidenceCount": 82,
+  "approvedForRuntime": false
+}

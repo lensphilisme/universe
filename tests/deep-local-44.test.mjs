@@ -15,10 +15,10 @@ test('deep-local-44 owner Earth-orbit return full inventory survives, trunk mass
 });
 test('deep-local-44 chosen view preserved handoff and return',()=>{
  const hv=globalThis.UniverseLaunchCam.handoffView('dragon',{yaw:.5,pitch:.2,dist:33,fov:60});
- assert.ok(Math.abs(hv.cameraOrbit.zoom*24.25-33)<.01,'dist preserved '+hv.cameraOrbit.zoom*24.25);
+ assert.ok(Math.abs(hv.cameraOrbit.zoom*24-33)<.01,'dist preserved '+hv.cameraOrbit.zoom*24);
  assert.ok(!app.includes("pf.look='horizon'")&&!app.includes("f.look='horizon'"));
  assert.ok(!app.includes('Math.min(.79,Math.max(.44'));
- assert.ok(app.includes('const distance=24.25;'));
+ assert.ok(app.includes('const distance=24;') /*193 return Dragon 24 m*/);
 });
 test('deep-local-44 separation watched in launch scene before handoff',()=>{
  assert.ok(app.includes('stage2SeparationLaunch'));
