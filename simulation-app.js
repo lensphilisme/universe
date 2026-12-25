@@ -1701,7 +1701,7 @@ function bvColor(bv,out){
 
 
 
- var rgb=window.UniverseEnv?UniverseEnv.bvToRgb(bv==null?0.4:bv):[1,1,1];
+ var rgb=(bv==null||!window.UniverseEnv)?[1,1,1]:UniverseEnv.bvToRgb(bv);
  out.setRGB(rgb[0],rgb[1],rgb[2]);return out;
 }
 
@@ -1723,9 +1723,10 @@ function catalogueDirection(ra,dec){ra*=Math.PI/180;dec*=Math.PI/180;return [Mat
 
 
 var skyStarGeometry=null,skyDeepGeometry=null,skyBandGeometry=null;
-var skyCounts169={stars:0,deep:0,deepSkipped:0};
+var skyCounts169={stars:0,deep:0,deepSkipped:0,distKnown:0,distUnknown:0,nearestLy:null,farthestLy:null};
 function skyGeometry169(rows){
  const g=new THREE.BufferGeometry();
+ if(rows.d)g.setAttribute('aDistLy',new THREE.Float32BufferAttribute(rows.d,1));
  g.setAttribute('position',new THREE.Float32BufferAttribute(rows.p,3));
  g.setAttribute('color',new THREE.Float32BufferAttribute(rows.c,3));
  g.setAttribute('aSky',new THREE.Float32BufferAttribute(rows.a,3));
@@ -1733,15 +1734,17 @@ function skyGeometry169(rows){
  return g;
 }
 function makeCatalogueGeometry169(arr){
- const rows={p:[],c:[],a:[]},c=new THREE.Color();
+ const rows={p:[],c:[],a:[],d:[]},c=new THREE.Color();let known=0,near=Infinity,far=0;
  for(const row of arr){
   if(!row||!row.slice(0,3).every(Number.isFinite))continue;
-  const [ra,dec,mag,bv]=row,d=catalogueDirection(ra,dec);
+  const [ra,dec,mag,bv,,distPc]=row,d=catalogueDirection(ra,dec);
+  const ly=(Number.isFinite(distPc)&&distPc>0)?distPc*3.26156:0;rows.d.push(ly);
+  if(ly>0){known++;near=Math.min(near,ly);far=Math.max(far,ly);}
   rows.p.push(d[0]*11000,d[1]*11000,d[2]*11000);bvColor(bv,c);
   const b=window.UniverseEnv?UniverseEnv.starDisplayBrightness(mag):1;
   rows.c.push(c.r*b,c.g*b,c.b*b);rows.a.push(mag,0,1);
  }
- skyCounts169.stars=rows.a.length/3;
+ skyCounts169.stars=rows.a.length/3;skyCounts169.distKnown=known;skyCounts169.distUnknown=skyCounts169.stars-known;skyCounts169.nearestLy=known?+near.toFixed(2):null;skyCounts169.farthestLy=known?Math.round(far):null;
  return skyGeometry169(rows);
 }
 function makeDeepSkyGeometry169(objs){
@@ -1751,7 +1754,7 @@ function makeDeepSkyGeometry169(objs){
   if(!disp||![o.ra_deg,o.dec_deg].every(Number.isFinite)){skipped++;continue;}
   const d=catalogueDirection(o.ra_deg,o.dec_deg);
   rows.p.push(d[0]*10900,d[1]*10900,d[2]*10900);
-  rows.c.push(0.92,0.95,1.0);
+  rows.c.push(1,1,1);
   rows.a.push(disp.visMag,o.size_arcmin,disp.alpha);
  }
  skyCounts169.deep=rows.a.length/3;skyCounts169.deepSkipped=skipped;
@@ -1909,6 +1912,18 @@ bootLoad(function(){return fetchBounded89('assets/data/stars.json').then(r=>{if(
  simulationSky=makeSimulationSky();if(!isSimulationEntry())scene.add(simulationSky);  realStars=simulationSky;
  skyInstances.forEach(fillSimulationSky);
 }).catch(()=>reportLoadIssue('Star catalogue','measured sky unavailable'));});
+
+
+
+
+
+
+
+
+bootLoad(function(){return fetchBounded89('assets/data/deepsky.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{
+ if(!Array.isArray(data.objects)||!data.objects.length)throw Error('Empty OpenNGC catalogue');
+ if(!skyDeepGeometry){skyDeepGeometry=makeDeepSkyGeometry169(data.objects);skyInstances.forEach(fillSimulationSky);}
+}).catch(()=>reportLoadIssue('Deep-sky catalogue','nebulae/galaxies unavailable'));});
 defer193('sky',function(){queuePlanetTexture('assets/tex/sky/nasa-milkyway-2020.jpg',t=>{  capStartupTexture(t,2048);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.repeat.x=-1;t.offset.x=1;skyMap=t;skyInstances.forEach(fillSimulationSky);window.LunxAssets?.releaseOrdinary192?.(t,'assets/tex/sky/nasa-milkyway-2020.jpg');  },()=>console.warn('NASA faint-star sky asset unavailable; catalogue only'));});
 
 
@@ -2211,8 +2226,8 @@ var _atmoShellKey=null;
 var applyTrueScaleSim=function(){};window.UniverseTrueScaleDiag=function(){return{}};
 
 
+var _identityQ=new THREE.Quaternion();
 
-var _identityQ=new THREE.Quaternion(); /*197 shared, see app.js*/
 var _YAXIS=null,_spinX=null,_spinY=null,_spinZ=null,_spinV=null,_spinM=null,_spinQ=null,_spinQ2=null;
 
 
@@ -2694,7 +2709,8 @@ function flightRecorderCensusWalk(){
 
 
  var _padHold194=(typeof S!=='undefined'&&S.flight&&S.flight.launchActive&&!(typeof launchState!=='undefined'&&launchState));
- var _crit=_powered194||_level194==='critical'||(_level194==='pressure'&&!_padHold194);
+ var _padIdle198=(typeof S!=='undefined'&&S.flight&&S.flight.launchActive&&(!(typeof launchState!=='undefined'&&launchState)||launchState.t<-30));
+ var _crit=_powered194||_level194==='critical'||(_level194==='pressure'&&!_padHold194&&!_padIdle198);
 
 
 
@@ -2702,7 +2718,7 @@ function flightRecorderCensusWalk(){
 
 
  var _censusAge=_frCensus.value?now-_frCensus.at:Infinity;
- var _forceCensus=_censusAge>120000&&typeof window!=='undefined'&&((window.__anticipateLevel==='pressure'&&(typeof perfState==='undefined'||perfState.fps>=15)&&!(typeof terminalOrAscent==='function'&&terminalOrAscent()))||(typeof launchState!=='undefined'&&launchState&&launchState.handedOff&&window.__anticipateLevel!=='critical'));
+ var _forceCensus=_censusAge>120000&&typeof window!=='undefined'&&((window.__anticipateLevel==='pressure'&&(_padIdle198||typeof perfState==='undefined'||perfState.fps>=15)&&!(typeof terminalOrAscent==='function'&&terminalOrAscent()))||(typeof launchState!=='undefined'&&launchState&&launchState.handedOff&&window.__anticipateLevel!=='critical'));
  if(_crit&&!_forceCensus&&!_frCensusForce194){
 
 
@@ -2710,8 +2726,15 @@ function flightRecorderCensusWalk(){
 
 
 
-  var _jobDropped=!!_frCensusJob;_frCensusJob=null;_frCensusClearSets();
-  return Object.assign({},_frCensus.value||{referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0},{censusDeferred:true,censusPartial:false,censusJobDropped:_jobDropped,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});} if(false)return {censusDeferred:true,referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0};
+
+
+
+
+
+  var _jb=_frCensusJob,_mib198=function(b){return Math.round((b||0)/104857.6)/10;};
+  var _lb198=_jb?_mib198((_jb.texBytes||0)+(_jb.geoBytes||0)+(_jb.shadowBytes||0)+(_jb.cpuBytes||0)):0;
+  var _base198=_frCensus.value||{referencedTextures:_jb?_jb.textures.size:0,textureMiBEstimate:_jb?_mib198(_jb.texBytes):0,geometryMiBEstimate:_jb?_mib198(_jb.geoBytes):0,cpuImageMiBEstimate:_jb?_mib198(_jb.cpuBytes):0,residencyTotalMiBEstimate:_lb198,residencyWiderTotalMiBEstimate:_jb?_mib198((_jb.texBytes||0)+(_jb.geoBytes||0)+(_jb.shadowBytes||0)+(_jb.cpuBytes||0)+(_jb.cpuExtra193||0)):_lb198,censusNodes:_jb?_jb.nodes||0:0,censusPartialLowerBound:true};
+  return Object.assign({},_base198,{censusDeferred:true,censusPartial:!!_jb,censusJobDropped:false,censusJobRetained:!!_jb,censusJobNodes:_jb?_jb.nodes||0:null,censusJobAgeMs:_jb?Math.round(now-_jb.startedAt):null,censusPartialLowerBoundMiB:_jb?_lb198:null,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});} if(false)return {censusDeferred:true,referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0};
 
 
 
@@ -2722,7 +2745,7 @@ function flightRecorderCensusWalk(){
 
 
 
- var _job=(_frCensusJob&&now-_frCensusJob.startedAt<120000)?_frCensusJob:null;
+ var _job=(_frCensusJob&&now-(_frCensusJob.lastChunkAt198||_frCensusJob.startedAt)<120000)?_frCensusJob:null;
  if(_frCensusJob&&!_job){_frCensusJob=null;_frCensusClearSets();}
  var _sets=_frCensusSets();
  var textures=_job?_job.textures:_sets.textures,geometries=_job?_job.geometries:_sets.geometries,materials=_job?_job.materials:_sets.materials,visited=_job?_job.visited:_sets.visited;
@@ -2900,7 +2923,7 @@ function flightRecorderCensusWalk(){
 
 
 
-  if(_chunkNodes>0&&(_chunkNodes&511)===0&&performance.now()-_chunkStart>_chunkBudgetMs){stack.push(o);_job.phaseNodes=phaseNodes;return false;}
+  if(_chunkNodes>0&&(_chunkNodes&127)===0&&performance.now()-_chunkStart>_chunkBudgetMs)  {stack.push(o);_job.phaseNodes=phaseNodes;return false;}
   visited.add(o);phaseNodes++;nodes++;_chunkNodes++;
   if(o.isLight&&o.shadow&&o.shadow.map&&!seenShadowMaps.has(o.shadow.map)){seenShadowMaps.add(o.shadow.map);shadowMaps++;shadowBytes+=_shadowBytes(o.shadow);}
   if(Array.isArray(o.children))for(var ci2=o.children.length-1;ci2>=0;ci2--){
@@ -2945,7 +2968,15 @@ function flightRecorderCensusWalk(){
   if(!censusPhase(_ph[0],_ph[1],_ph[2])){
 
    _job.texBytes=texBytes;_job.geoBytes=geoBytes;_job.nodes=nodes;_job.dupTexBytes=dupTexBytes;_job.trunc=_frTrunc;_job.truncByScope=_frTruncByScope;_job.dupGeoBytes=dupGeoBytes;_job.shadowBytes=shadowBytes;_job.shadowMaps=shadowMaps;_job.cpuBytes=cpuBytes;_job.cpuExtra193=cpuExtra193;_job.releasedGeo195Bytes=releasedGeo195Bytes;  _job.texFormats191=texFormats191;_job.dupGroups191=dupGroups191;_job.seenUploads191=seenUploads191;_job.seenSourceKeys191=seenSourceKeys191;_job.dupSkipped=_frDupSkipped;_job.invalidSkipped=_frInvalidSkipped;_job.collectionTruncated=_frCollectionTruncated;
-   return Object.assign({},_frCensus.value||{referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0},{censusPartial:true,censusDeferred:false,censusChunkNodes:nodes,censusJobNodes:nodes,censusChunkPhase:_ph[2],censusChunks:_job.chunks,censusJobAgeMs:Math.round(now-_job.startedAt),censusChunkBudgetMs:_chunkBudgetMs,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});
+   _job.lastChunkAt198=now;
+
+
+
+
+   var _mibP=function(b){return Math.round((b||0)/104857.6)/10;};
+   var _lbP=_mibP(texBytes+geoBytes+shadowBytes+cpuBytes);
+   var _baseP=_frCensus.value||{referencedTextures:textures.size,referencedGeometries:geometries.size,referencedMaterials:materials.size,textureMiBEstimate:_mibP(texBytes),geometryMiBEstimate:_mibP(geoBytes),cpuImageMiBEstimate:_mibP(cpuBytes),residencyTotalMiBEstimate:_lbP,residencyWiderTotalMiBEstimate:_mibP(texBytes+geoBytes+shadowBytes+cpuBytes+cpuExtra193),censusNodes:nodes,censusPartialLowerBound:true};
+   return Object.assign({},_baseP,{censusPartial:true,censusDeferred:false,censusChunkNodes:nodes,censusJobNodes:nodes,censusChunkPhase:_ph[2],censusChunks:_job.chunks,censusJobAgeMs:Math.round(now-_job.startedAt),censusChunkBudgetMs:_chunkBudgetMs,censusPartialLowerBoundMiB:_lbP,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});
   }
   _job.phaseIdx++;
  }
@@ -3283,7 +3314,7 @@ function speedLabel(){return speedLabelOf(S.clock.speed)}
 function clockClampRate(requested,step,dt){if(!(dt>0)||!(requested>0)||!(step>=0))return null;var applied=step/dt;return applied<requested*0.999?applied:null}
 
 
-function syncMotionUI(){}var speedSel=null; /* hoisted: altitudeqa choose()->syncClockProfile->setSpeed runs before this line */
+function syncMotionUI(){}var speedSel=null;
 
 
 
@@ -3333,7 +3364,7 @@ var resetView=function(){};
 (document.getElementById('resetBtn')||{}).onclick=resetView;
 function fmtClock(){return fmtShortDateTime(S.clock.simMs)+':'+String(new Date(S.clock.simMs).getUTCSeconds()).padStart(2,'0')+' UTC'}
 
-function syncClockUI(){} /* hoisted, same altitudeqa entry */
+function syncClockUI(){}
 
 
 
@@ -3393,7 +3424,7 @@ var animateObservatoryRender=function(){};
 function animateLaunchHousekeeping(){
 
  try{var _L188=lcSurf();if(_L188&&!_L188.deferredWarmupReleased188&&_L188.deferredWarmup188?.length){var _ls188=typeof launchState!=='undefined'?launchState:null;var _why188=_ls188?.sep?'sep':_ls188?.handedOff?'handoff':_ls188?.returnSnap?'return':_ls188?.snap?.escape?'abort':(_ls188&&_ls188.t>90)?'coast':(window.UniverseLaunchCam?.mode?.()==='cutaway'?'cutaway':null);if(_why188)releaseDeferredWarmup188(_L188,_why188);}}catch(e){}
- if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000)  &&window.__anticipateLevel!=='pressure'  &&window.__anticipateLevel!=='critical'&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&renderedFrames%2===0)(function(){var _w=lcSurf()?.effectWarmup;   if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
+ if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000)  &&((window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical')||!launchState||launchState.t<-30)  &&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&renderedFrames%2===0)(function(){var _now198=performance.now();if(typeof constrainedDevice==='function'&&constrainedDevice()&&_now198-(window.__warmupPumpAt198||0)<250)return;window.__warmupPumpAt198=_now198;   var _w=lcSurf()?.effectWarmup;   if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
 
 
 
@@ -5010,7 +5041,7 @@ window.UniverseSurfSky={
   var sky=surfCache[cfg.id]&&surfCache[cfg.id].userData.sky;
   return {surface:cfg.id,simISO:new Date(S.clock.simMs).toISOString(),simMs:S.clock.simMs,site:surfSite(cfg.id),
    sun:sky&&sky.last?sky.last.sun:null,bodies:sky&&sky.last?sky.last.bodies:{},
-   stars:{loaded:!!skyCatalogue, count:skyCatalogue?.length||0,opacity:sky&&sky.stars?+sky.stars.userData.opacity.toFixed(2):null,milkyWay:!!sky?.stars?.userData.mapReady,source:'HYG v4.1 J2000 / NASA SVS 4851',catalogue169:{...skyCounts169,family:'catalogue-sky-169'}},
+   stars:{loaded:!!skyCatalogue, count:skyCatalogue?.length||0,opacity:sky&&sky.stars?+sky.stars.userData.opacity.toFixed(2):null,milkyWay:!!sky?.stars?.userData.mapReady,source:'HYG v4.1 J2000 / OpenNGC J2000 / NASA SVS 4851',catalogue169:{...skyCounts169,family:'catalogue-sky-169'}},
    launch:{active:!!S.flight.launchActive,trueAltM:launchTrueAltM(launchState),
     continuous:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.ready),
     atmosphere:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.atmosphere)},
@@ -7466,7 +7497,7 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseBodyAlt
 };
 
 
-if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAltitudeCapture=async function(feet){
+if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAltitudeCapture=async function(feet,headingDeg){
  if(!S.view.surfaceActive||S.view.currentSurf?.id!=='earth'||!(feet>0))throw Error('Enter Earth surface first');selectWorldKind('surface');worldRoot.position.set(0,0,0);
  const g=surfCache.earth,sky=g.userData.sky;
  const old={size:renderer.getSize(new THREE.Vector2()),dpr:renderer.getPixelRatio(),pos:worldCamera.position.clone(),quat:worldCamera.quaternion.clone(),near:worldCamera.near,far:worldCamera.far,fov:worldCamera.fov,aspect:worldCamera.aspect,mask:worldCamera.layers.mask,bg:worldScene.background.clone(),frozen:qaFrozen};
@@ -7482,7 +7513,7 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAl
   state.atmosphere.mesh.visible=true;state.clouds.visible=!!state.clouds.material.alphaMap;
 
   if(sky?.last?.sun){const q=sky.last.sun;state.setSun(dirYP(q.yaw,q.pitch));if(sky.sunLight){sky.sunLight.position.copy(dirYP(q.yaw,q.pitch)).multiplyScalar(120);sky.sunLight.intensity=2.4;}}
-  const h=feet*.3048,origin=state.origin,heading=0,pitch=-6*Math.PI/180;
+  const h=feet*.3048,origin=state.origin,heading=(Number.isFinite(headingDeg)?headingDeg:0)*Math.PI/180,pitch=-6*Math.PI/180;
   renderer.setPixelRatio(1);renderer.setSize(1920,1080,false);
   worldCamera.layers.set(0);worldCamera.near=10;worldCamera.far=40000000;worldCamera.fov=60;worldCamera.aspect=1920/1080;worldCamera.updateProjectionMatrix();
   worldCamera.position.copy(origin).add(new THREE.Vector3(0,h,0));
@@ -7494,7 +7525,7 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAl
 
   const background=worldScene.background,autoClear=renderer.autoClear;
   try{
-   renderer.autoClear=true;if(h>80000)worldScene.background=new THREE.Color(0x000000); /*197 orbitqa: space above limb is black, not pad sky bg*/worldCamera.layers.set(0);renderer.render(worldScene,worldCamera);
+   renderer.autoClear=true;if(h>80000)worldScene.background=new THREE.Color(0x000000);  worldCamera.layers.set(0);renderer.render(worldScene,worldCamera);
    state.atmosphere.update(worldCamera);
    renderer.autoClear=false;worldScene.background=null;worldCamera.layers.set(2);
    renderer.render(worldScene,worldCamera);
@@ -11190,6 +11221,14 @@ function cutawayLabelSync(view){
 
 function lcVehicleTier197(){
  try{
+
+
+
+
+
+  const _L198=typeof lcSurf==='function'?lcSurf():null;
+  if(_L198?.assetLoading)return;
+  if(typeof S!=='undefined'&&!S.flight?.launchActive&&!(typeof launchState!=='undefined'&&launchState))return;
   const dbg=window.UniverseLaunchCam?.debug?.();
   const mode=dbg?.mode,dist=dbg?.dist;
   const returning=(typeof launchState!=='undefined'&&launchState&&

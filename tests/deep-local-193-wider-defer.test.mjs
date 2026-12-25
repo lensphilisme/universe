@@ -7,7 +7,7 @@ const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const require = createRequire(import.meta.url);
 const RT = require('../universe-runtime.js');
 
-test('193 stamp', () => assert.match(read('universe-build.js'), /2026-12-24-deep-local-197/));
+test('193 stamp', () => assert.match(read('universe-build.js'), /2026-12-24-deep-local-198/));
 
 test('193 refraction cap: native 4K main, target capped 1920x1080 px', () => {
   assert.equal(RT.REFRACTION_MAX_PIXELS193, 1920 * 1080);

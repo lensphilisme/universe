@@ -991,7 +991,7 @@ var FRAG = [
   '  col *= uRadiant * (0.72 + 0.55 * knot + 0.35*smoothstep(0.88,1.0,axial));',
   /*197 selective emissive bloom (no composer/RT, 0 MiB): HDR
    * hot-core term + rim halo in the plume shader only. */
-  '  col += vec3(1.0,0.62,0.22)*pow(clamp(bright,0.,1.6),3.0)*0.85*uThrottle;',
+  '  col += vec3(1.0,0.62,0.22)*pow(clamp(bright,0.,1.6),3.0)*1.35*uThrottle; /*198fire selective plume bloom*/',
   '  alpha = clamp(alpha*(1.0+0.45*(1.0-rim)*clamp(bright,0.,1.)*uThrottle),0.,1.);',
   '  col = vec3(1.0)-exp(-col*0.85);',
   // SILHOUETTE TEAR (v7): geometry alone cannot tear the outline —
@@ -1153,6 +1153,7 @@ var JET_FRAG=[
  ' float edge=(0.60*exp(-6.5*r2)+0.40*exp(-2.3*r2))*(1.0-smoothstep(0.55,1.0,r2));',
  ' vec3 c=mix(vec3(1.0,0.22,0.035),vec3(1.0,0.92,0.70),pow(vHeat,0.55));',
  ' c*=0.85+0.30*vSeed+0.30*vHeat;',
+ ' c+=vec3(1.0,0.55,0.18)*pow(clamp(vHeat,0.0,1.0),3.0)*0.85; /*198fire selective jet bloom*/',
  ' c=vec3(1.0)-exp(-c*1.25);',
  ' gl_FragColor=vec4(c,edge*vAlpha);',
  '}'

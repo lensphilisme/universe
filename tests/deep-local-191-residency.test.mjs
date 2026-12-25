@@ -3,7 +3,7 @@ const assets=fs.readFileSync(new URL('../lunx-assets.js',import.meta.url),'utf8'
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const cine=fs.readFileSync(new URL('../universe-cinematic.js',import.meta.url),'utf8');
 const build=fs.readFileSync(new URL('../universe-build.js',import.meta.url),'utf8');
-test('191 stamp',()=>assert.match(build,/2026-12-24-deep-local-197/));
+test('191 stamp',()=>assert.match(build,/2026-12-24-deep-local-198/));
 test('191 staged upload + CPU mip release with restore address',()=>{
  assert.match(assets,/stageUpload191/);assert.match(assets,/releaseCpuMips191/);
  assert.match(assets,/restoreReleased191/);assert.match(assets,/16\*1048576/);

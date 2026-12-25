@@ -9,9 +9,9 @@ import vm from 'node:vm';
 const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
 test('197 stamp everywhere', () => {
-  assert.match(read('universe-build.js'), /2026-12-24-deep-local-197/);
+  assert.match(read('universe-build.js'), /2026-12-24-deep-local-198/);
   for (const f of ['index.html', 'simulation.html', 'observation.html', 'tools/shell.html'])
-    assert.ok(read(f).includes('2026-12-24-deep-local-197'), f);
+    assert.ok(read(f).includes('2026-12-24-deep-local-198'), f);
   for (const f of ['index.html', 'simulation.html', 'observation.html'])
     assert.ok(!read(f).includes('deep-local-196'), f + ' no stale stamp');
 });
@@ -118,7 +118,7 @@ test('197 ISS benchmark: projectedPx angular diameter, strengths full in orbit',
   for (const k of ['glintStrength','nightStrength','cloudStrength','shadowStrength'])
     assert.equal(orbit[k], 1, k);
   const src = read('universe-continuous-earth.js');
-  assert.match(src, /smoothstep\(\.02,\.95,pow\(diffuseColor\.a,\.66\)\)/, '197earth cloud alpha contrast');
+  assert.match(src, /diffuseColor\.a=\.98\*smoothstep\(\.08,\.52,cov198\)/, '198earth opaque cumulus cores'); assert.match(src,/D198\*2\.6/,'198earth broad sunglint lobe'); assert.match(src,/earth-photo-198earth/,'198earth cache key');
   assert.match(src, /197 wider headroom/, 'atlas promotion census gate');
   assert.match(read('universe-physical-atmosphere-flight.js'), /solar\*4\.2/, '197earth limb radiance');
 });

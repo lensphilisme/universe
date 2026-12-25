@@ -197,7 +197,7 @@ test('102 flight census: no retention across jobs — same nodes recount, smalle
   assert.equal(c3.referencedTextures, 1);
 });
 
-test('102 flight census: deferral drop and 120s expiry restart exact', () => {
+test('102 flight census: deferral retains job (198perf), 120s idle expiry restart exact', () => {
   const t = censusTree(20000);
   const h = censusHarness({ root: t.root });
   h.setStep(10);
@@ -205,10 +205,10 @@ test('102 flight census: deferral drop and 120s expiry restart exact', () => {
   assert.equal(c.censusPartial, true);
   h.window.__anticipateLevel = 'critical';
   c = h.ctx.flightRecorderCensus();
-  assert.equal(c.censusDeferred, true); assert.equal(c.censusJobDropped, true);
+  assert.equal(c.censusDeferred, true); assert.equal(c.censusJobDropped, false); assert.equal(c.censusJobRetained, true); /*198perf owner total0: drop-on-defer restarted forever*/
   h.window.__anticipateLevel = undefined;
   c = runToComplete(h);
-  assert.equal(c.censusNodesByScope.flight, 20002, 'exact after drop+restart');
+  assert.equal(c.censusNodesByScope.flight, 20002, 'exact after defer+resume');
   /* Expiry: partial job older than 120 s is discarded, not resumed. */
   const h2 = censusHarness({ root: censusTree(20000).root });
   h2.setStep(10);
