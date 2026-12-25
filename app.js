@@ -10202,7 +10202,7 @@ function startPhysicalTransfer(to,opts={}){
   _route.to=f.to;_route.stop=!!f.stop;
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&gp!=='earth-entry'&&(!state.returnVehicle||_RETURN_FAST_PHASES.includes(gp))&&(gp.indexOf('return-')!==0||_RETURN_FAST_PHASES.includes(gp))); /* batch81/165 return coast fast; deep-local-41 deorbit/coast above entry interface must honour warp — owner warp10000 applied ~20, ship frozen in orbit for minutes */
-  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,300); /* deep-local-150 */if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(1,_rawDt*60)); /*152*/let used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ /* deep-local-46 no post-handoff warp cap: separation watched in launch scene, orbit/gravity motion at owner warp */
+  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,300); /* deep-local-150 */if(f._nextEventSkip199&&qaBudget===undefined){const _rem199=f._nextEventSkip199.untilElapsed-state.elapsed;if(_rem199<=0||f.stop)f._nextEventSkip199=null;else budget=Math.max(budget,Math.min(_rem199,PT_FAST.budgetCap));} /* 199 NextEvent: armed skip drives this transfer at fast budget until the guidance phase changes (loop break below) or its sim-time cap; slicer still yields per frame, entry/air cap below still wins */if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(1,_rawDt*60)); /*152*/let used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ /* deep-local-46 no post-handoff warp cap: separation watched in launch scene, orbit/gravity motion at owner warp */
   /* takeover-8 */
   if(f.stop&&qaBudget===undefined){used=Math.min(requested,budget);state.elapsed+=used;budget=0; /*151*/
    /* batch94 contact pin: capsule rides its body (rotating frame),
@@ -10221,7 +10221,7 @@ function startPhysicalTransfer(to,opts={}){
    * and guidance decisions, remaining substeps next frame —
    * trajectory bit-identical, applied warp honestly lower
    * that frame. QA budget route stays synchronous/deterministic. */
-  if(f._guidanceSlicer&&state.propulsion?.guidancePhase==='departure'&&!f._slicer32){f._slicer32=true;f._guidanceSlicer=null;} /* deep-local-47 slicer budget not frozen at 8ms */ const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:(state.propulsion?.guidancePhase==='departure'&&UniverseSpeed.get()>=100)?32:8 /* deep-local-22: 8ms slice starved departure at 1148MiB/9.6fps — dv froze 29 for 58s real; physics gets a real slice at warp, render already owns the rest */,now:()=>performance.now()}))):null;
+  if(f._guidanceSlicer&&state.propulsion?.guidancePhase==='departure'&&!f._slicer32){f._slicer32=true;f._guidanceSlicer=null;} /* deep-local-47 slicer budget not frozen at 8ms */ const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._nextEventSkip199?(f._skipSlicer199||(f._skipSlicer199=UniverseAnticipate.createTimeSlicer({budgetMs:250,now:()=>performance.now()}))) /* 199 armed NextEvent: guidance gets a real slice per frame or the skip crawls at render rate; still yields every frame */:(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:(state.propulsion?.guidancePhase==='departure'&&UniverseSpeed.get()>=100)?32:8 /* deep-local-22: 8ms slice starved departure at 1148MiB/9.6fps — dv froze 29 for 58s real; physics gets a real slice at warp, render already owns the rest */,now:()=>performance.now()})))):null;
   if(slicer)slicer.begin();
   while(!f.stop&&budget>1e-8&&n++<(fast?PT_FAST.substeps:120)){
    const ms=f.epoch+state.elapsed*1000,center=physicalBodyInto(f.to,ms,_stepCenter),vel=bodyVelocityInto(f.to,ms,_stepVel); /* deep-local-74 dedicated centre/vel scratches */
@@ -10356,6 +10356,7 @@ function startPhysicalTransfer(to,opts={}){
    if((rvBreak==='thermal-breakup'||rvBreak==='structural-breakup')&&state.returnVehicle.debris?.resolved){const ds2=state.returnVehicle.debris.summary();f.stop=(rvBreak==='thermal-breakup'?'Thermal breakup':'Structural breakup')+' · spacecraft lost · debris resolved ('+ds2.burned+' burned, '+ds2.impacted+' impacted)';break;}
    if(state.arrived){f.arrived=true;f.coasting=true;}
    if(state.propulsion&&state.propulsion.fuelKg<=1e-8&&!state.propulsion.guidancePhase)f.coasting=true; /* batch65 dry guidance */
+   if(f._nextEventSkip199){const _gpNow199=state.propulsion?.guidancePhase||(f.parking?'parking':null);if(_gpNow199!==f._nextEventSkip199.fromPhase||state.elapsed>=f._nextEventSkip199.untilElapsed||f.stop){f._nextEventSkip199=null;break;}} /* 199 NextEvent stops at the next guidance event, never overshoots into the following phase */
   }
   if(state.propulsion){const p=state.propulsion;_woc(propStatus,(f.parking?'Earth parking coast · ':'')+(p.fuelSource?'Provisional reference fuel ':'Declared maneuver fuel ')+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · '+((window.UniverseVehicles&&p.spacecraft)?UniverseVehicles.get(p.spacecraft).engine:'provisional Draco configuration'))+(f.departureWarning?' · '+f.departureWarning:''));}
   if(f.stop&&!f._stopLocal){const _ms=f.epoch+state.elapsed*1000;const _sc=physicalBodyInto(f.to,_ms,_stepCenter);if(_sc)f._stopLocal=new THREE.Vector3(state.p[0]-_sc[0],state.p[1]-_sc[1],state.p[2]-_sc[2]).applyQuaternion(bodyOrientation(f.to,_ms).invert()).toArray();} /* deep-local-74 centre scratch + null check, _stopLocal retained fresh */ /* batch94 capture body-fixed contact offset */
@@ -14118,7 +14119,33 @@ lcBind('lcFreeLanding','onchange',function(){const input=document.getElementById
 lcBind('lcExit','onclick',function(){exitLaunch(); if(isSimulationEntry()){/* Simulation home is the pad, never the observatory. */ if(S.view.surfaceActive&&S.view.currentSurf&&S.view.currentSurf.id==='earth')beginLaunchAtPad();else{if(S.view.surfaceActive)exitSurface();if(S.view.mode==='launch')enterLaunchPad();else setMode('launch');}}else{if(S.view.surfaceActive)exitSurface();setMode('solar');} if(typeof syncModesLabel==='function')syncModesLabel();});
 window.__lcSoundToggle=function(){document.getElementById('lcSound').click();return lcSoundOn};
 lcBind('lcSound','onclick',function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇'; this.setAttribute('aria-label',lcSoundOn?'Sound on':'Sound off'); this.setAttribute('aria-pressed',lcSoundOn?'true':'false'); this.title=lcSoundOn?'Sound on':'Sound off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()});
-lcBind('lcSkip','onclick',function(){var st=launchState;if(st?.returnMission&&!st.returnMission.done){if(st.returnMission.skipToEvent){st.returnWorkerSkip=true;st.returnAcc=0;st.returnMission.skipToEvent();return;}const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}if(st&&st.mission&&!st.done){if(st.mission.skipToEvent){st.workerSkip=true;st.acc=0;st.mission.skipToEvent();return;}var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000&&typeof st.mission.step==='function')st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}});
+/* 199 NextEvent priority: a Moon-destination flight in parking /
+ * departure / phasing / transfer coast / arrival-capture / lunar
+ * orbit advances Moon guidance to its next phase — never a stale
+ * parallel returnMission toward earth-entry. Return skip runs
+ * only once return is actually armed (return phase / earth-entry
+ * or explicit Return setting returnToEarth), or when no Moon
+ * guidance is active. The armed skip is driven by the transfer
+ * stepper (budget override + phase-change break above), sliced
+ * per frame, capped in sim time so parking/lunar-orbit/coast-dry
+ * (no phase change coming) cannot run away. */
+lcBind('lcSkip','onclick',function(){
+ var st=launchState,f=S.flight.physicalTransfer;
+ var prop=f?.state?.propulsion||null,gp=prop?.guidancePhase||null;
+ var explicitReturn=!!(prop&&(prop.returnToEarth||gp==='earth-entry'||(gp&&gp.indexOf('return-')===0)));
+ var dest=f?(f.requestedDestination||f.to):(st?.missionDestination||null);
+ var moonGuidance=!!(f&&prop&&!f.stop&&!explicitReturn&&(dest==='moon'||f.to==='moon'||prop.destinationId==='moon'));
+ if(moonGuidance||(f&&!f.stop&&explicitReturn&&!(st?.returnMission&&!st.returnMission.done))){
+  var fromPhase=gp||(f.parking?'parking':null);
+  var capS=(fromPhase==='parking'||fromPhase==='lunar-orbit'||fromPhase==='coast-dry')?2*86400:fromPhase==='earth-entry'?3600:10*86400;
+  f._nextEventSkip199={fromPhase:fromPhase,untilElapsed:f.state.elapsed+capS};
+  lcSetMsg(explicitReturn?'Next event — advancing return guidance to its next phase.':'Next event — advancing Moon guidance ('+(fromPhase||'departure')+') to its next phase; return not armed.');
+  return;
+ }
+ if(!f&&dest==='moon'&&st&&st.mission&&!st.done&&!st.snap?.aborted){if(st.mission.skipToEvent){st.workerSkip=true;st.acc=0;st.mission.skipToEvent();return;}var n0=st.mission.events.length,g0=0;while(st.mission.events.length===n0&&!st.mission.done&&g0++<20000&&typeof st.mission.step==='function')st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t);return;} /* 199 Moon parking before handoff: advance the launch/parking mission, not return */
+ if(st?.returnMission&&!st.returnMission.done){if(st.returnMission.skipToEvent){st.returnWorkerSkip=true;st.returnAcc=0;st.returnMission.skipToEvent();return;}const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}
+ if(st&&st.mission&&!st.done){if(st.mission.skipToEvent){st.workerSkip=true;st.acc=0;st.mission.skipToEvent();return;}var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000&&typeof st.mission.step==='function')st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}
+});
 lcBind('lcDetails','onclick',function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'📊 ▴':'📊 ▾'; this.setAttribute('aria-expanded',open?'true':'false')});
 /* Follow framing (owner 2026-12-15, T+7:29 199 km: orange trail, no
    spacecraft): an explicit Follow choice (Crew Dragon / side booster —
