@@ -110,10 +110,15 @@ function terminatorTint168(mu){
 function oceanGlint168(o){
  o=o||{};const mu=o.mu,ndh=o.ndh,ndv=o.ndv,vdh=o.vdh;
  if(![mu,ndh,ndv,vdh].every(Number.isFinite)||mu<=0)return 0;
- const a=0.0196,den=ndh*ndh*(a-1)+1,D=a/(Math.PI*den*den);
+ /*198earth two-lobe wind-roughened glint: narrow core +
+  * broad glitter lobe (alpha .14), x6 radiance scale; mirror
+  * of the shader term below. Noon looking away from the sun
+  * stays dark blue (ISS benchmark); sun-facing ocean glitters. */
+ const den=ndh*ndh*(0.0196-1)+1,D=0.0196/(Math.PI*den*den);
+ const den2=ndh*ndh*(0.14-1)+1,D2=0.14/(Math.PI*den2*den2);
  const F=0.02+0.98*Math.pow(1-clamp168(vdh,0,1),5);
  return clamp168((o.mask??1)*(o.strength??1)*smooth168(0,0.08,mu)*
-  D*F*mu/(4*Math.max(ndv,0.001)),0,2.5);}
+  6*(D*0.85+D2*2.6)*F*mu/(4*Math.max(ndv,0.001)),0,3);}
 function cloudScatter168(cosPhase,mu){
  if(!Number.isFinite(cosPhase)||!Number.isFinite(mu)||mu<=0)return 0;
  const g=0.85,hg=(1-g*g)/Math.pow(1+g*g-2*g*clamp168(cosPhase,-1,1),1.5);
@@ -231,10 +236,17 @@ const PHOTO_FRAG168=[
  '  vec3 tint168=mix(vec3(1.),exp(-vec3(.077,.161,.294)*am168),tw168);',
  '  reflectedLight.directDiffuse*=tint168;',
  '  reflectedLight.directSpecular*=tint168; }',
- ' if(uKind168>.5){ diffuseColor.a=clamp(smoothstep(.02,.95,pow(diffuseColor.a,.66)),0.,1.);', /*197earth fragmented cumulus: defined edges, thin veil stays thin, same 2K map, no census*/
+ ' if(uKind168>.5){ float cov198=clamp(diffuseColor.a/max(uCloudOp172,.01),0.,1.);',
+ '  if(uCloudOn170>.5){ vec3 gd198=normalize(uGeo168*normalize(vW168-uCentre168));', /*198earth thicker NASA cumulus: unsharp from the SAME real cloud map (cluster-scale puffs/shadow gaps), no new texture, no census*/
+ '   vec2 guv198=vec2(fract(atan(gd198.y,gd198.x)/6.2831853+.5-uCloudAng170/6.2831853),asin(clamp(gd198.z,-1.,1.))/3.14159265+.5);',
+ '   vec2 tx198=vec2(.0035,.007);',
+ '   float avg198=.25*(texture2D(uCloudTex170,guv198+vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198-vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198+vec2(0.,tx198.y)).g+texture2D(uCloudTex170,guv198-vec2(0.,tx198.y)).g);',
+ '   cov198=clamp(cov198+1.15*(cov198-avg198),0.,1.); }',
+ '  diffuseColor.a=.98*smoothstep(.08,.52,cov198);', /*198earth opaque cumulus cores, clear gaps (was translucent smear: cloudPct 1.8 vs ISS 8.3)*/
  '  float under197=(dot(normal,geometryViewDir)<0.?.42:1.)*mix(.06,1.,smoothstep(-.05,.25,mu168));', /*197earth underside grey; night deck dark, not hemi-lit white*/
- '  reflectedLight.directDiffuse*=under197;',
- '  reflectedLight.indirectDiffuse*=under197;',
+ '  float boost198=1.+.38*smoothstep(.4,.75,cov198)*smoothstep(0.,.25,mu168)*step(0.,dot(normal,geometryViewDir));', /*198earth sunlit thick tops bright white like ISS, underside/night untouched*/
+ '  reflectedLight.directDiffuse*=under197*boost198;',
+ '  reflectedLight.indirectDiffuse*=under197*boost198;',
  '  if(uCloudOn170>.5&&mu168>0.){',
  '   vec3 gd172=normalize(uGeo168*normalize(vW168-uCentre168));',
  '   vec3 gs172=normalize(uGeo168*uSunW168);',
@@ -245,7 +257,7 @@ const PHOTO_FRAG168=[
  '     uCloudAng170/6.2831853),',
  '     asin(clamp(q172.z,-1.,1.))/3.14159265+.5);',
  '    float up172=texture2D(uCloudTex170,cuv172).g;',
- '    float own172=clamp(diffuseColor.a/max(uCloudOp172,.01),0.,1.);',
+ '    float own172=cov198;', /*198earth own coverage before alpha remap*/
  '    float ex172=clamp(clamp(up172,0.,1.)-own172,0.,1.);',
  '    float sh172=1.-.80*pow(ex172,1.15)*',
  '     smoothstep(0.,.05,mu168)*uShadow170;',
@@ -270,7 +282,7 @@ const PHOTO_FRAG168=[
  '     uCloudAng170/6.2831853),',
  '     asin(clamp(q170.z,-1.,1.))/3.14159265+.5);',
  '    float cov170=texture2D(uCloudTex170,cuv170).g;',
- '    sh170=1.-.88*pow(smoothstep(.12,.80,clamp(cov170,0.,1.)),1.15)*', /*197earth defined cumulus shadows on ocean*/
+ '    sh170=1.-.88*pow(smoothstep(.08,.52,clamp(cov170,0.,1.)),1.15)*', /*198earth shadow patches match thicker opaque deck*/
  '     smoothstep(0.,.05,mu168)*uShadow170;',
  '    reflectedLight.directDiffuse*=sh170;',
  '    reflectedLight.directSpecular*=sh170; } }',
@@ -281,9 +293,12 @@ const PHOTO_FRAG168=[
  '   float ndv168=max(dot(normal,geometryViewDir),.001);',
  '   float den168=ndh168*ndh168*(-.9804)+1.;',
  '   float D168=.0196/(3.14159265*den168*den168);',
+ '   float den198=ndh168*ndh168*(-.86)+1.;', /*198earth broad wind-glitter lobe alpha .14*/
+ '   float D198=.14/(3.14159265*den198*den198);',
+ '   float gh198=fract(sin(dot(floor(guv168*vec2(24000.,12000.)),vec2(127.1,311.7)))*43758.5453);', /*198earth ~1.5 km glitter cells, no texture*/
  '   float F168=.02+.98*pow(1.-max(dot(geometryViewDir,hv168),0.),5.);',
  '   reflectedLight.directSpecular+=vec3(1.,.97,.92)*min(m168*sh170*',
- '    uGlint168*smoothstep(0.,.08,mu168)*D168*F168*mu168/(4.*ndv168),2.5); }',
+ '    uGlint168*smoothstep(0.,.08,mu168)*6.*(D168*.85+D198*2.6*mix(.75,1.45,gh198*gh198))*F168*mu168/(4.*ndv168),3.); }', /*198earth sunglint: sun-facing ocean glitters, away stays deep blue*/
  '  float ndvH168=max(dot(normal,geometryViewDir),0.);',
  '  float skyMu197=pow(clamp(mu168*2.2,0.,1.),.7);', /*197earth low-sun disc still day-bright (ISS), terminator still falls to night*/
  '  reflectedLight.indirectDiffuse+=(diffuseColor.rgb*vec3(.10,.16,.24)*max(mu168,0.)',
@@ -300,7 +315,7 @@ function patchEarthMaterial(mat,kind,uniforms){
  if(!mat||!u||mat.userData?.earthPhoto168!=null)return mat;
  (mat.userData??={}).earthPhoto168=kind?1:0;
  const mine={...u,uKind168:{value:kind?1:0}};
- mat.customProgramCacheKey=()=>'earth-photo-197earth'; /*170+172+197earth disc skylight*/
+ mat.customProgramCacheKey=()=>'earth-photo-198earth'; /*170+172+197earth+198earth thick cumulus/sunglint*/
  mat.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,mine);
   shader.vertexShader=shader.vertexShader

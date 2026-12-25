@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 const model=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
 const assets=fs.readFileSync(new URL('../lunx-assets.js',import.meta.url),'utf8');
 const build=fs.readFileSync(new URL('../universe-build.js',import.meta.url),'utf8');
-test('190 stamp',()=>{assert.match(build,/2026-12-24-deep-local-197/);});
+test('190 stamp',()=>{assert.match(build,/2026-12-24-deep-local-198/);});
 test('190 light budget every production device, before first paint',()=>{
  assert.match(model,/190 light budget every production device/);
  assert.match(model,/updateLighting\(null,true\); \/\*190 selection before first paint\*\//);

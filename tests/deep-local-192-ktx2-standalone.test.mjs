@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
 const app=read('app.js'),assets=read('lunx-assets.js'),cont=read('universe-continuous-earth.js'),terr=read('universe-terrain.js'),cine=read('universe-cinematic.js'),build=read('universe-build.js');
-test('192 stamp',()=>assert.match(build,/2026-12-24-deep-local-197/));
+test('192 stamp',()=>assert.match(build,/2026-12-24-deep-local-198/));
 test('192 standalone KTX2 encodes present, ETC1S dims',()=>{
  const want={'assets/tex/sky/nasa-milkyway-2020.ktx2':[4096,2048],'assets/tex/earth_daymap_2k.ktx2':[2048,1024],'assets/tex/sun_2k.ktx2':[2048,1024],'assets/tex/moon_lroc_2k.ktx2':[2048,1024],'assets/tex/earth_clouds_2k.ktx2':[2048,1024],'assets/terrain/earth-region.ktx2':[2048,2048]};
  for(const [f,[w,h]] of Object.entries(want)){

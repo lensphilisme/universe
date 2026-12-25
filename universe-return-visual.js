@@ -381,9 +381,9 @@ function attach(T,upper){
     layer+='\nfloat drPatch=smoothstep(0.28,0.62,drFine*0.65+drGrain*0.35); float drLow=1.0-smoothstep(0.05,0.55,drH); float drDark=smoothstep(0.34,0.93,drBurn)*(0.42+0.58*drPatch)*drLow; float drOx=clamp(drBurn*(0.45+0.55*drPatch),0.0,0.95)*(0.10+0.30*drLow); vec3 drOchre=mix(vec3(0.30,0.17,0.065),vec3(0.53,0.35,0.16),drBroad); diffuseColor.rgb=mix(diffuseColor.rgb,drOchre,drOx); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.023,0.018,0.014),drDark*0.55); float drFlake=smoothstep(0.72,0.91,drGrain)*drBurn*drLow; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.57,0.55,0.50),drFlake*0.25);'; /* takeover-8 */
    }
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
-   if(isShield)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(0.45,0.075,0.008)*uDragonGlow*uDragonGlow*0.34;');
+   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+(isShield?'totalEmissiveRadiance+=vec3(1.65,0.40,0.045)*uDragonGlow*uDragonGlow; /*198fire shield HDR emissive*/':'totalEmissiveRadiance+=vec3(1.15,0.28,0.035)*uDragonGlow*uDragonGlow*0.38*(1.0-drH); /*198fire shell lower-band emissive*/'));
   };
-  m.customProgramCacheKey=()=>key+'-dragon-return-1-'+(isShield?'shield':'shell')+(isTile?'-tile':'');m.needsUpdate=true;o.material=m;entries.push({o,m,base,target,isShield});
+  m.customProgramCacheKey=()=>key+'-dragon-return-198fire-'+(isShield?'shield':'shell')+(isTile?'-tile':'');m.needsUpdate=true;o.material=m;entries.push({o,m,base,target,isShield});
  });
  const existing=new Set(restorable.map(a=>a.o));
  walk98(upper,o=>{if(!o.isMesh||existing.has(o))return;let names=[];ancestors98(o,function(n){if(n===upper)return false;names.push(n.name);});const path=names.join('/'); /* deep-local-98 */if(/DragonCabin_Interior|Astronaut/i.test(path))cabin.push({o,visible:o.visible});else if(/V13_visual_junction_trim|trunk|crew_adapter_join/i.test(path)){const a={o,visible:o.visible};hidden.push(a);restorable.push(a);}});
@@ -463,14 +463,15 @@ void main(){
   sum+=trans*opacity*hot;trans*=1.-opacity;
  }
  float alpha=1.-trans;if(alpha<.002)discard;
- gl_FragColor=vec4(sum/max(alpha,.0001),alpha);
+ gl_FragColor=vec4(sum/max(alpha,.0001)*(1.0+strength*1.15),alpha); /*198fire selective HDR plasma, no composer*/
 #include <colorspace_fragment>
 }`
   });
  }
  const plasma=new T.Mesh(volumeGeometry||geo,volumeMaterial||plasmaMat);plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;group.add(plasma);
+ const fire198=entryFire198(T,r,height);fire198.halo.position.set(0,height*.12,0);group.add(fire198.halo); /*198fire*/
  /* batch101: plasma light is constant-count */
- const light=new T.PointLight(0xff6420,0,r*5,2);light.name='V60_return_plasma_light';light.position.set(frame.x,frame.y-.15*height,frame.z);body.add(light);
+ const light=new T.PointLight(0xff6420,0,r*18,2); /*198fire range reaches canopy (~12m), was r*5=cut off before chute*/light.name='V60_return_plasma_light';light.position.set(frame.x,frame.y-.15*height,frame.z);body.add(light);
  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4);
  const fragmentRoot=new T.Group();fragmentRoot.name='V60_return_original_geometry_fragments';fragmentRoot.visible=false;body.add(fragmentRoot);
  const fragments=[],sources=[],hiddenSet=new Set(hidden.map(a=>a.o)),cutMap=new Map(cut.map(a=>[a.o,a]));
@@ -594,13 +595,22 @@ void main(){
   const phys=snapshot?.debris?.fragments||null;let fragHeat=0;
   if(broken&&phys)for(const pf of phys)fragHeat=Math.max(fragHeat,pf.phase==='falling'?clamp(pf.glow||0):wakeStrength(clamp(pf.glow||0),age,1));
   _fragHeat=fragHeat;_debrisBound=!!phys;const heatLight=broken?Math.max(fragHeat,wakeStrength(u.glow.value,age,1)):u.glow.value;
-  group.visible=active&&!broken&&u.glow.value>.01;plasma.visible=group.visible;
+  group.visible=active&&(u.glow.value>.01||broken);plasma.visible=active&&!broken&&u.glow.value>.01; /*198fire halo survives breakup, intact plasma does not*/
   /*197earth entry/chute night: plasma light at peak heat, faint
    * blue-grey earthshine/moonlight fill otherwise so capsule and
    * canopy read against black space (disclosed fill, return only). */
-  if(active){const _hl=heatLight>.01?heatLight*heatLight*48*(broken?.65:1):0;
-   light.intensity=Math.max(_hl,8);
-   light.color.setHex(heatLight>.08?0xff6420:0x8fb4d8);}else light.intensity=0; /* deep-local-111 plasma light while broken */
+  if(active){const _hl=heatLight>.01?heatLight*heatLight*110*(broken?.65:1):0;
+   /*198fire: one existing point light, two jobs by heat. Peak entry:
+    * orange plasma light at shield. Cold/chute: same light rises
+    * between capsule and canopy as disclosed earthshine fill (60 cd:
+    * ~2.4 at capsule top, ~1.2 at canopy) so white/orange canopy and
+    * capsule read at night; no new light/program. */
+   const _fill=snapshot?.phase==='main'||snapshot?.phase==='drogue'?60:26;
+   light.intensity=Math.max(_hl,_fill);
+   light.color.setHex(heatLight>.08?0xff6420:0x9fc0e0);
+   const _k=Math.min(1,heatLight*3);
+   light.position.set(frame.x,frame.y+(-.15*_k+1.9*(1-_k))*height,frame.z);
+   fire198.set(broken?heatLight*.7:u.glow.value);}else{light.intensity=0;fire198.set(0);} /* deep-local-111 plasma light while broken */
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
   if(broken){
    build();if(!gpu&&!fineBuilt)buildFine();
@@ -665,14 +675,38 @@ void main(){
   ablation.frustumCulled=false;ablation.renderOrder=8;ablation.visible=false;
   group.add(ablation);
  }
- const report=()=>({entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fire198:{haloOpacity:fire198.halo.material.opacity,haloScale:fire198.halo.scale.x,lightDistance:light.distance,lightY:light.position.y},fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  const draco=root.UniverseDraco?.attach(T,section);
  /* deep-local-159 pad-settle warmup set: plasma volume/shell, wakes,
   * fine debris and every return-weathering clone mesh. */
- const precompileObjects=[plasma,wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o)]; /*161*/
+ const precompileObjects=[plasma,fire198.halo,wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o)]; /*161*/
  return {set,report,section,body,draco,capsuleCenter,precompileObjects,reset:()=>set(null)};
+}
+/*198fire selective emissive bloom: ONE additive halo sprite (128px
+ * canvas, 64KiB GPU) centred on the shield. depthTest on: capsule
+ * occludes the core, halo survives only as rim around the fire —
+ * bloom on fire only, no composer/RT/full-screen pass, census +0.06MiB.
+ * Opacity/scale driven solely by entry glow; zero when cold. */
+let _fireTex198=null;
+function entryFire198(T,r,height){
+ if(!_fireTex198&&typeof document!=='undefined'){
+  const c=document.createElement('canvas');c.width=c.height=128;
+  const g=c.getContext('2d'),gr=g.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,214,150,1)');gr.addColorStop(.28,'rgba(255,140,45,.72)');
+  gr.addColorStop(.62,'rgba(255,80,18,.28)');gr.addColorStop(1,'rgba(255,60,10,0)');
+  g.fillStyle=gr;g.fillRect(0,0,128,128);
+  _fireTex198=new T.CanvasTexture(c);
+ }
+ const halo=new T.Sprite(new T.SpriteMaterial({map:_fireTex198,color:0xffa050,transparent:true,opacity:0,depthWrite:false,depthTest:true,blending:T.AdditiveBlending,toneMapped:false}));
+ halo.name='V60_return_fire_halo198';halo.frustumCulled=false;halo.renderOrder=7;
+ const base=Math.max(1,r)*5.4;
+ function set(glow){const k=Math.max(0,Math.min(1,Number.isFinite(glow)?glow:0));
+  halo.material.opacity=.62*Math.pow(k,1.4);
+  const sc=base*(.72+.5*k);halo.scale.set(sc,sc*.82,1);halo.visible=k>.01;
+  return halo.material.opacity;}
+ set(0);return {halo,set};
 }
 const KIND_HEAT={shield:[1.25,.36,.05],shell:[1.05,.25,.03],hardware:[.80,.15,.02],interior:[.65,.11,.015]};
 function fragmentEmissive(kind,heat,dt){const exposure=kind==='interior'?clamp(dt/1.5):kind==='hardware'?clamp(.3+dt/.7):1;const k=KIND_HEAT[kind]||KIND_HEAT.hardware,s=clamp(heat)**2*exposure;return [k[0]*s,k[1]*s,k[2]*s];}
-root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength,fragmentEmissive,walkStats98};
+root.UniverseReturnVisual={attach,entryFire198,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength,fragmentEmissive,walkStats98};
 })(typeof window!=='undefined'?window:globalThis);

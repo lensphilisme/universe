@@ -126,7 +126,7 @@ test('196 wiring: pad marking/restore, tier trigger, stamp', () => {
   assert.match(app, /__geometryRoots196/);
   assert.match(app, /setVehicleTextureTier196\?\.\(0[,)]/); /*197 per-assembly arg*/
   assert.match(app, /setVehicleTextureTier196\?\.\(1[,)]/);
-  assert.match(read('universe-build.js'), /2026-12-24-deep-local-197/); /*197 merge stamp*/
+  assert.match(read('universe-build.js'), /2026-12-24-deep-local-198/); /*197 merge stamp*/
   for (const f of ['simulation-app.js'])
     assert.match(read(f), /__geometryRoots196/, f);
 });

@@ -846,6 +846,25 @@ let vehicleTier196Level=(typeof location!=='undefined'&&typeof URLSearchParams!=
 const vehicleTier197Desired={booster:vehicleTier196Level===0?0:2,upper:vehicleTier196Level};
 const vehicleTier197Assembly=kind=>/upper/.test(kind||'')?'upper':'booster';
 let vehicleTier196Promise=null;
+/*198 idle-pad: a tier swap that fails (package read/parse error,
+ * image hash missing from the fresh parse, chain too short to
+ * slice) must not retry on the next 1 s poll — each retry is a
+ * full package blob + GLB parse + transcode stacked on pad
+ * residency, the idle tab-kill loop. Failed kinds back off 30 s;
+ * a desired-tier change retries immediately; a missing-hash
+ * texture is marked failedWant and only retries at a new want. */
+const vehicleTier197FailAt=new Map();
+function vehicleTier197Todo(){
+ const now=Date.now();
+ return [...vehicleTier196Tex].filter(tex=>{const a=tex.userData?.tier196;if(!a)return false;
+  const want=vehicleTier197Want(tex);
+  if(a.failedWant===want)return false;
+  const fail=vehicleTier197FailAt.get(a.kind);
+  if(fail&&now-fail.at<30000&&fail.booster===vehicleTier197Desired.booster&&fail.upper===vehicleTier197Desired.upper)return false;
+  const dim=Math.max(tex.image?.width||0,tex.image?.height||0);
+  const target=Math.max(a.fullWidth,a.fullHeight)>>want;
+  return a.level!==want||dim>target||(want===0&&dim>0&&dim<target);});
+}
 const vehicleTier196Stats={sliced:0,upgrades:0,downgrades:0,upgradeFailures:0,bytesSaved:0};
 function vehicleTier196Slice(tex,level=1){
  const mips=tex.mipmaps;
@@ -876,8 +895,15 @@ function vehicleTier196Register(tex,address){
  if(!d||!address?.kind)return false;
  const dim=Math.max(d.width,d.height);
  const isBooster=/lunx-booster-v60/.test(address.kind);
- if(isBooster){if(dim<256||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<2)return false;}
- else if(!/lunx-upper-v60/.test(address.kind)||dim<4096)return false;
+ /*198 idle-pad: register only a texture whose resident mip chain
+  * can actually reach the far tier. An ordinary PNG-fallback upper
+  * 4096 texture has no mips to slice; registering it at level=want
+  * with image dim 4096 > target 2048 made the 1 s tier poll
+  * re-read + re-parse the whole upper package every second at idle
+  * pad (owner refresh 4-5 s, no clicks). Same for a compressed
+  * chain shorter than the far level. */
+ if(isBooster){if(dim<256||!tex.isCompressedTexture||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<=(dim>=4096?2:1))return false;}
+ else if(!/lunx-upper-v60/.test(address.kind)||dim<4096||!tex.isCompressedTexture||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<=1)return false;
  /*197 re-staging an already tiered texture must not reset its
   * level or re-slice resident mips without a resized re-upload. */
  if(vehicleTier196Tex.has(tex)&&tex.userData?.tier196)return true;
@@ -904,11 +930,7 @@ async function setVehicleTextureTier196(level,assembly){
   * full-size while its level still says far (Heavy gate: booster
   * level1 w4096 resident 234.7). Image dims are truth; mismatch
   * re-runs the swap via the distance poll. */
- const todo=[...vehicleTier196Tex].filter(tex=>{const a=tex.userData?.tier196;if(!a)return false;
-  const want=vehicleTier197Want(tex);
-  const dim=Math.max(tex.image?.width||0,tex.image?.height||0);
-  const target=Math.max(a.fullWidth,a.fullHeight)>>want;
-  return a.level!==want||dim>target||(want===0&&dim>0&&dim<target);});
+ const todo=vehicleTier197Todo(); /*198 idle-pad backoff/failedWant aware*/
  if(!todo.length)return {level:vehicleTier196Level,desired:{...vehicleTier197Desired},
   textures:vehicleTier196Tex.size,changed:0};
  vehicleTier196Promise=(async()=>{
@@ -931,7 +953,7 @@ async function setVehicleTextureTier196(level,assembly){
      }
      for(const tex of list){
       const src=byHash.get(tex.userData.tier196.hash);
-      if(!src?.mipmaps?.length)continue;
+      if(!src?.mipmaps?.length){tex.userData.tier196.failedWant=vehicleTier197Want(tex);vehicleTier196Stats.upgradeFailures++;continue;} /*198 idle-pad: never reparse for a hash that is not there*/
       tex.mipmaps=src.mipmaps;tex.image=src.image;
       if(tex.source)tex.source.data=src.source?.data||src.image;
       const texLevel=vehicleTier197Want(tex);
@@ -943,10 +965,12 @@ async function setVehicleTextureTier196(level,assembly){
       const address={kind,hash:tex.userData.tier196.hash};
       releaseCpuMips191(tex,address);
       tex.userData.tier196.level=texLevel;
+      delete tex.userData.tier196.failedWant;
       changed++;
      }
     }finally{disposeAssetScenes([fresh.scene]);}
-   }catch(e){vehicleTier196Stats.upgradeFailures++;console.warn('196 vehicle tier',kind,e.message);}
+   vehicleTier197FailAt.delete(kind);
+   }catch(e){vehicleTier196Stats.upgradeFailures++;vehicleTier197FailAt.set(kind,{at:Date.now(),booster:vehicleTier197Desired.booster,upper:vehicleTier197Desired.upper});console.warn('196 vehicle tier',kind,e.message);} /*198 idle-pad 30s kind backoff*/
   }
   if(changed){
    if(level===0)vehicleTier196Stats.upgrades++;else vehicleTier196Stats.downgrades++;
@@ -959,11 +983,7 @@ async function setVehicleTextureTier196(level,assembly){
   vehicleTier196Promise=null;
   /*197 a request recorded mid-swap (desired changed) re-runs here;
    * the 1 s distance poll is the backstop retry. */
-  if([...vehicleTier196Tex].some(tex=>{const a=tex.userData?.tier196;if(!a)return false;
-   const want=vehicleTier197Want(tex);
-   const dim=Math.max(tex.image?.width||0,tex.image?.height||0);
-   const target=Math.max(a.fullWidth,a.fullHeight)>>want;
-   return a.level!==want||dim>target||(want===0&&dim>0&&dim<target);}))
+  if(vehicleTier197Todo().length) /*198 idle-pad: backed-off/failedWant mismatch does not re-run*/
    setVehicleTextureTier196(vehicleTier197Desired.upper,'upper').catch(()=>{});
  });
  return vehicleTier196Promise;
@@ -979,7 +999,7 @@ function vehicleTextureTierReport196(){
  return {level:_lv.length&&_lv.every(l=>l===_lv[0])?_lv[0]:'mixed',desired:{...vehicleTier197Desired}, /*197 merge report actual per-texture level*/
   textures:vehicleTier196Tex.size,
   residentMiB:Math.round(resident/10485.76)/100,fullMiB:Math.round(full/10485.76)/100,
-  dims,...vehicleTier196Stats};
+  dims,tierBackoffKinds:vehicleTier197FailAt.size,...vehicleTier196Stats}; /*198 idle-pad*/
 }
 async function stageUpload191(textures,addressFor){
  if(!activeRenderer?.initTexture)return {uploaded:0,bytes:0,releasedBytes:0,batches:0};

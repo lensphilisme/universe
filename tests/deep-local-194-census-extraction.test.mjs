@@ -17,7 +17,7 @@ const app = read('app.js');
 const require = createRequire(import.meta.url);
 const { sanitize, summarizeState } = require('../universe-flight-recorder.js');
 
-test('194 stamp', () => assert.match(read('universe-build.js'), /2026-12-24-deep-local-197/));
+test('194 stamp', () => assert.match(read('universe-build.js'), /2026-12-24-deep-local-198/));
 
 function censusHarness(state, extra = {}) {
   const seg = app.slice(app.indexOf('var _frCensus'),

@@ -26,8 +26,8 @@ function predicate() {
 }
 
 test('194 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-24-deep-local-197'));
-  assert.ok(read('simulation.html').includes('deep-local-197'));
+  assert.ok(read('universe-build.js').includes('2026-12-24-deep-local-198'));
+  assert.ok(read('simulation.html').includes('deep-local-198'));
   assert.ok(!read('simulation.html').includes('deep-local-195'));
 });
 

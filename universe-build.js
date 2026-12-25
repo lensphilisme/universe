@@ -28,7 +28,7 @@
   if (root) root.UniverseBuild = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (root) {
   'use strict';
-  var STAMP = '2026-12-24-deep-local-197';
+  var STAMP = '2026-12-24-deep-local-198';
 
   function currentStamp() {
     if (STAMP) return STAMP;
@@ -47,11 +47,19 @@
     return m ? m[1] : null;
   }
   /* Reload only on a real mismatch, once per target stamp. */
-  function decide(running, fetched, alreadyReloadedFor, urlBuildParam) {
+  function decide(running, fetched, alreadyReloadedFor, urlBuildParam, elapsedMs, entered) {
     if (!fetched || fetched === running) return 'current';
     if (alreadyReloadedFor === fetched) return 'already-tried';
     /* Polish36: ?build= param is the storage-free loop guard. */
     if (urlBuildParam === fetched) return 'already-tried';
+    /* 198perf owner idle refresh: the no-store fetch can resolve
+     * 4-5 s after entry on a loaded phone (pad staging, shader
+     * compiles at ~8 fps), and the self-heal then yanked the page
+     * mid-Simulation with no clicks — indistinguishable from a
+     * crash refresh. A mismatch found late or after entry never
+     * reloads this session; the fresh HTML's ?v= scripts heal the
+     * next natural entry. Early mismatch still reloads once. */
+    if (entered || (typeof elapsedMs === 'number' && elapsedMs > 3000)) return 'late-mismatch-no-reload';
     return 'reload';
   }
   /* deep-local-91: the reload guard is per page/world. One shared
@@ -77,11 +85,22 @@
     /* Bounded 10 s: never linger against entry loads. */
     var signal;
     try { signal = AbortSignal.timeout(10000); } catch (e) { signal = undefined; }
+    var checkStartedAt = (root.performance && root.performance.now) ? root.performance.now() : 0;
     return root.fetch(root.location.pathname.split('/').pop()||'index.html', { cache: 'no-store', signal: signal })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         var fetched = parseStamp(html);
-        var action = decide(STAMP, fetched, tried, urlBuild);
+        var elapsedMs = checkStartedAt && root.performance && root.performance.now ? root.performance.now() - checkStartedAt : 0;
+        var entered = !!(root.UniverseEntry && root.UniverseEntry.chosen) ||
+          !!(root.document && root.document.body && root.document.body.classList &&
+             (root.document.body.classList.contains('entry-simulation') ||
+              root.document.body.classList.contains('entry-observation')));
+        var action = decide(STAMP, fetched, tried, urlBuild, elapsedMs, entered);
+        if (action === 'late-mismatch-no-reload') {
+          try { root.sessionStorage.setItem(guardKey + '.pending', fetched); } catch (e) { /* note only */ }
+          try { root.console && root.console.warn('Universe build mismatch found late (' + STAMP + ' running, ' + fetched + ' served); not reloading mid-session'); } catch (e) {}
+          try { root.UniverseFlightRecorder && root.UniverseFlightRecorder.event('build', { state: 'late-mismatch-no-reload', running: STAMP, served: fetched, elapsedMs: Math.round(elapsedMs) }, true); } catch (e) {}
+        }
         if (action === 'reload') {
           try { root.sessionStorage.setItem(guardKey, fetched); } catch (e) { /* reload anyway */ }
           var url = new URL(root.location.href);

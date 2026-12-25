@@ -1960,7 +1960,7 @@ function bvColor(bv,out){
     universe-env.js. The old painted stops clamped at B-V 2.0, so the
     catalogue's reddest stars (B-V to 3.33) rendered the same orange
     as B-V 2; they are ~2400 K and now render deep red. */
- var rgb=window.UniverseEnv?UniverseEnv.bvToRgb(bv==null?0.4:bv):[1,1,1];
+ var rgb=(bv==null||!window.UniverseEnv)?[1,1,1]:UniverseEnv.bvToRgb(bv); /*198 no B-V in catalogue -> neutral, never an invented temperature*/
  out.setRGB(rgb[0],rgb[1],rgb[2]);return out;
 }
 // J2000 standard equatorial Cartesian axes. Never use the previous
@@ -1982,9 +1982,10 @@ function catalogueDirection(ra,dec){ra*=Math.PI/180;dec*=Math.PI/180;return [Mat
  * -> Moon, no program switch after pad settle. Attributes:
  * position, color, aSky=(visMag,sizeArcmin,alpha). */
 var skyStarGeometry=null,skyDeepGeometry=null,skyBandGeometry=null;
-var skyCounts169={stars:0,deep:0,deepSkipped:0};
+var skyCounts169={stars:0,deep:0,deepSkipped:0,distKnown:0,distUnknown:0,nearestLy:null,farthestLy:null}; /*198 real HYG distances: parsecs x3.26156=light-years; null never invented*/
 function skyGeometry169(rows){
  const g=new THREE.BufferGeometry();
+ if(rows.d)g.setAttribute('aDistLy',new THREE.Float32BufferAttribute(rows.d,1)); /*198 true distance per star, light-years; 0=unknown in catalogue*/
  g.setAttribute('position',new THREE.Float32BufferAttribute(rows.p,3));
  g.setAttribute('color',new THREE.Float32BufferAttribute(rows.c,3));
  g.setAttribute('aSky',new THREE.Float32BufferAttribute(rows.a,3));
@@ -1992,15 +1993,17 @@ function skyGeometry169(rows){
  return g;
 }
 function makeCatalogueGeometry169(arr){
- const rows={p:[],c:[],a:[]},c=new THREE.Color();
+ const rows={p:[],c:[],a:[],d:[]},c=new THREE.Color();let known=0,near=Infinity,far=0;
  for(const row of arr){
   if(!row||!row.slice(0,3).every(Number.isFinite))continue;
-  const [ra,dec,mag,bv]=row,d=catalogueDirection(ra,dec);
+  const [ra,dec,mag,bv,,distPc]=row,d=catalogueDirection(ra,dec);
+  const ly=(Number.isFinite(distPc)&&distPc>0)?distPc*3.26156:0;rows.d.push(ly);
+  if(ly>0){known++;near=Math.min(near,ly);far=Math.max(far,ly);}
   rows.p.push(d[0]*11000,d[1]*11000,d[2]*11000);bvColor(bv,c);
   const b=window.UniverseEnv?UniverseEnv.starDisplayBrightness(mag):1;
   rows.c.push(c.r*b,c.g*b,c.b*b);rows.a.push(mag,0,1);
  }
- skyCounts169.stars=rows.a.length/3;
+ skyCounts169.stars=rows.a.length/3;skyCounts169.distKnown=known;skyCounts169.distUnknown=skyCounts169.stars-known;skyCounts169.nearestLy=known?+near.toFixed(2):null;skyCounts169.farthestLy=known?Math.round(far):null;
  return skyGeometry169(rows);
 }
 function makeDeepSkyGeometry169(objs){
@@ -2010,7 +2013,7 @@ function makeDeepSkyGeometry169(objs){
   if(!disp||![o.ra_deg,o.dec_deg].every(Number.isFinite)){skipped++;continue;}
   const d=catalogueDirection(o.ra_deg,o.dec_deg);
   rows.p.push(d[0]*10900,d[1]*10900,d[2]*10900);
-  rows.c.push(0.92,0.95,1.0); /* scotopic neutral, disclosed */
+  rows.c.push(1,1,1); /*198 true neutral: OpenNGC carries no colour; alpha is surface-brightness */
   rows.a.push(disp.visMag,o.size_arcmin,disp.alpha);
  }
  skyCounts169.deep=rows.a.length/3;skyCounts169.deepSkipped=skipped;
@@ -2169,6 +2172,18 @@ bootLoad(function(){return fetchBounded89('assets/data/stars.json').then(r=>{if(
  simulationSky=makeSimulationSky();if(!isSimulationEntry())scene.add(simulationSky); /* deep-local-51 no dead sky in Simulation scene */realStars=simulationSky;
  skyInstances.forEach(fillSimulationSky);
 }).catch(()=>reportLoadIssue('Star catalogue','measured sky unavailable'));});
+/*198 catalogue-sky fix: the OpenNGC loader lived inside the
+ * Observation-marked builder block, so Simulation shipped the
+ * deep-sky geometry code but never fetched deepsky.json — no
+ * nebulae/galaxies/clusters in the Simulation sky at all, despite
+ * 169 intending both worlds. Shared loader here (70 KB, chained
+ * after HYG stars, geometry ~17 KB): true J2000 RA/Dec discs, no
+ * labels/lines/pickables. Observation's log-distance chart shell
+ * below reuses this geometry and stays Observation-only. */
+bootLoad(function(){return fetchBounded89('assets/data/deepsky.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{
+ if(!Array.isArray(data.objects)||!data.objects.length)throw Error('Empty OpenNGC catalogue');
+ if(!skyDeepGeometry){skyDeepGeometry=makeDeepSkyGeometry169(data.objects);skyInstances.forEach(fillSimulationSky);}
+}).catch(()=>reportLoadIssue('Deep-sky catalogue','nebulae/galaxies unavailable'));});
 defer193('sky',function(){queuePlanetTexture('assets/tex/sky/nasa-milkyway-2020.jpg',t=>{ /*193 sky deferred in Simulation*/capStartupTexture(t,2048);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.repeat.x=-1;t.offset.x=1;skyMap=t;skyInstances.forEach(fillSimulationSky);window.LunxAssets?.releaseOrdinary192?.(t,'assets/tex/sky/nasa-milkyway-2020.jpg'); /*192 JPG fallback CPU release after cap/assign; KTX2 already released*/},()=>console.warn('NASA faint-star sky asset unavailable; catalogue only'));}); /*193*/
 /* Decorative nebula glows deleted (polish10): three huge coloured
  * sprites at arbitrary positions represented no object. Real nebulae
@@ -2704,8 +2719,7 @@ bootLoad(function(){return fetchBounded89('assets/data/deepsky.json').then(funct
  /*169 OpenNGC nebulae/galaxies in the one sky, both worlds, no
   * labels/lines; the log-distance chart shell below stays
   * Observation-only navigation, never in Simulation. */
- skyDeepGeometry=makeDeepSkyGeometry169(objs);
- skyInstances.forEach(fillSimulationSky);
+ if(!skyDeepGeometry){skyDeepGeometry=makeDeepSkyGeometry169(objs);skyInstances.forEach(fillSimulationSky);} /*198 shared loader above normally built it*/
  if(isSimulationEntry())return;
  var N=objs.length,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color(),R=5850; /* polish38: chart radius inside the observable-edge shell (uniLy(4.65e10)=6517); 11800 put the catalogue beyond the edge + multiverse bubbles on the ladder */
  var typeCol={G:0xbfdbfe,Gx:0xbfdbfe,E:0xfde68a,R:0xfde68a,Nb:0x7dd3fc,PN:0x4ade80,OCl:0x93c5fd,GCl:0xfef3c7,Cl:0x93c5fd};
@@ -4214,7 +4228,8 @@ function flightRecorderCensusWalk(){
   * full-scope pad number. Critical and powered/terminal flight
   * defer and drop exactly as before. */
  var _padHold194=(typeof S!=='undefined'&&S.flight&&S.flight.launchActive&&!(typeof launchState!=='undefined'&&launchState));
- var _crit=_powered194||_level194==='critical'||(_level194==='pressure'&&!_padHold194);
+ var _padIdle198=(typeof S!=='undefined'&&S.flight&&S.flight.launchActive&&(!(typeof launchState!=='undefined'&&launchState)||launchState.t<-30)); /*198perf owner iPhone197: census partial total0 at pad; pressure deferred+dropped the chunk job every snapshot once launchState existed (countdown), and the 120s force-escape required fps>=15 while pad fps was 7.8, so no complete census ever published. A 6ms-bounded chunk at pad idle (t<-30) is cheaper than the residency blindness it removes; powered flight t>=-30 still defers.*/
+ var _crit=_powered194||_level194==='critical'||(_level194==='pressure'&&!_padHold194&&!_padIdle198);
  /* deep-local-73 census latch escape: a census older than 120 s
   * force-refreshes when pressure (not critical) with fps>=15
   * outside terminal/ascent, or in handoff settle (handedOff) —
@@ -4222,7 +4237,7 @@ function flightRecorderCensusWalk(){
   * and residency decisions run on minutes-old numbers. Critical
   * and powered ascent still defer. */
  var _censusAge=_frCensus.value?now-_frCensus.at:Infinity;
- var _forceCensus=_censusAge>120000&&typeof window!=='undefined'&&((window.__anticipateLevel==='pressure'&&(typeof perfState==='undefined'||perfState.fps>=15)&&!(typeof terminalOrAscent==='function'&&terminalOrAscent()))||(typeof launchState!=='undefined'&&launchState&&launchState.handedOff&&window.__anticipateLevel!=='critical'));
+ var _forceCensus=_censusAge>120000&&typeof window!=='undefined'&&((window.__anticipateLevel==='pressure'&&(_padIdle198||typeof perfState==='undefined'||perfState.fps>=15)&&!(typeof terminalOrAscent==='function'&&terminalOrAscent()))||(typeof launchState!=='undefined'&&launchState&&launchState.handedOff&&window.__anticipateLevel!=='critical'));
  if(_crit&&!_forceCensus&&!_frCensusForce194){/*194 explicit force bypasses deferral for one job; deep-local-90: a pending chunk job retains every
   * visited node/texture/geometry/material in its Sets — exactly
   * the residency pressure is trying to shed, held for up to
@@ -4230,8 +4245,15 @@ function flightRecorderCensusWalk(){
   * census next runs; the 120 s force-escape above still lets a
   * job progress under pressure once the census is that old,
   * because _forceCensus bypasses this return). */
-  var _jobDropped=!!_frCensusJob;_frCensusJob=null;_frCensusClearSets(); /* deep-local-102: dropped job releases its pooled Sets now, not at next job */
-  return Object.assign({},_frCensus.value||{referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0},{censusDeferred:true,censusPartial:false,censusJobDropped:_jobDropped,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});} if(false)return {censusDeferred:true,referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0}; /* batch82 */
+  /*198perf: deferring must not drop a progressing job (critical at
+   * pad dropped it every snapshot, so it restarted forever and the
+   * recorder published total 0). Retain it; publish its accumulated
+   * lower bound when no complete census exists yet. Sets are the
+   * pooled bundle, released on publish/expiry/invalidate as before. */
+  var _jb=_frCensusJob,_mib198=function(b){return Math.round((b||0)/104857.6)/10;};
+  var _lb198=_jb?_mib198((_jb.texBytes||0)+(_jb.geoBytes||0)+(_jb.shadowBytes||0)+(_jb.cpuBytes||0)):0;
+  var _base198=_frCensus.value||{referencedTextures:_jb?_jb.textures.size:0,textureMiBEstimate:_jb?_mib198(_jb.texBytes):0,geometryMiBEstimate:_jb?_mib198(_jb.geoBytes):0,cpuImageMiBEstimate:_jb?_mib198(_jb.cpuBytes):0,residencyTotalMiBEstimate:_lb198,residencyWiderTotalMiBEstimate:_jb?_mib198((_jb.texBytes||0)+(_jb.geoBytes||0)+(_jb.shadowBytes||0)+(_jb.cpuBytes||0)+(_jb.cpuExtra193||0)):_lb198,censusNodes:_jb?_jb.nodes||0:0,censusPartialLowerBound:true};
+  return Object.assign({},_base198,{censusDeferred:true,censusPartial:!!_jb,censusJobDropped:false,censusJobRetained:!!_jb,censusJobNodes:_jb?_jb.nodes||0:null,censusJobAgeMs:_jb?Math.round(now-_jb.startedAt):null,censusPartialLowerBoundMiB:_jb?_lb198:null,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});} if(false)return {censusDeferred:true,referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0}; /* batch82 */
  /* deep-local-89 census chunking: the walk was one synchronous
   * burst of up to 3x60k nodes every 30 s — a main-thread block
   * inside the recorder provider, exactly when residency matters.
@@ -4242,7 +4264,7 @@ function flightRecorderCensusWalk(){
   * Same roots, same dedupe, same fields; a job older than 120 s
   * is discarded and restarted rather than describing a scene
   * that no longer exists. */
- var _job=(_frCensusJob&&now-_frCensusJob.startedAt<120000)?_frCensusJob:null;
+ var _job=(_frCensusJob&&now-(_frCensusJob.lastChunkAt198||_frCensusJob.startedAt)<120000)?_frCensusJob:null; /*198perf slow snapshot cadence: a progressing job must not expire at 120s from start and restart forever*/
  if(_frCensusJob&&!_job){_frCensusJob=null;_frCensusClearSets();} /* deep-local-102 expired job releases pooled Sets */
  var _sets=_frCensusSets(); /* deep-local-102 pooled bundle; a resumed job's Sets are this same bundle */
  var textures=_job?_job.textures:_sets.textures,geometries=_job?_job.geometries:_sets.geometries,materials=_job?_job.materials:_sets.materials,visited=_job?_job.visited:_sets.visited;
@@ -4420,7 +4442,7 @@ function flightRecorderCensusWalk(){
    * old check ran after visited.add, so the tripping node's
    * children/geometry/materials were silently lost and a chunked
    * census understated the unchunked one. Requeue and resume. */
-  if(_chunkNodes>0&&(_chunkNodes&511)===0&&performance.now()-_chunkStart>_chunkBudgetMs){stack.push(o);_job.phaseNodes=phaseNodes;return false;} /* deep-local-89 chunk budget: resume next provider call; deep-local-90 budget escalates with job age (above) */
+  if(_chunkNodes>0&&(_chunkNodes&127)===0&&performance.now()-_chunkStart>_chunkBudgetMs) /*198perf finer budget check on slow CPU*/{stack.push(o);_job.phaseNodes=phaseNodes;return false;} /* deep-local-89 chunk budget: resume next provider call; deep-local-90 budget escalates with job age (above) */
   visited.add(o);phaseNodes++;nodes++;_chunkNodes++;
   if(o.isLight&&o.shadow&&o.shadow.map&&!seenShadowMaps.has(o.shadow.map)){seenShadowMaps.add(o.shadow.map);shadowMaps++;shadowBytes+=_shadowBytes(o.shadow);}
   if(Array.isArray(o.children))for(var ci2=o.children.length-1;ci2>=0;ci2--){
@@ -4465,7 +4487,15 @@ function flightRecorderCensusWalk(){
   if(!censusPhase(_ph[0],_ph[1],_ph[2])){
    /* Persist scalar progress; sets/roots/marks are shared refs. */
    _job.texBytes=texBytes;_job.geoBytes=geoBytes;_job.nodes=nodes;_job.dupTexBytes=dupTexBytes;_job.trunc=_frTrunc;_job.truncByScope=_frTruncByScope;_job.dupGeoBytes=dupGeoBytes;_job.shadowBytes=shadowBytes;_job.shadowMaps=shadowMaps;_job.cpuBytes=cpuBytes;_job.cpuExtra193=cpuExtra193;_job.releasedGeo195Bytes=releasedGeo195Bytes; /*193/195b*/_job.texFormats191=texFormats191;_job.dupGroups191=dupGroups191;_job.seenUploads191=seenUploads191;_job.seenSourceKeys191=seenSourceKeys191;_job.dupSkipped=_frDupSkipped;_job.invalidSkipped=_frInvalidSkipped;_job.collectionTruncated=_frCollectionTruncated;
-   return Object.assign({},_frCensus.value||{referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0},{censusPartial:true,censusDeferred:false,censusChunkNodes:nodes,censusJobNodes:nodes,censusChunkPhase:_ph[2],censusChunks:_job.chunks,censusJobAgeMs:Math.round(now-_job.startedAt),censusChunkBudgetMs:_chunkBudgetMs,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null}); /* deep-local-90 job age/budget reported: partial staleness is measurable, not implied */
+   _job.lastChunkAt198=now;
+   /*198perf partial lower bound: accumulated tex+geo+shadow+cpu so
+    * far, flagged; never total 0 once bytes are counted (owner
+    * iPhone197 census partial total0 invalid). With a prior complete
+    * census, that value stays and the lower bound rides alongside. */
+   var _mibP=function(b){return Math.round((b||0)/104857.6)/10;};
+   var _lbP=_mibP(texBytes+geoBytes+shadowBytes+cpuBytes);
+   var _baseP=_frCensus.value||{referencedTextures:textures.size,referencedGeometries:geometries.size,referencedMaterials:materials.size,textureMiBEstimate:_mibP(texBytes),geometryMiBEstimate:_mibP(geoBytes),cpuImageMiBEstimate:_mibP(cpuBytes),residencyTotalMiBEstimate:_lbP,residencyWiderTotalMiBEstimate:_mibP(texBytes+geoBytes+shadowBytes+cpuBytes+cpuExtra193),censusNodes:nodes,censusPartialLowerBound:true};
+   return Object.assign({},_baseP,{censusPartial:true,censusDeferred:false,censusChunkNodes:nodes,censusJobNodes:nodes,censusChunkPhase:_ph[2],censusChunks:_job.chunks,censusJobAgeMs:Math.round(now-_job.startedAt),censusChunkBudgetMs:_chunkBudgetMs,censusPartialLowerBoundMiB:_lbP,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null}); /* deep-local-90 job age/budget reported: partial staleness is measurable, not implied */
   }
   _job.phaseIdx++;
  }
@@ -5211,7 +5241,7 @@ function animateObservatoryRender(dt,prevCamPos){
 function animateLaunchHousekeeping(){
  /*188 deferred warmup release by phase (sep/handoff/coast/return/abort/cutaway)*/
  try{var _L188=lcSurf();if(_L188&&!_L188.deferredWarmupReleased188&&_L188.deferredWarmup188?.length){var _ls188=typeof launchState!=='undefined'?launchState:null;var _why188=_ls188?.sep?'sep':_ls188?.handedOff?'handoff':_ls188?.returnSnap?'return':_ls188?.snap?.escape?'abort':(_ls188&&_ls188.t>90)?'coast':(window.UniverseLaunchCam?.mode?.()==='cutaway'?'cutaway':null);if(_why188)releaseDeferredWarmup188(_L188,_why188);}}catch(e){}
- if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000) /* deep-local-73 warmup pauses terminal/ascent (late 75-90 window + restore + handoff settle kept) */&&window.__anticipateLevel!=='pressure' /* batch52: no sync compiles liftoff-MAXQ */&&window.__anticipateLevel!=='critical'&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&renderedFrames%2===0)(function(){var _w=lcSurf()?.effectWarmup;/* deep-local-157 warmup compiles the one scene state */ /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
+ if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000) /* deep-local-73 warmup pauses terminal/ascent (late 75-90 window + restore + handoff settle kept) */&&((window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical')||!launchState||launchState.t<-30) /* batch52: no sync compiles liftoff-MAXQ; 198perf pad-idle latch break: pressure at pad starved warmup forever, so programs compiled at first draw (owner p95 3152ms, programs 209@128s). One bounded pump per 2 frames before T-30 is the spread cost warmup exists for; t>=-30 protection unchanged */&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&renderedFrames%2===0)(function(){var _now198=performance.now();if(typeof constrainedDevice==='function'&&constrainedDevice()&&_now198-(window.__warmupPumpAt198||0)<250)return;window.__warmupPumpAt198=_now198; /*198 idle-pad: at most 1 warmup compile/250ms on constrained, never a burst stacked on pad load*/ var _w=lcSurf()?.effectWarmup;/* deep-local-157 warmup compiles the one scene state */ /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
  /* deep-local-159 pad settle: warmup drained before ignition under
   * the one scene/camera/rig — the audit baseline. Igniting with
   * warmup incomplete leaves padSettle null (unknown, never zero). */
@@ -6980,7 +7010,7 @@ window.UniverseSurfSky={
   var sky=surfCache[cfg.id]&&surfCache[cfg.id].userData.sky;
   return {surface:cfg.id,simISO:new Date(S.clock.simMs).toISOString(),simMs:S.clock.simMs,site:surfSite(cfg.id),
    sun:sky&&sky.last?sky.last.sun:null,bodies:sky&&sky.last?sky.last.bodies:{},
-   stars:{loaded:!!skyCatalogue, count:skyCatalogue?.length||0,opacity:sky&&sky.stars?+sky.stars.userData.opacity.toFixed(2):null,milkyWay:!!sky?.stars?.userData.mapReady,source:'HYG v4.1 J2000 / NASA SVS 4851',catalogue169:{...skyCounts169,family:'catalogue-sky-169'}},
+   stars:{loaded:!!skyCatalogue, count:skyCatalogue?.length||0,opacity:sky&&sky.stars?+sky.stars.userData.opacity.toFixed(2):null,milkyWay:!!sky?.stars?.userData.mapReady,source:'HYG v4.1 J2000 / OpenNGC J2000 / NASA SVS 4851',catalogue169:{...skyCounts169,family:'catalogue-sky-169'}},
    launch:{active:!!S.flight.launchActive,trueAltM:launchTrueAltM(launchState),
     continuous:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.ready),
     atmosphere:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.atmosphere)},
@@ -9578,7 +9608,7 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseBodyAlt
 };
 // QA flight-height observation: same continuous Earth, actual altitude in metres.
 // No orbit or spacecraft state is invented. Camera pitch remains fixed relative to local level.
-if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAltitudeCapture=async function(feet){
+if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAltitudeCapture=async function(feet,headingDeg){ /*198earth QA heading for sunglint proof, default north*/
  if(!S.view.surfaceActive||S.view.currentSurf?.id!=='earth'||!(feet>0))throw Error('Enter Earth surface first');selectWorldKind('surface');worldRoot.position.set(0,0,0); /* deep-local-157 */
  const g=surfCache.earth,sky=g.userData.sky;
  const old={size:renderer.getSize(new THREE.Vector2()),dpr:renderer.getPixelRatio(),pos:worldCamera.position.clone(),quat:worldCamera.quaternion.clone(),near:worldCamera.near,far:worldCamera.far,fov:worldCamera.fov,aspect:worldCamera.aspect,mask:worldCamera.layers.mask,bg:worldScene.background.clone(),frozen:qaFrozen};
@@ -9594,7 +9624,7 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAl
   state.atmosphere.mesh.visible=true;state.clouds.visible=!!state.clouds.material.alphaMap;
   // The integrated atmosphere is driven by the same date-dependent local sun.
   if(sky?.last?.sun){const q=sky.last.sun;state.setSun(dirYP(q.yaw,q.pitch));if(sky.sunLight){sky.sunLight.position.copy(dirYP(q.yaw,q.pitch)).multiplyScalar(120);sky.sunLight.intensity=2.4;}}
-  const h=feet*.3048,origin=state.origin,heading=0,pitch=-6*Math.PI/180;
+  const h=feet*.3048,origin=state.origin,heading=(Number.isFinite(headingDeg)?headingDeg:0)*Math.PI/180,pitch=-6*Math.PI/180;
   renderer.setPixelRatio(1);renderer.setSize(1920,1080,false);
   worldCamera.layers.set(0);worldCamera.near=10;worldCamera.far=40000000;worldCamera.fov=60;worldCamera.aspect=1920/1080;worldCamera.updateProjectionMatrix();
   worldCamera.position.copy(origin).add(new THREE.Vector3(0,h,0));
@@ -14137,6 +14167,14 @@ function cutawayLabelSync(view){
  * enough to resolve it, including entry zoom. */
 function lcVehicleTier197(){
  try{
+  /*198 idle-pad: hold tier swaps while pad assets are still
+   * loading (assetLoading) and before launch entry — the 1 s poll
+   * must never stack a package re-read/parse on the pad-entry
+   * load burst that refreshes the idle tab at 4-5 s. Desired tier
+   * is recorded at register time; the poll resumes once loaded. */
+  const _L198=typeof lcSurf==='function'?lcSurf():null;
+  if(_L198?.assetLoading)return;
+  if(typeof S!=='undefined'&&!S.flight?.launchActive&&!(typeof launchState!=='undefined'&&launchState))return;
   const dbg=window.UniverseLaunchCam?.debug?.();
   const mode=dbg?.mode,dist=dbg?.dist;
   const returning=(typeof launchState!=='undefined'&&launchState&&

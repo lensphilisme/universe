@@ -82,7 +82,7 @@ test('census: partial reports job age/budget; budget escalates, job not starved/
   assert.ok(c.censusAgeMs >= 35000, 'publish age is span/2, not 0: ' + c.censusAgeMs);
 });
 
-test('census: deferral under critical drops the retaining chunk job', () => {
+test('census: deferral under critical retains the chunk job (198perf)', () => {
   const h = censusHarness(leaves(20000));
   h.setStep(10);
   let c = h.ctx.flightRecorderCensus();
@@ -90,13 +90,13 @@ test('census: deferral under critical drops the retaining chunk job', () => {
   h.window.__anticipateLevel = 'critical';
   c = h.ctx.flightRecorderCensus();
   assert.equal(c.censusDeferred, true);
-  assert.equal(c.censusJobDropped, true, 'job dropped instead of retaining scene through pressure');
+  assert.equal(c.censusJobDropped, false, '198perf: job retained, drop restarted forever and published total 0'); assert.equal(c.censusJobRetained, true);
   c = h.ctx.flightRecorderCensus();
-  assert.equal(c.censusJobDropped, false, 'nothing left to drop');
+  assert.equal(c.censusJobDropped, false, 'still retained on repeat deferral');
   h.window.__anticipateLevel = undefined;
   c = h.ctx.flightRecorderCensus();
-  assert.equal(c.censusPartial, true, 'walk restarts cleanly after deferral');
-  assert.equal(c.censusChunks, 1, 'restarted job, not the retained one');
+  assert.equal(c.censusPartial, true, 'walk resumes after deferral');
+  assert.ok(c.censusChunks > 1, 'resumed retained job, not a restart');
 });
 
 test('anticipate: partial/deferred census is stale, never fresh calm zeros', () => {
