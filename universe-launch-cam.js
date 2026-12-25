@@ -364,7 +364,7 @@ function ancestors98(o,fn,stats){
      vehicle axis that a close booster/chase camera could sit inside
      the airframe. 1.45 rad = 83.1 deg everywhere an orbit camera is
      dragged; top/bottom defaults (77.3 deg) are unchanged. */
-  var ORBIT_PITCH_LIMIT = 1.45, CABIN_PITCH_LIMIT = 1.2;
+  var ORBIT_PITCH_LIMIT = 1.52, CABIN_PITCH_LIMIT = 1.52;
   /* Destination (post-handoff) eye cycle, deep-local-114: EVERY
      launch stop survives handoff in the same order — observer is
      the ground equivalent, then top/bottom/chase/orbit/booster/
@@ -1075,17 +1075,17 @@ function ancestors98(o,fn,stats){
     var v = state.views[state.mode];
     if (!v) return false;
     if (isOrbit(state.mode)) {
-      v.yaw -= dx * 0.009; /* 698px/full 360 */
+      v.yaw -= dx * 0.00755; /* 698px/full 360 */
       /* Flight-route audit: yaw accumulated unbounded — a long
        * drag session (or one huge dx) left yaw at millions of
        * radians, where sin/cos lose the angle. Wrap to [-pi,pi];
        * the view is identical. */
       v.yaw = Math.atan2(Math.sin(v.yaw), Math.cos(v.yaw));
-      v.pitch = clamp(v.pitch + dy * 0.009, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT);
+      v.pitch = clamp(v.pitch + dy * 0.00755, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT);
     } else if (isCabin(state.mode)) {
-      v.yaw -= dx * 0.007;
+      v.yaw -= dx * 0.0075;
       v.yaw = Math.atan2(Math.sin(v.yaw), Math.cos(v.yaw)); /* wrap, as orbit */
-      v.pitch = clamp(v.pitch - dy * 0.007, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT);
+      v.pitch = clamp(v.pitch - dy * 0.0075, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT);
     } else return false;
     return true;
   }

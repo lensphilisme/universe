@@ -7211,8 +7211,8 @@ var lookDrag=null;
 
 
 function lcCamGround(){return !(window.UniverseLaunchCam&&window.UniverseLaunchCam.mode&&window.UniverseLaunchCam.mode()!=='ground');}
-renderer.domElement.addEventListener('pointerdown',function(e){if(S.view.surfaceActive&&lcCamGround())lookDrag={x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY}});
-window.addEventListener('pointermove',function(e){if(lookDrag&&S.view.surfaceActive){ if(typeof S.flight.launchActive!=='undefined'&&S.flight.launchActive&&Math.hypot(e.clientX-(lookDrag.ox??e.clientX),e.clientY-(lookDrag.oy??e.clientY))>28){lcUserLookT=performance.now();lcPadUserLook=true;} surfYawT-=(e.clientX-lookDrag.x)*0.0046; surfPitchT=Math.max(-1.25,Math.min(1.35,surfPitchT-(e.clientY-lookDrag.y)*0.0046)); lookDrag={x:e.clientX,y:e.clientY,ox:lookDrag.ox,oy:lookDrag.oy}}});
+renderer.domElement.addEventListener('pointerdown',function(e){if(S.view.surfaceActive&&lcCamGround()&&!lookDrag){lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY};try{renderer.domElement.setPointerCapture(e.pointerId)}catch(_){}}});
+window.addEventListener('pointermove',function(e){if(lookDrag&&e.pointerId===lookDrag.id&&S.view.surfaceActive&&lcCamGround()){const dx=e.clientX-lookDrag.x,dy=e.clientY-lookDrag.y;if(Math.hypot(e.clientX-lookDrag.ox,e.clientY-lookDrag.oy)>2&&S.flight.launchActive){lcUserLookT=performance.now();lcPadUserLook=true;}surfYawT=surfYaw=Math.atan2(Math.sin(surfYaw-dx*.0075),Math.cos(surfYaw-dx*.0075));surfPitchT=surfPitch=Math.max(-1.52,Math.min(1.52,surfPitch-dy*.0075));lookDrag.x=e.clientX;lookDrag.y=e.clientY;}});
 
 
 
@@ -7246,7 +7246,7 @@ function worldCameraControl(){
 function changeDestinationCameraZoom(factor){if(!(Number.isFinite(factor)&&factor>0))return;const c=worldCameraControl();if(!c)return;const lim=window.UniverseLaunchCam?UniverseLaunchCam.destinationZoomLimits(worldCameraKind()):[.65,20];if(!(Number.isFinite(c.zoom)&&c.zoom>0))c.zoom=1;c.zoom=Math.max(lim[0],Math.min(lim[1],c.zoom*factor));}
 const dcPointers=new Map();let dcPinch=0;
 window.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,input,select,a,summary,label'))return;if(!worldCameraControl())return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);try{renderer.domElement.setPointerCapture(e.pointerId);}catch{}if(dcPointers.size===2){const [a,b]=dcPointers.values();dcPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
-window.addEventListener('pointermove',e=>{const _kind=worldCameraKind(),c=worldCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){if(!Number.isFinite(c.yaw))c.yaw=0;if(!Number.isFinite(c.pitch))c.pitch=0;c.yaw=Math.atan2(Math.sin(c.yaw-(e.clientX-old[0])*(_kind==='chase'?.009:.007)),Math.cos(c.yaw-(e.clientX-old[0])*(_kind==='chase'?.009:.007)));   const _ps=_kind==='chase'?1:-1;const _pl=Math.PI;c.pitch=_kind==='cabin'?Math.max(-1.2,Math.min(1.2,c.pitch+_ps*(e.clientY-old[1])*.007)):((c.pitch+_ps*(e.clientY-old[1])*(_kind==='chase'?.009:.007)+_pl)%(2*_pl)+2*_pl)%(2*_pl)-_pl  ;}});
+window.addEventListener('pointermove',e=>{const _kind=worldCameraKind(),c=worldCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){if(!Number.isFinite(c.yaw))c.yaw=0;if(!Number.isFinite(c.pitch))c.pitch=0;c.yaw=Math.atan2(Math.sin(c.yaw-(e.clientX-old[0])*.0075),Math.cos(c.yaw-(e.clientX-old[0])*.0075));   const _ps=_kind==='chase'?1:-1;const _pl=Math.PI;c.pitch=Math.max(-1.52,Math.min(1.52,c.pitch+_ps*(e.clientY-old[1])*.0075))  ;}});
 for(const name of ['pointerup','pointercancel','lostpointercapture']){renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});window.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});}
 window.addEventListener('blur',()=>{dcPointers.clear();dcPinch=0;});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){dcPointers.clear();dcPinch=0;}});
@@ -7256,7 +7256,7 @@ renderer.domElement.addEventListener('touchmove',function(e){if(S.view.surfaceAc
  if(pinchD>0){surfFov=Math.max(24,Math.min(90,surfFov+(pinchD-d)*0.05)); worldCamera.fov=surfFov; worldCamera.updateProjectionMatrix()}
  pinchD=d}},{passive:true});
 renderer.domElement.addEventListener('touchend',function(){pinchD=0},{passive:true});
-window.addEventListener('pointerup',function(){lookDrag=null});
+window.addEventListener('pointerup',function(e){if(!lookDrag||e.pointerId===lookDrag.id)lookDrag=null});
 ['pointercancel','lostpointercapture'].forEach(function(ev){window.addEventListener(ev,function(){lookDrag=null;pinchD=0;});});
 renderer.domElement.addEventListener('touchcancel',function(){pinchD=0;lookDrag=null;},{passive:true});
 var _se=document.getElementById('surfExit'); if(_se)_se.onclick=function(){exitSurface({continuous:true});};
