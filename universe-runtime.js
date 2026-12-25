@@ -1075,7 +1075,7 @@ function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){
   * restore window only essential/approach decodes run;
   * planet/idle/hires wait instead of stacking decode+upload
   * on Three's wholesale re-upload of the visible scene. */
- if(root.__contextRestoreUntil&&(root.performance?root.performance.now():Date.now())<root.__contextRestoreUntil&&priority>BASE_TEX_PRIORITY.approach)return false; /* polish37 monotonic restore window */const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(root.__anticipateAdmission?.holdPlanetIdle&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false; /* anticipation shed: held planet/idle maps never decode under pressure; approach/hires for a body being approached still stream */if(priority<=BASE_TEX_PRIORITY.essential)return true;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
+ if(root.__contextRestoreUntil&&(root.performance?root.performance.now():Date.now())<root.__contextRestoreUntil&&priority>BASE_TEX_PRIORITY.approach)return false; /* polish37 monotonic restore window */const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(root.__anticipateAdmission?.holdPlanetIdle&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false; /* anticipation shed: held planet/idle maps never decode under pressure; approach/hires for a body being approached still stream */if(priority<=BASE_TEX_PRIORITY.essential)return true;/* moon205 blank white Moon: a missing gate is no gate holding. Destination/QA entry sets chosen='simulation' without ever creating launchAssetGate, so treating absence as a hold blocked approach-priority (Moon) textures forever. Normal entry creates the gate synchronously in choose() before any texture pump, and UniverseTextureHold/heavy admission above still hold planet/idle in flight; only an existing loading/streaming gate holds non-essential work. */return !gate||!['loading','streaming'].includes(gate.dataset.state);}
 const textures=createTextureQueue(()=>device.constrained?1:2,promotionAllowed); /* batch29 live limit */
 // Zero-timeout WebGL2 fences bound the GPU command queue. No gl.finish,
 // busy wait, geometry reduction or blocking wait on the UI thread.
@@ -1224,7 +1224,7 @@ function createSharedTextureRegistry(){
  function release(tex,owner,disposeFn){
   if(!tex)return 'none';
   const e=byTexture.get(tex);
-  const dispose=()=>{if(disposeFn)disposeFn(tex);else if(tex.dispose)tex.dispose();};
+  const dispose=()=>{if(disposeFn)disposeFn(tex);else if(tex.dispose)tex.dispose();if((tex.isCompressedTexture&&!tex.mipmaps?.length)||!tex.image)tex.version=0;}; /*201 non-budgeted release bypassed simulation version0 Pe guard (disposeFn null)*/
   if(!e){dispose();return 'unregistered';}
   if(owner){const n=e.refs.get(owner)||0;if(n>1)e.refs.set(owner,n-1);else if(n===1)e.refs.delete(owner);} /* deep-local-106: one release ends one counted ref */
   if(e.refs.size>0)return 'held';

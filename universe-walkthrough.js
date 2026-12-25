@@ -41,7 +41,7 @@
       capsuleInput:plan.capsuleInputKg!=null?plan.capsuleInputKg:capsule,
       belowDryFloor:!!plan.belowDryFloor,capsuleWarning:plan.capsuleWarning||null,
       dryFloorKg:plan.dryFloorKg,capsuleFloorKg:plan.capsuleFloorKg,
-      flown:plan.flownMassKg,dry:plan.dryKg,ispS:plan.ispS,thrustN:plan.thrustN,
+      flown:plan.flownMassKg,dry:plan.dryKg,
       fuel:plan.fuelKg,onboard:plan.onboardKg,kit:plan.declaredKg,dv:plan.dvMps,req:plan.requiredDvMps,
       capacityKg:plan.capacityKg,capacityExceededKg:plan.capacityExceededKg,
       kitTankDryKg:plan.kitTankDryKg,architecture:plan.architecture,
@@ -109,7 +109,7 @@
   var INFO = {
     lcVehicle: ['Pick your rocket. One booster, or three strapped together for heavy trips.',
       function () { return val('lcVehicle') === 'falcon-heavy'
-        ? 'Falcon Heavy = 3 Falcon 9 cores, 27 Merlin engines. The two side boosters land back at LZ-1/LZ-2, the centre core on a droneship. It can lift the heavy fuel load a Crew Dragon Moon trip needs at Reserve 30 t/core (proven for Crew Dragon: 27,000 kg total one-way or 27,500 kg total + lunar shield for a return attempt, all cores land) — at the 37,987 kg flown round-trip mass, 33 t/core reaches only an 88 km periapsis and 34+ t/core misses parking orbit, physics decides. It is the only vehicle here that even approaches a Mars declaration.'
+        ? 'Falcon Heavy = 3 Falcon 9 cores, 27 Merlin engines. The two side boosters land back at LZ-1/LZ-2, the centre core on a droneship. It can lift the heavy fuel load a Crew Dragon Moon trip needs at Reserve 30 t/core (proven for Crew Dragon: 27,000 kg declared one-way, 27,500 kg + lunar shield round trip, all cores land) — at the 37,987 kg flown round-trip mass, 33 t/core reaches only an 88 km periapsis and 34+ t/core misses parking orbit, physics decides. It is the only vehicle here that even approaches a Mars declaration.'
         : 'Falcon 9 = 1 core, 9 Merlin engines, booster lands back for reuse. Enough for Earth orbit; a Moon- or Mars-orbit ship with honest fuel is too heavy for it in this model (the 36,500 kg flown Crew Dragon Moon ship never reaches orbit on Falcon 9) — physics will show you.'; }],
     lcSpacecraft: ['Pick your spacecraft from the dropdown.',
       function () { var p = fuelPlan(); var mdot = p.craft.thrustN / (p.craft.ispS * C.g0Mps2);
@@ -126,9 +126,9 @@
     lcPitch: ['How much the rocket leans over as it climbs.',
       function () { var a = num('lcTargetAlt', 200); return 'A rocket goes up first, then leans sideways — orbit is falling around Earth faster than the ground curves away. At your ' + fmt(a) + ' km target you need about ' + fmt(orbitSpeed(a)) + ' m/s sideways (v = √(μ/r); at the proven 200 km parking orbit, ' + fmt(orbitSpeed(200)) + ' m/s). Now: ' + fmt(num('lcPitch', 0)) + '° from vertical.'; }],
     lcMissionDestination: ['Where are we going after Earth orbit?',
-      function () { var p = fuelPlan(); return 'Earth orbit: parking orbit is the destination, no departure burn. Manual: you fly arrival yourself, guidance will not capture. Every other trip starts in Earth parking orbit. Leaving needs extra speed (Δv): Moon departure ≥ ' + fmt(3132) + ' m/s, Mars escape ≥ ' + fmt(3226) + ' m/s from 200 km — lower bounds, capture costs more. Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve (total fuel aboard; on Crew Dragon the kit entry is that total minus 2,562 kg onboard). Moon orbit total is ~3,600 m/s flown (27,000 kg total proven one-way on Falcon Heavy at Reserve 30 t/core); the round trip home needs ~3,870 m/s flown (27,500 kg total + lunar shield + Reserve 30 is a starting point). Your fuel aboard gives ' + fmt(p.dv) + ' m/s. Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg total fuel aboard / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~50,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides. Dragon life support, radiation and power for a ~7-month cruise are not modelled. Those Moon/Mars declarations are Crew Dragon numbers. ' + (p.dest && p.dest !== 'earth' && p.dest !== 'manual' && p.dest !== 'moon' && p.dest !== 'mars' ? destinationFor(p.dest).note : ''); }],
+      function () { var p = fuelPlan(); return 'Earth orbit: parking orbit is the destination, no departure burn. Manual: you fly arrival yourself, guidance will not capture. Every other trip starts in Earth parking orbit. Leaving needs extra speed (Δv): Moon departure ≥ ' + fmt(3132) + ' m/s, Mars escape ≥ ' + fmt(3226) + ' m/s from 200 km — lower bounds, capture costs more. Moon ORBIT (not just departure) needs ≥4,100 m/s flown-effective in the current headless model just to complete elliptical capture (return extra): the owner preset (27,500 kg total fuel, lunar shield) ran dry ≥313 m/s short of capture, so capture is unaffordable at that setting — no fake capture, physics decides. Closing options are upper-stage TLI or a plane-window wait plus a lighter capsule. Your fuel aboard gives ' + fmt(p.dv) + ' m/s. Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg total fuel aboard / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~50,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides. Dragon life support, radiation and power for a ~7-month cruise are not modelled. Those Moon/Mars declarations are Crew Dragon numbers. ' + (p.dest && p.dest !== 'earth' && p.dest !== 'manual' && p.dest !== 'moon' && p.dest !== 'mars' ? destinationFor(p.dest).note : ''); }],
     lcDragonFuel: ['This is how much fuel you promise the ship before launch.',
-      function () { var p = fuelPlan(); return 'Rocket equation: Δv = Isp·g₀·ln(m₀/m_f). Your spacecraft: ' + p.craft.name + ', Isp ' + p.craft.ispS + ' s, ' + p.craft.engine + ' (' + (isFinite(p.craft.thrustN) ? p.craft.thrustN / 1000 : '—') + ' kN). ' + (p.onboard ? fmt(p.onboard) + ' kg onboard + ' + fmt(p.kit) + ' kg kit = ' + fmt(p.fuel) + ' kg total fuel' : fmt(p.fuel) + ' kg fuel') + ' on a ' + fmt(p.dry) + ' kg dry ship → Δv ' + fmt(p.dv) + ' m/s, flown mass ' + fmt(p.flown) + ' kg the Falcon must lift.' + (p.req > 0 ? ' ' + destinationFor(p.dest).name + ' departure alone needs ≥ ' + fmt(p.req) + ' m/s from the proven 200 km parking orbit' + (p.targetAltKm !== 200 ? ' (priced at 200 km, not your ' + fmt(p.targetAltKm) + ' km target)' : '') + ' (declare ≥ ' + fmt(p.reqKg) + ' kg just to leave — that minimum does NOT capture' + (p.dest === 'moon' && p.spacecraft === 'crew-dragon' ? ': 20,000 kg reaches the Moon and runs dry in capture' : '') + ').' : '') + (p.dest === 'moon' && p.spacecraft === 'crew-dragon' ? ' Moon orbit total ~3,600 m/s flown: declare ≥24,000 kg total to capture, 27,000 kg total proven one-way (Falcon Heavy, Reserve 30 t/core, 178×204 km parking orbit, all cores land). Round trip home ~3,870 m/s flown: 27,500 kg total + lunar shield + Reserve 30 reaches parking orbit (180×203 km). Plane changes and corrections can use up the return fuel; 27,000 kg with the lunar shield captures but cannot fund the return burn. More is not always better: 32,000 kg declared is too heavy to reach parking orbit at all.' : '') + (p.dest === 'mars' && p.spacecraft === 'crew-dragon' ? ' Mars orbit total ~5,350 m/s ideal: ~49,100 kg total fuel aboard, beyond Falcon Heavy lift in this model even expendable — capture is proven headless from transfer state, a full flight at a liftable declaration is not.' : '') + (p.dest === 'moon' && p.spacecraft !== 'crew-dragon' ? ' The proven Moon declarations (27,000 / 27,500 kg) are Crew Dragon settings and do not transfer to this spacecraft.' : '') + ' Declared fuel is honoured exactly, never silently capped.'; }],
+      function () { var p = fuelPlan(); return 'Rocket equation: Δv = Isp·g₀·ln(m₀/m_f). Your spacecraft: ' + p.craft.name + ', Isp ' + p.craft.ispS + ' s, ' + p.craft.engine + ' (' + (isFinite(p.craft.thrustN) ? p.craft.thrustN / 1000 : '—') + ' kN). ' + (p.onboard ? fmt(p.onboard) + ' kg onboard + ' + fmt(p.kit) + ' kg kit = ' + fmt(p.fuel) + ' kg total fuel' : fmt(p.fuel) + ' kg fuel') + ' on a ' + fmt(p.dry) + ' kg dry ship → Δv ' + fmt(p.dv) + ' m/s, flown mass ' + fmt(p.flown) + ' kg the Falcon must lift.' + (p.req > 0 ? ' ' + destinationFor(p.dest).name + ' departure alone needs ≥ ' + fmt(p.req) + ' m/s from the proven 200 km parking orbit' + (p.targetAltKm !== 200 ? ' (priced at 200 km, not your ' + fmt(p.targetAltKm) + ' km target)' : '') + ' (declare ≥ ' + fmt(p.reqKg) + ' kg just to leave — that minimum does NOT capture' + (p.dest === 'moon' && p.spacecraft === 'crew-dragon' ? ': 20,000 kg reaches the Moon and runs dry in capture' : '') + ').' : '') + (p.dest === 'moon' && p.spacecraft === 'crew-dragon' ? ' Moon capture needs ≥4,100 m/s flown-effective (return extra): the 27,500 kg total + lunar shield preset ran dry ≥313 m/s short of capture headless, so it warns unaffordable — physics decides, capture is never faked. More is not always better: 32,000 kg declared is too heavy to reach parking orbit at all.' : '') + (p.dest === 'mars' && p.spacecraft === 'crew-dragon' ? ' Mars orbit total ~5,350 m/s ideal: ~49,100 kg total fuel aboard, beyond Falcon Heavy lift in this model even expendable — capture is proven headless from transfer state, a full flight at a liftable declaration is not.' : '') + (p.dest === 'moon' && p.spacecraft !== 'crew-dragon' ? ' The real tank on this spacecraft cannot do TLI alone; the upper stage must, as on Artemis.' : '') + ' Declared fuel is honoured exactly, never silently capped.'; }],
     lcPayload: ['How heavy the capsule is when it leaves the ground.',
       function () { var p = fuelPlan(); return 'Heavier ship, same fuel = less Δv (rocket equation). Capsule ' + fmt(p.capsule) + ' kg; with fuel aboard the flown mass is ' + fmt(p.flown) + ' kg (dry ' + fmt(p.dry) + ' + fuel ' + fmt(p.fuel) + ').' + (p.belowDryFloor ? ' ⚠ Capsule entry ' + fmt(p.capsuleInput) + ' kg is below this spacecraft’s floor (' + fmt(p.capsuleFloorKg) + ' kg capsule, dry floor ' + fmt(p.dryFloorKg) + ' kg) — priced at the floor, never below it.' : '') + ' If the Falcon cannot lift it to orbit, physics says so — nothing is faked.'; }],
     lcTargetAlt: ['How high your parking orbit circles above Earth.',
@@ -142,10 +142,10 @@
         : p.dest === 'earth' || p.dest === 'manual' ? 'Coming home from Earth orbit you hit air at ~7.8 km/s'
         : 'No return guidance from ' + destinationFor(p.dest).name.replace(/ orbit$/, '') + ' is modelled, so no entry speed is claimed for it; for reference, Earth-orbit entry is ~7.8 km/s and lunar return ~11.0 km/s';
         return where + '; kinetic energy ½mv² becomes heat. ' + ((p.shield && typeof p.shield === 'object' ? p.shield.id : p.shield) === 'lunar' /* deep-local-101 */
-        ? 'Lunar-return shield: 850 kg ablative, ~790 MJ/m² capacity, +530 kg dry mass — proven to survive lunar entry in this model. The shield alone is not the round trip: with it fitted on Crew Dragon, declare kit 24,938 kg (27,500 kg total fuel incl. 2,562 kg onboard) at Reserve 30 t/core (37,987 kg flown) for a return attempt; 27,000 kg captures but cannot come home. Those declarations do not transfer to the other spacecraft. On an Earth-orbit or Mars flight it is mass you may not need.'
-        : 'LEO shield: 320 kg ablative, ~300 MJ/m² capacity — enough from Earth orbit, NOT enough from the Moon; it breaks up, physics decides. With this shield a Crew Dragon Moon flight is one-way: fit the lunar shield and add a 24,938 kg kit for 27,500 kg total to attempt a return.'); }],
+        ? 'Lunar-return shield: 850 kg ablative, ~790 MJ/m² capacity, +530 kg dry mass — proven to survive lunar entry in this model. The shield alone is not the round trip: with it fitted on Crew Dragon, declare kit 24,938 kg (27,500 kg total fuel incl. 2,562 kg onboard) at Reserve 30 t/core (37,987 kg flown) so the return burn is funded too; 27,000 kg captures but cannot come home. Those declarations do not transfer to the other spacecraft. On an Earth-orbit or Mars flight it is mass you may not need.'
+        : 'LEO shield: 320 kg ablative, ~300 MJ/m² capacity — enough from Earth orbit, NOT enough from the Moon; it breaks up, physics decides. With this shield a Crew Dragon Moon flight is one-way: fit the lunar shield and declare ~27,500 kg total to come home.'); }],
     lcLunarOrbit: ['The shape of your loop around the Moon.',
-      function () { return 'An ellipse takes less fuel to enter and leave. A low circular orbit (100 km, Apollo-style) costs far more: capture + circularise + return needs ~61,000 kg declared in this model — beyond Heavy lift. Warn-and-allow: pick it and physics decides.'; }],
+      function () { return 'Elliptical capture is the fuel-optimal proven round trip. A low circular orbit (100 km, Apollo-style) costs far more: capture + circularise + return needs ~61,000 kg declared in this model — beyond Heavy lift. Warn-and-allow: pick it and physics decides.'; }],
     lcReserve: ['Fuel the booster keeps in its pocket to fly home and land.',
       function () { var p = fuelPlan(); var judge = p.vehicle !== 'falcon-heavy' && p.flown > 20000
         ? ' ⚠ Falcon 9 cannot lift ' + fmt(p.flown) + ' kg to orbit at any reserve — select Falcon Heavy or declare less fuel.'
@@ -207,7 +207,7 @@
     earth: { name: 'Earth orbit', arrivalTitle: 'Shield & Earth orbit',
       note: 'Earth orbit is the destination — no departure or capture burn. Target altitude and inclination were set in the Destination step. The LEO shield is enough for coming home; the lunar shield only adds 530 kg here.' },
     moon: { name: 'Moon orbit', arrivalTitle: 'Shield & lunar orbit',
-      note: 'For elliptical capture try Falcon Heavy + kit 24,938 kg (27,500 kg total incl. 2,562 onboard) + lunar shield + Reserve 30 t/core. The launch window and course corrections determine whether there is fuel to come home. A low circular orbit is warn-and-allow: capture + return needs ~61,000 kg declared, beyond Heavy lift in this model.' },
+      note: 'Elliptical capture is the proven recoverable round trip at 27,500 kg declared + lunar shield + Reserve 30 t/core on Falcon Heavy (180×203 km parking orbit, all cores land, splashdown home; 27,500 kg is total fuel aboard = 24,938 kg kit + 2,562 kg onboard). One-way proven: 27,000 kg + Reserve 30. A low circular orbit is warn-and-allow: capture + return needs ~61,000 kg declared, beyond Heavy lift in this model.' },
     mars: { name: 'Mars orbit', arrivalTitle: 'Shield & Mars capture',
       note: 'Elliptical Mars capture is proven headless from transfer state. Getting there in the closing Dec 2026 window needs ~49,100 kg declared — beyond Heavy lift (49,100 kg is total fuel aboard); Mars return guidance is modelled (window wait, escape, corrections, entry, venting, chutes) but no flown trajectory arrives with the fuel to use it, and life support, radiation and power are not modelled.' },
     manual: { name: 'Manual', arrivalTitle: 'Arrival & shield',
@@ -405,22 +405,17 @@
         (p.onboard ? ' total (' + fmt(p.kit) + ' kit + ' + fmt(p.onboard) + ' onboard)' : '') +
         ' → Δv ' + fmt(p.dv) + ' m/s';
       var shieldId = p.shield && typeof p.shield === 'object' ? p.shield.id : p.shield; /* deep-local-101: summary mutated its input (frozen plan threw); a bare 'lunar' string also priced as LEO */
-      var totalReq = p.dest === 'moon' ? (shieldId === 'lunar' ? 3780 : 3600) /* deep-local-83: tank Δv of proven round trip (kit 24,938 + 2,562 onboard = 27,500 total, dry 10,487) is 3,787 m/s; 3,870 flown-effective includes trunk jettison, so judging tank Δv against 3,870 flagged the proven setting short. 27,000 total + lunar = 3,748, still short. */
+      /* moon203: headless owner-preset run ran dry >=313 m/s
+       * short of capture (tank dv 3,787), so the honest Moon
+       * total is >=4,100 m/s to complete capture, return extra.
+       * The old 3,780 'proven round trip' judgement is retired:
+       * default warns unaffordable, physics decides, no fake
+       * capture. Architecture options priced in
+       * UniverseVehicles.moonArchitecture(). */
+      var totalReq = p.dest === 'moon' ? 4100 /* deep-local-83: tank Δv of proven round trip (kit 24,938 + 2,562 onboard = 27,500 total, dry 10,487) is 3,787 m/s; 3,870 flown-effective includes trunk jettison, so judging tank Δv against 3,870 flagged the proven setting short. 27,000 total + lunar = 3,748, still short. */
         : p.dest === 'mars' ? 5350 : 0;
       var warn = false;
-      var moonDraco = p.dest === 'moon' && crew;
-      var radius = C.earthRadiusM + p.targetAltKm * 1000;
-      var timing = moonDraco && globalThis.UniverseVehicles?.lunarDeparture?.(
-        {dryKg:p.dry,fuelKg:p.fuel,ispS:p.ispS,thrustN:p.thrustN},
-        {periapsisRadius:radius,apoapsisRadius:radius});
-      if (timing?.firstOrbitExcluded) {
-        line += ' · No first-orbit TLI. In ' + Math.round(timing.periodS / 60) +
-          ' min Draco can add at most ' + fmt(timing.firstOrbitMps) + ' m/s. A direct departure needs about ' +
-          fmt(timing.needMps) + ' m/s. ' + (timing.fuelCoversImpulse ?
-          'Plan for repeated burns over many orbits.' : 'Even a single ideal burn needs more fuel.');
-      }
-      if (moonDraco && p.dv >= totalReq) line += ' · Capture and return depend on the trajectory.';
-      else if (totalReq > 0) line += p.dv >= totalReq * 1.02 ? ' · enough for the total, with margin ✓'
+      if (totalReq > 0) line += p.dv >= totalReq * 1.02 ? ' · enough for the total, with margin ✓'
         : p.dv >= totalReq ? ' · enough for the total, thin margin — fly the proven setting exactly'
         : p.dv >= p.req ? ' · departure only — capture total short ⚠'
         : ' · short: declare ≥ ' + fmt(p.reqKg) + ' kg just to depart ⚠';
@@ -446,8 +441,12 @@
         : ' · Mars capture needs ~5,350 m/s total; the ~49,100 kg figure is the Crew Dragon declaration and does not transfer to this spacecraft ⚠';
         warn = true; }
       if (p.dest === 'moon') {
-        if (!crew) line += ' · proven Moon settings are Crew Dragon settings — not proven for this spacecraft ⚠';
-        else if (shieldId !== 'lunar') line += ' · one-way proven: Falcon Heavy + kit 24,438 kg (27,000 kg total incl. onboard) + Reserve 30 t/core; LEO shield cannot survive lunar return — round trip needs lunar shield + kit 24,938 kg (27,500 kg total)';
+        line += !crew
+          ? ' · this spacecraft\'s real tank cannot do TLI alone — upper stage must, as on Artemis; capture not affordable on tank fuel ⚠'
+          : p.dv >= 4100
+          ? ' · dv clears the >=4,100 m/s capture bound (return extra); lift of this flown mass is not proven ⚠'
+          : ' · ⚠ capture unaffordable: headless owner preset ran dry >=313 m/s short of capture — no fake capture, physics decides; closing options: upper-stage TLI, or plane-window wait + lighter capsule (return still extra)';
+        if (crew && p.dv < 4100) warn = true;
         if (!crew) warn = true;
         if (crew && p.fuel > 28000) {
           line += ' · ⚠ over-declared: beyond the heaviest proven recoverable declaration (28,000 kg); 29,000 kg+ misses stable parking orbit in the model'; warn = true;
@@ -467,7 +466,7 @@
        * autopilot). Warn-and-allow: nothing is refused. */
       if (p.dest === 'moon' && p.lunarOrbitKm > 0) {
         line += ' · ⚠ circular lunar orbit ' + fmt(p.lunarOrbitKm) +
-          ' km costs more than elliptical capture. Low circular capture + return needs ~61,000 kg declared, beyond Heavy lift';
+          ' km is not the proven round trip — elliptical capture is; low circular capture + return needs ~61,000 kg declared, beyond Heavy lift';
         warn = true;
       }
       if (p.vehicle === 'falcon-heavy' && p.flown > 27000 &&

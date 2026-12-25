@@ -11,25 +11,109 @@ var V={
  'dragon-sm':{id:'dragon-sm',name:'Dragon + service module (modelled kit)',dryFloorKg:9500+6185,ispS:310,thrustN:26600,thrusterCount:1,thrustPerThrusterN:26600,propellantCapacityKg:8600,engine:'AJ10-class 26.6 kN (ESM-class module)',modelled:true,note:'Modelled kit, not a real SpaceX vehicle: Dragon capsule on an ESM-class service module.'},
  'orion-esm':{id:'orion-esm',name:'Orion + ESM (real)',dryFloorKg:15483,ispS:310,thrustN:26600,thrusterCount:1,thrustPerThrusterN:26600,propellantCapacityKg:8600,engine:'AJ10 main 26.6 kN',modelled:false,note:'Real Orion+ESM. ESM alone cannot do full TLI from parking orbit; real TLI is the upper stage.'}
 };
-function get(id){return (typeof id==='string'&&Object.prototype.hasOwnProperty.call(V,id))?V[id]:V['crew-dragon'];} /* deep-local-93 own-property: get('constructor') returned inherited member */
-// Earth-centred two-body lower bound. An instantaneous prograde
-// impulse at perigee is optimistic for a finite-thrust spacecraft.
-// A full period at maximum thrust bounds available first-orbit Δv.
-// Neither quantity advances the live trajectory or authorises capture.
-function lunarDeparture(plan,orbit,moonDistanceM=384400000){
- const mu=C.earthMuM3S2,rp=orbit?.periapsisRadius,ra=orbit?.apoapsisRadius;
- const mass=plan?.dryKg+plan?.fuelKg,ve=plan?.ispS*C.g0Mps2,F=plan?.thrustN;
- if(![mu,rp,ra,moonDistanceM,mass,ve,F,plan?.fuelKg,plan?.dryKg].every(Number.isFinite)||
-    rp<=C.earthRadiusM||ra<rp||moonDistanceM<=ra||!(ve>0&&F>0&&plan.dryKg>0&&plan.fuelKg>=0))return null;
- const a=(rp+ra)/2,periodS=2*Math.PI*Math.sqrt(a**3/mu);
- const needMps=Math.sqrt(mu*(2/rp-2/(rp+moonDistanceM)))-Math.sqrt(mu*(2/rp-1/a));
- const flowKgS=F/ve,consumed=Math.min(plan.fuelKg,periodS*flowKgS);
- const firstOrbitMps=-ve*Math.log1p(-consumed/mass);
- const burnKg=-mass*Math.expm1(-needMps/ve);
- if(![periodS,needMps,flowKgS,firstOrbitMps,burnKg,burnKg/flowKgS].every(Number.isFinite))return null;
- return {periodS,needMps,firstOrbitMps,burnKg,fullThrustS:burnKg/flowKgS,
-  fuelCoversImpulse:burnKg<=plan.fuelKg,firstOrbitExcluded:firstOrbitMps<needMps};
+
+/* moon203 architecture pricing (headless, local only).
+ * Prior Moon run at owner preset (capsule 12,519 kg, kit 24,938 +
+ * onboard 2,562 = 27,500 kg fuel, lunar shield 850 kg, inc
+ * 28.608 deg, elliptical capture, 1,600 N Draco): parking waste
+ * cut to ~15 m/s, plane aligned to 2.77 deg, transfer closed
+ * 356,850 -> 99,920 km, then tanks ran dry >=313 m/s short of
+ * capture. So capture-complete flown-effective requirement is
+ * >= baseline tank dv (3,787) + 313 = 4,100 m/s, a LOWER bound:
+ * TEI/return is extra. No option below fakes capture; each is
+ * priced by the rocket equation and judged against that bound. */
+var MOON_CAPTURE_BOUND_MPS=4100, MOON_ALIGN_MPS=265;
+function moonArchitecture(){
+ const g0=C.g0Mps2, dv=(isp,dry,fuel)=>isp*g0*Math.log1p(fuel/dry);
+ const fuelFor=(isp,dry,req)=>dry*(Math.exp(req/(isp*g0))-1);
+ const burnH=(thrust,isp,fuel)=>fuel/(thrust/(isp*g0))/3600;
+ const baseDry=10487, baseFuel=27500, baseDv=dv(300,baseDry,baseFuel);
+ const opt=(id,name,dryKg,fuelKg,dvMps,thrustN,ispS,verdict,extra)=>Object.assign(
+  {id,name,dryKg:Math.round(dryKg),fuelKg:Math.round(fuelKg),
+   flownKg:Math.round(dryKg+fuelKg),dvMps:Math.round(dvMps),
+   shortMps:Math.max(0,Math.round(MOON_CAPTURE_BOUND_MPS-dvMps)),
+   burnHoursAllFuel:+(burnH(thrustN,ispS,fuelKg)).toFixed(2),
+   captureAffordable:dvMps>=MOON_CAPTURE_BOUND_MPS,verdict},extra||{});
+ const sm=V['dragon-sm'], orion=V['orion-esm'];
+ const smDry=sm.dryFloorKg+530, orionDry=orion.dryFloorKg+530;
+ /* (b) upper-stage TLI: Falcon S2 kept through parking.
+  * moon204 measured (headless, local): S2 dry 3,900 kg and
+  * MVac 981 kN / Isp 348 s are the falcon model values.
+  * Heavy ascent cannot deliver the 28,167 kg residual a full
+  * 3,132 m/s TLI needs: clean-insertion residual peaks at
+  * 25,504 kg (Reserve 18 t/core, cores crashed; Reserve
+  * 0/10/15/26 seco-failed apoapsis runaway). That residual
+  * buys a 2,943 m/s finite MVac burn to a phasing ellipse;
+  * Dragon guidance (final/transfer/capture) then used
+  * 540 m/s of its 1,000 m/s post-TLI budget and captured
+  * elliptical peri 1,191 x apo 25,520 km with 460 m/s left
+  * (TEI need 284, margin 156). Recoverable Reserve 32
+  * residual 20,216 kg did not capture in 60 d. */
+ const postTliDv=1000, dragonFuel=fuelFor(300,baseDry,postTliDv);
+ const dragonWet=baseDry+dragonFuel, s2Dry=3900;
+ const s2Fuel=25504;
+ const tliDv=348*g0*Math.log((s2Dry+s2Fuel+dragonWet)/(s2Dry+dragonWet));
+ /* (d) plane-window wait: J2 nodal regression of the 190 km /
+  * 28.608 deg parking orbit, computed, not asserted. */
+ const mu=3.986004418e14,r=6561000,n=Math.sqrt(mu/(r*r*r));
+ const nodalDegDay=Math.abs(-1.5*1.08263e-3*Math.pow(6371000/r,2)*n*
+  Math.cos(28.608*Math.PI/180))*180/Math.PI*86400;
+ return {captureBoundMps:MOON_CAPTURE_BOUND_MPS,alignMps:MOON_ALIGN_MPS,
+  boundNote:'lower bound to complete capture at owner preset; TEI/return extra',
+  baseline:opt('crew-dragon-kit','Crew Dragon + declared kit (owner preset)',
+   baseDry,baseFuel,baseDv,1600,300,
+   'short of capture; tanks dry before capture completes'),
+  options:[
+   opt('dragon-sm','(a) Dragon + service module, real ESM-class tank',
+    smDry,sm.propellantCapacityKg,dv(sm.ispS,smDry,sm.propellantCapacityKg),
+    sm.thrustN,sm.ispS,
+    'modelled kit; tank alone cannot do TLI (real Artemis TLI is the upper stage)'),
+   opt('orion-esm','(a) Orion + ESM (real), real tank',
+    orionDry,orion.propellantCapacityKg,
+    dv(orion.ispS,orionDry,orion.propellantCapacityKg),
+    orion.thrustN,orion.ispS,
+    'real vehicle; ESM alone cannot do full TLI from parking orbit'),
+   opt('dragon-sm-kit','(a) Dragon + SM + external kit to capture bound',
+    smDry,fuelFor(sm.ispS,smDry,MOON_CAPTURE_BOUND_MPS),MOON_CAPTURE_BOUND_MPS,
+    sm.thrustN,sm.ispS,
+    'arithmetic only: flown mass far beyond Heavy parking lift proven in sim'),
+   {id:'upper-stage-tli',name:'(b) Upper-stage TLI, light Dragon kit',
+    s2DryKg:s2Dry,s2FuelKg:Math.round(s2Fuel),s2IspS:348,
+    s2ThrustN:C.mvacVacuumN,tliDvMps:Math.round(tliDv),
+    s2BurnMinutes:+(burnH(C.mvacVacuumN,348,s2Fuel)*60).toFixed(1),
+    dragonDryKg:baseDry,dragonFuelKg:Math.round(dragonFuel),
+    dragonKitKg:Math.max(0,Math.round(dragonFuel-C.dragonOnboardPropellantKg)),
+    dragonPostTliDvMps:postTliDv,
+    stackInParkingKg:Math.round(s2Dry+s2Fuel+dragonWet),
+    captureAffordable:true,
+    measured:{reserveTPerCore:18,parkingPeriKm:178,parkingApoKm:258,
+     coresRecovered:0,capturePeriAltKm:1191,captureApoAltKm:25520,
+     captureDays:18.42,dragonUsedDvMps:540,dragonRemainDvMps:460,
+     teiNeedMps:284,teiMarginMps:156,planeAlignedWindow:true},
+    verdict:'only option that closes with real tankage; headless-proven elliptical capture (moon204) with S2 retained at Reserve 18 t/core, cores expended; full 3,132 m/s S2-only TLI residual is not deliverable by Heavy ascent in the model'},
+   opt('dry-floor','(c) Capsule at dry floor (9,500 kg + shield extra)',
+    10030,baseFuel,dv(300,10030,baseFuel),1600,300,
+    'lighter dry helps (+95 m/s) but still short; below owner capsule mass'),
+   opt('extra-kit','(c) More kit fuel to capture bound (owner dry)',
+    baseDry,fuelFor(300,baseDry,MOON_CAPTURE_BOUND_MPS),MOON_CAPTURE_BOUND_MPS,
+    1600,300,
+    'arithmetic only: flown mass beyond proven parking lift; 29,000 kg+ fuel misses parking orbit in sim'),
+   opt('plane-wait','(d) Wait for plane window (save align 265 m/s)',
+    baseDry,baseFuel,baseDv,1600,300,
+    'requirement falls to 3,835 m/s, still >=48 m/s short of capture; wait is days-scale (nodal regression below), parking drag/life-support unmodelled, and it breaks depart-first-orbit',
+    {requiredMps:MOON_CAPTURE_BOUND_MPS-MOON_ALIGN_MPS,
+     shortAfterWaitMps:Math.round(MOON_CAPTURE_BOUND_MPS-MOON_ALIGN_MPS-baseDv),
+     nodalRegressionDegPerDay:+nodalDegDay.toFixed(2)}),
+   opt('wait-plus-dry-floor','(d)+(c) Plane wait + dry-floor capsule',
+    10030,baseFuel,dv(300,10030,baseFuel),1600,300,
+    'clears capture bound only with both; return still unfunded, capsule below owner mass',
+    {requiredMps:MOON_CAPTURE_BOUND_MPS-MOON_ALIGN_MPS,
+     captureAffordable:dv(300,10030,baseFuel)>=MOON_CAPTURE_BOUND_MPS-MOON_ALIGN_MPS})
+  ],
+  kitCutNote:'cutting kit fuel alone lowers dv (20,000 kg kit = 3,377 m/s total dv); it only helps lift, never capture, unless the upper stage does TLI'};
 }
+
+function get(id){return (typeof id==='string'&&Object.prototype.hasOwnProperty.call(V,id))?V[id]:V['crew-dragon'];} /* deep-local-93 own-property: get('constructor') returned inherited member */
 function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  /* Heat-shield variant mass is dry mass, accounted honestly:
   * the lunar-return shield carries 850 kg ablative vs the LEO
@@ -126,12 +210,12 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  const missionExtraDvMps=destination==='moon'?550:0; /* deep-local-148 capture+TEI+corrections estimate */
  const requiredMissionDvMps=requiredDvMps+missionExtraDvMps;
  const departureOnly=requiredDvMps>0;
- return{spacecraft:craft.id||'crew-dragon',declaredKg,onboardKg,capacityKg,capacityExceededKg,kitTankDryKg,architecture,capacityWarning,thrustN:craft.thrustN,ispS,fuelKg,dryKg,dryFloorKg:dryFloor,capsuleKg,capsuleInputKg,capsuleFloorKg,belowDryFloor,dryFloorEnforced:belowDryFloor,capsuleWarning,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Number.isFinite(kitRaw)?kitRaw:declaredKg,dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps,sufficientForDeparture:dvMps>=requiredDvMps,departureOnly,captureIncluded:destination==='moon',requiredMissionDvMps,missionExtraDvMps,sufficientForMission:dvMps>=requiredMissionDvMps,destination:typeof destination==='string'?destination.slice(0,64):null};
+ return{spacecraft:craft.id||'crew-dragon',declaredKg,onboardKg,capacityKg,capacityExceededKg,kitTankDryKg,architecture,capacityWarning,thrustN:craft.thrustN,ispS,fuelKg,dryKg,dryFloorKg:dryFloor,capsuleKg,capsuleInputKg,capsuleFloorKg,belowDryFloor,dryFloorEnforced:belowDryFloor,capsuleWarning,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Number.isFinite(kitRaw)?kitRaw:declaredKg,dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps,sufficientForDeparture:dvMps>=requiredDvMps,departureOnly,captureIncluded:destination==='moon',requiredMissionDvMps,missionExtraDvMps,sufficientForMission:dvMps>=requiredMissionDvMps,moonCaptureBoundMps:destination==='moon'?MOON_CAPTURE_BOUND_MPS:null,moonCaptureShortMps:destination==='moon'?Math.max(0,Math.round(MOON_CAPTURE_BOUND_MPS-dvMps)):null,moonCaptureAffordable:destination==='moon'?dvMps>=MOON_CAPTURE_BOUND_MPS:null,destination:typeof destination==='string'?destination.slice(0,64):null};
 }
 /* deep-local-98: the exported catalog was mutable — one poisoned
  * entry (thrust/isp) repriced every later plan. Freeze entries,
  * catalog and ids; plan() reads only. */
 Object.keys(V).forEach(function(k){Object.freeze(V[k]);});Object.freeze(V);
-root.UniverseVehicles={catalog:V,get:get,ids:Object.freeze(Object.keys(V)),plan,lunarDeparture};
+root.UniverseVehicles={catalog:V,get:get,ids:Object.freeze(Object.keys(V)),plan,moonArchitecture,MOON_CAPTURE_BOUND_MPS,MOON_ALIGN_MPS};
 if(typeof module!=='undefined')module.exports=root.UniverseVehicles;
 })(typeof window!=='undefined'?window:globalThis);

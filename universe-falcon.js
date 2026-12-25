@@ -2467,11 +2467,32 @@
            reserve 30t 178 x 197 km, both inside the original
            window), so the original +-25 km element window is
            restored: SECO only on the commanded orbit. */
+        /* moon204: apoapsis window +25 -> +80 km. A light Heavy
+           stack circularises at ~218 km radius (cores loft apoapsis
+           to ~219 km before SES); there periapsis >175 km and
+           apoapsis <225 km are mutually unreachable, so SECO never
+           fired and S2 burned dry into a 38,693 km apoapsis. A
+           175 x 280 km parking ellipse is a real parking orbit;
+           cutoff there retains S2 propellant for TLI instead of
+           wasting it. Periapsis/altitude/vr/inclination gates
+           unchanged. */
+        /* Altitude/vr gates dropped: with peri/apo inside the
+           window altitude is already between them and vr is
+           bounded by the ellipse eccentricity, while at low
+           Reserve the lofted insertion radius (241-277 km) and
+           vr (-71 m/s) made those gates mutually unreachable
+           with the element window and S2 burned dry. */
+        /* Scoped to Heavy: F9 proven insertions keep the
+           original +-25 km window and altitude/vr gates
+           (widening cut F9 default at periapsis 177 km
+           instead of 186 km). */
         var elementsOnTarget =
           el.periapsisAltitude > targetAlt - 25000 &&
-          el.apoapsisAltitude < targetAlt + 25000 &&
-          Math.abs(d.altitude - targetAlt) < 30000 &&
-          Math.abs(d.vr) < 60 && incErrDeg < 1.5;
+          el.apoapsisAltitude < targetAlt +
+            (isHeavy() ? 80000 : 25000) &&
+          (isHeavy() || (Math.abs(d.altitude - targetAlt) < 30000 &&
+            Math.abs(d.vr) < 60)) &&
+          incErrDeg < 1.5;
         var orbitGood = elementsOnTarget;
         if (elementsOnTarget || s2Prop <= 0) {
           phase = 'orbit'; secoTime = t; main.throttle = 0;
@@ -2759,10 +2780,31 @@
           var aDesH = clamp(0.004 * (vhDes - vh),
             apoErr < -10000 ? -20 : 1, 60);
           var aDesR = clamp(0.08 * (vrDes - d.vr) + gRadial, -40, 40);
+          /* moon204: the apo-overshoot -15 deg allowance pitched
+             a light Heavy stack down through circularisation
+             (aDesH gain is ~0.3 m/s2 near target, so a small
+             radial demand dominated atan2): vr -74 m/s, apoapsis
+             212 -> 609 km while periapsis crossed the SECO gate,
+             then runaway. Heavy keeps its 0 deg floor; F9 keeps
+             the allowance its proven insertions use. */
           var desiredPitch2 = clamp(Math.atan2(aDesR, aDesH),
-            ((isHeavy() ? HEAVY.s2MinPitchDeg : -10) - (apoErr < -10000 ? 15 : 0)) * DEG, 42 * DEG);
+            ((isHeavy() ? HEAVY.s2MinPitchDeg : -10) -
+              (!isHeavy() && apoErr < -10000 ? 15 : 0)) * DEG, 42 * DEG);
           main.pitch = slewPitch(main.pitch, desiredPitch2, 5.0, dt);
           throttle2 = clamp(55 * mass / thrustMax2, 0.39, 1); // g-limit
+          /* moon204 terminal taper: full MVac thrust on a light
+             stack (upper-stage-TLI Dragon, 14,732 kg) accelerated
+             ~25 m/s2 through circularisation, so periapsis/apoapsis
+             crossed the SECO window between vr/altitude gates and
+             apoapsis ran away to 38,693 km with S2 burned dry
+             (seco-failed, Reserve 30). Cap commanded acceleration
+             by horizontal velocity-to-go as insertion approaches,
+             never below the modelled 39% MVac floor; heavy stacks
+             (vg large until propellant exhaustion) are untouched. */
+          var vgH = vhDes - vh;
+          if (isHeavy() && vgH < 1200) throttle2 = Math.min(throttle2,
+            clamp((2 + 0.02 * Math.max(0, vgH)) * mass / thrustMax2,
+              0.39, 1));
           if (apoErr < 5000 &&
               /* deep-local-40 audit P0: apoapsis-on-target alone is
                  not a circularisation setup. Heavy Moon-mass at SES:

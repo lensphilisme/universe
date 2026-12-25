@@ -806,6 +806,13 @@ function releaseCpuMips191(tex,address){
  tex.userData.gpuBytes191=bytes;tex.userData.url192=address.url||tex.userData.url192||'';if(address.url&&!tex.name)tex.name=address.url;tex.userData.restore191={...address,width:d?.width,height:d?.height,format:tex.format,type:tex.type,colorSpace:tex.colorSpace||''};
  released191.set(tex,tex.userData.restore191);
  tex.mipmaps=[];if(tex.source)tex.source.data={width:d?.width,height:d?.height};tex.image=tex.source?.data||{width:d?.width,height:d?.height};
+ /*201 Heavy pick gradient/Pe/context-restore: CPU-released texture
+  * kept version>0; context loss/restore (or dispose) made three
+  * re-upload empty mipmaps -> Pe[0].width, opaque rocket never
+  * paints, sky gradient only, programs6/draw3. Version0 = no
+  * upload attempt; GPU-resident bind unchanged; restore refills
+  * mips then reuploadResized197 bumps needsUpdate. */
+ tex.version=0;
  guardReleased191(tex);return bytes;
 }
 /*192 ordinary (JPG fallback) CPU release: same restore-address
@@ -825,6 +832,7 @@ function releaseOrdinary192(tex,url){
  released191.set(tex,tex.userData.restore191);
  if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)img.close();
  tex.image={width:w,height:h};if(tex.source)tex.source.data=tex.image;
+ tex.version=0; /*201 see releaseCpuMips191*/
  guardReleased191(tex);return bytes;
 }
 /*196 vehicle texture distance tiers. Census gt2048 bucket is
@@ -1105,6 +1113,13 @@ function evictRootTextures197(root,kindRe197){
   if(!addr||(!addr.kind&&!addr.url)||!cpuReleased){kept++;continue;}
   bytes+=texBytes191(tex);
   try{tex.dispose?.();}catch(e){}
+  /*201 owner200 Pe[0].width at return coast: dispose drops the GL
+   * allocation but version stays >0, so a still-visible evicted
+   * mesh re-uploads empty CPU mips next frame (three uploadTexture
+   * Pe[0].width) and the frame throws / clock freezes. Version 0
+   * = never uploaded: renderer binds incomplete, no upload attempt;
+   * restore finish197 bumps needsUpdate after refilling mips. */
+  tex.version=0;
   tex.userData.evicted197=true;
   released191.set(tex,addr);guardReleased191(tex);
   evicted++;
@@ -1731,7 +1746,18 @@ function disposeAssetScenes(roots){
    ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v);
   }
  });
- for(const resources of [gs,ms,ts])for(const item of resources)try{item.dispose?.();}catch(e){console.warn('Asset resource cleanup',e.message);}
+ for(const resources of [gs,ms])for(const item of resources)try{item.dispose?.();}catch(e){console.warn('Asset resource cleanup',e.message);}
+ /*201 fresh-parse cleanup disposed canonical live textures borrowed
+  * via shareCanonicalImages: CPU-released (version0) live texture lost
+  * its only GPU copy with no restore trigger (gradient/black rocket),
+  * cold-evicted empty-mip copy re-uploaded Pe[0].width. A texture with
+  * a 191 restore address / evicted197 / canonical registration is
+  * owned by the live scene, not this parse: never dispose it here. */
+ let _canon201=null;try{_canon201=new Set([...canonicalTextures.values()].map(r=>r?.deref?.()).filter(Boolean));}catch(e){}
+ for(const item of ts){
+  if(item.userData?.restore191||item.userData?.evicted197||released191.has(item)||_canon201?.has(item))continue;
+  try{item.dispose?.();if((item.isCompressedTexture&&!item.mipmaps?.length)||!item.image)item.version=0;}catch(e){console.warn('Asset resource cleanup',e.message);}
+ }
  for(const root of new Set(roots))if(root){root.removeFromParent?.();root.clear?.();}
  return {geometries:gs.size,materials:ms.size,textures:ts.size};
 }
@@ -1898,7 +1924,7 @@ function shareIdenticalTextures(gltf,capData){ /*187 capData only constrained; s
   const existing=canonicalTextures.get(shareKey)?.deref?.();
   const exDim=existing?texDim190(existing):null;
   if(existing&&existing!==tex&&exDim&&exDim.width===data.width&&exDim.height===data.height){
-   if((existing.anisotropy||1)<(tex.anisotropy||1)){existing.anisotropy=tex.anisotropy;existing.needsUpdate=true;} /*188 canonical max anisotropy*/
+   if((existing.anisotropy||1)<(tex.anisotropy||1)){existing.anisotropy=tex.anisotropy;const _empty201=(existing.isCompressedTexture&&!existing.mipmaps?.length)||!existing.image;if(_empty201&&!existing.userData?.restore191)existing.version=0;else existing.needsUpdate=true;} /*188 canonical max anisotropy; 201 empty-payload bump was Pe, restore191 setter refills*/
    holder[key]=existing;tex.dispose?.();shared++;
    bytesAvoided+=Array.isArray(tex.mipmaps)&&tex.mipmaps.length?tex.mipmaps.reduce((n,m)=>n+(m?.data?.byteLength||0),0):Math.round(data.width*data.height*4*4/3);
   }else if(!existing||!exDim){

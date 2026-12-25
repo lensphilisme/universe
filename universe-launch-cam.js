@@ -1553,10 +1553,31 @@ function ancestors98(o,fn,stats){
       }
       /* deep-local-114: up parallel-transported along the look
        * direction (top/bottom stops near the pole no longer swing
-       * roll with yaw), fov is the stop's preserved fov. */
+       * roll with yaw), fov is the stop's preserved fov.
+       * heavy203: transport alone rolls the horizon on an orbit
+       * drag — the look direction circles a cone (pitch 0.18), so
+       * parallel transport accumulates holonomy (~16 deg per 90 deg
+       * of yaw, ~64 deg per full 360, measured headless; booster
+       * screenshot rolled ~20-25 deg). Away from the pole the orbit
+       * up is world Y (level horizon, standard orbit camera) and
+       * the transport slot is cleared so pole entry reseeds from
+       * that level frame; within ~11.5 deg of vertical the
+       * transported up still carries roll continuity through the
+       * pole. Cabin views below keep pure transport (ship-fixed
+       * head), untouched. */
       _applyLookArr[0]=target.x-cam.position.x;_applyLookArr[1]=target.y-cam.position.y;_applyLookArr[2]=target.z-cam.position.z;
       var _upArr=_applyUpArr;
-      transportUpInto(v,_applyLookArr,_applyHintArr,_upArr,m);
+      var _lookLen=Math.hypot(_applyLookArr[0],_applyLookArr[1],_applyLookArr[2]);
+      if(_lookLen>0&&Math.abs(_applyLookArr[1])<=0.98*_lookLen){
+        resetTransportUp(v);
+        /* World Y orthonormalized against the look direction:
+           level horizon, and cam.up stays perpendicular to look
+           (the transported frame's contract). */
+        var _ly=_applyLookArr[1]/_lookLen,_ul=Math.sqrt(Math.max(1e-12,1-_ly*_ly));
+        _upArr[0]=-_ly*_applyLookArr[0]/_lookLen/_ul;
+        _upArr[1]=_ul;
+        _upArr[2]=-_ly*_applyLookArr[2]/_lookLen/_ul;
+      }else transportUpInto(v,_applyLookArr,_applyHintArr,_upArr,m);
       cam.up.set(_upArr[0],_upArr[1],_upArr[2]);
       lookAt98(cam,target);
       setCamFov(cam, clamp(Number.isFinite(v.fov)&&v.fov>0?v.fov:60,FOV_LIMITS[0],FOV_LIMITS[1]), 0.3);
