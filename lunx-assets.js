@@ -662,13 +662,22 @@ function proc192Replacement(entry,boundTex){
  let rep=entry.replacements.get(boundTex);
  if(!rep){
   rep=entry.ktx2.clone();proc192CopyTransform192(rep,boundTex);
-  rep.name=entry.name;rep.needsUpdate=true;
-  /* Clone of a CPU-released KTX2: register the same restore
-   * address so context-loss restore refills its mips too. */
+  rep.name=entry.name;
+  /*199 owner frame crash Pe[0].width: entry.ktx2 is CPU-released
+   * (mipmaps=[]) by stageUpload191, so the clone inherits empty
+   * mips. needsUpdate before the guard bumped version, and first
+   * render of the variant material uploaded empty compressed
+   * mips (three uploadTexture Pe[0].width, boostback/dragon-coast
+   * detail reveal). Resident mips: needsUpdate uploads them.
+   * Empty mips: guard FIRST, never bump version (renderer binds
+   * incomplete/black, no upload attempt), targeted restore refills
+   * from the URL and re-releases. */
   (rep.userData??={}).gpuBytes191=entry.ktx2.userData?.gpuBytes191||0;
   rep.userData.url192=entry.url;
   rep.userData.restore191={url:entry.url,width:entry.size,height:entry.size,format:rep.format,type:rep.type,colorSpace:rep.colorSpace||''};
-  try{released191.set(rep,rep.userData.restore191);guardReleased191(rep);}catch(e){}
+  try{released191.set(rep,rep.userData.restore191);}catch(e){}
+  if(rep.mipmaps?.length)rep.needsUpdate=true;
+  else{rep.version=0; /*clone() itself carries version 1*/ try{guardReleased191(rep);restoreReleased191(false,rep).catch(e=>console.warn('199 proc192 clone restore',e.message));}catch(e){}}
   entry.replacements.set(boundTex,rep);
  }
  return rep;
@@ -681,13 +690,17 @@ function proc192SwapBinding(entry,binding){
 }
 async function proc192Load(entry){
  let ktx2=null;
- try{ktx2=await loadKTX2Texture(entry.url,false,{configure:t=>{proc192CopyTransform192(t,entry.fallback);t.name=entry.name;}});}catch(e){ktx2=null;}
+ /*199 restoreParse191=true: keep CPU mips resident through the
+  * swap so variant clones copy a real mip chain; staged upload +
+  * CPU release below covers ktx2 and every swap-time clone. */
+ try{ktx2=await loadKTX2Texture(entry.url,true,{configure:t=>{proc192CopyTransform192(t,entry.fallback);t.name=entry.name;}});}catch(e){ktx2=null;}
  if(!ktx2||!ktx2.isCompressedTexture){entry.state='failed';proc192Stats.failed++;return;}
  entry.ktx2=ktx2;entry.state='swapped';proc192Stats.swapped++;
  entry.colorSpaceMismatch=(ktx2.colorSpace||'')!==(entry.fallback.colorSpace||'');
  let swapped=0;
  for(const binding of entry.bindings)if(proc192SwapBinding(entry,binding))swapped++;
  entry.swappedBindings=swapped;
+ try{await stageUpload191([ktx2,...entry.replacements.values()],()=>({url:entry.url}));}catch(e){console.warn('199 proc192 staged upload',e.message);}
  /* Dispose generator GPU copies; an unregistered late clone that
   * still references one simply re-uploads (three dispose is
   * deallocation, not destruction) and stays visible in census. */
@@ -785,7 +798,7 @@ function reuploadResized197(tex){
 function collectTextures191(root){const out=new Set();walk98(root,o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const v of Object.values(m||{}))if(v?.isTexture)out.add(v);});return [...out];}
 function guardReleased191(tex){
  if(tex.__released191Guard)return;tex.__released191Guard=true;
- Object.defineProperty(tex,'needsUpdate',{configurable:true,get(){return false;},set(v){if(v)restoreReleased191().catch(e=>console.warn('191 texture restore',e.message));}});
+ Object.defineProperty(tex,'needsUpdate',{configurable:true,get(){return false;},set(v){if(v)restoreReleased191(false,tex).catch(e=>console.warn('191 texture restore',e.message));}}); /*199 targeted: one texture's needsUpdate restores only it, not every released texture*/
 }
 function releaseCpuMips191(tex,address){
  if(!tex?.isCompressedTexture||!Array.isArray(tex.mipmaps)||!tex.mipmaps.length||!address||(!address.kind&&!address.url))return 0;
@@ -1015,9 +1028,10 @@ async function stageUpload191(textures,addressFor){
  if(batchBytes)batches++;
  return {uploaded,bytes,releasedBytes,batches};
 }
-async function restoreReleased191(onlyEvicted197){
- if(restore191Promise)return restore191Promise;
- const entries197=[...released191].filter(([tex])=>!onlyEvicted197||tex.userData?.evicted197);
+let restore191Queued199=null;
+async function restoreReleased191(onlyEvicted197,onlyTex199){
+ if(restore191Promise){if(!onlyTex199)restore191Queued199={onlyEvicted197};return restore191Promise;} /*199 a targeted restore in flight must not swallow a later all/evicted restore (context loss)*/
+ const entries197=[...released191].filter(([tex])=>(!onlyTex199||tex===onlyTex199)&&(!onlyEvicted197||tex.userData?.evicted197));
  if(!entries197.length)return {restored:0};
  /*197 app calls restore on context LOST and restored. Uploading
   * (or CPU-releasing) while lost marks versions uploaded with no
@@ -1069,7 +1083,7 @@ async function restoreReleased191(onlyEvicted197){
    }catch(e){console.warn('197 texture restore',kind,e.message);}
   }
   return {restored,remaining:released191.size};
- })().finally(()=>{restore191Promise=null;});
+ })().finally(()=>{restore191Promise=null;if(restore191Queued199){const q=restore191Queued199;restore191Queued199=null;restoreReleased191(q.onlyEvicted197).catch(()=>{});}});
  return restore191Promise;
 }
 function releasedReport191(){return {released:released191.size,bytes:[...released191.keys()].reduce((n,t)=>n+texBytes191(t),0)};}
@@ -2080,7 +2094,7 @@ function compressedTextureLayout(t){
    }
    for(const {dest,src} of prepared){const at={...src.attributes};for(const [n,a] of Object.entries(dest.attributes||{}))if(!at[n])at[n]=a;dest.attributes=at;dest.index=src.index||dest.index;dest.morphAttributes=src.morphAttributes;} /*196 derived kept*/
    for(const {dest,src} of preparedImages){dest.data=src.data;dest.needsUpdate=true;}
-   for(const {entry,tex} of preparedCompressed){entry.source.data=tex.source.data;for(const t of entry.textures){t.mipmaps=tex.mipmaps;t.needsUpdate=true;}entry.source.needsUpdate=true;}
+   for(const {entry,tex} of preparedCompressed){entry.source.data=tex.source.data;for(const t of entry.textures){t.mipmaps=tex.mipmaps;try{t.dispose?.();}catch(e){}t.needsUpdate=true;}entry.source.needsUpdate=true;} /*199 dispose first: a skipped empty-mip upload leaves unallocated texStorage; needsUpdate alone would compressedTexSubImage into it (black forever)*/
    return {restored:prepared.length,imagesRestored:preparedImages.length,compressedRestored:preparedCompressed.length,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
   }finally{
    disposeAssetScenes([part.scene]);

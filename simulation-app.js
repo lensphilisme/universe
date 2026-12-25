@@ -8007,7 +8007,7 @@ function startPhysicalTransfer(to,opts={}){
   _route.to=f.to;_route.stop=!!f.stop;
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&gp!=='earth-entry'&&(!state.returnVehicle||_RETURN_FAST_PHASES.includes(gp))&&(gp.indexOf('return-')!==0||_RETURN_FAST_PHASES.includes(gp)));
-  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,300);  if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(1,_rawDt*60));  let used=0,n=0;
+  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,300);  if(f._nextEventSkip199&&qaBudget===undefined){const _rem199=f._nextEventSkip199.untilElapsed-state.elapsed;if(_rem199<=0||f.stop)f._nextEventSkip199=null;else budget=Math.max(budget,Math.min(_rem199,PT_FAST.budgetCap));}  if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(1,_rawDt*60));  let used=0,n=0;
 
   if(f.stop&&qaBudget===undefined){used=Math.min(requested,budget);state.elapsed+=used;budget=0;
 
@@ -8026,7 +8026,7 @@ function startPhysicalTransfer(to,opts={}){
 
 
 
-  if(f._guidanceSlicer&&state.propulsion?.guidancePhase==='departure'&&!f._slicer32){f._slicer32=true;f._guidanceSlicer=null;}   const slicer=(qaBudget===undefined&&window.UniverseAnticipate)  ?(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:(state.propulsion?.guidancePhase==='departure'&&UniverseSpeed.get()>=100)?32:8  ,now:()=>performance.now()}))):null;
+  if(f._guidanceSlicer&&state.propulsion?.guidancePhase==='departure'&&!f._slicer32){f._slicer32=true;f._guidanceSlicer=null;}   const slicer=(qaBudget===undefined&&window.UniverseAnticipate)  ?(f._nextEventSkip199?(f._skipSlicer199||(f._skipSlicer199=UniverseAnticipate.createTimeSlicer({budgetMs:250,now:()=>performance.now()})))  :(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:(state.propulsion?.guidancePhase==='departure'&&UniverseSpeed.get()>=100)?32:8  ,now:()=>performance.now()})))):null;
   if(slicer)slicer.begin();
   while(!f.stop&&budget>1e-8&&n++<(fast?PT_FAST.substeps:120)){
    const ms=f.epoch+state.elapsed*1000,center=physicalBodyInto(f.to,ms,_stepCenter),vel=bodyVelocityInto(f.to,ms,_stepVel);
@@ -8161,6 +8161,7 @@ function startPhysicalTransfer(to,opts={}){
    if((rvBreak==='thermal-breakup'||rvBreak==='structural-breakup')&&state.returnVehicle.debris?.resolved){const ds2=state.returnVehicle.debris.summary();f.stop=(rvBreak==='thermal-breakup'?'Thermal breakup':'Structural breakup')+' · spacecraft lost · debris resolved ('+ds2.burned+' burned, '+ds2.impacted+' impacted)';break;}
    if(state.arrived){f.arrived=true;f.coasting=true;}
    if(state.propulsion&&state.propulsion.fuelKg<=1e-8&&!state.propulsion.guidancePhase)f.coasting=true;
+   if(f._nextEventSkip199){const _gpNow199=state.propulsion?.guidancePhase||(f.parking?'parking':null);if(_gpNow199!==f._nextEventSkip199.fromPhase||state.elapsed>=f._nextEventSkip199.untilElapsed||f.stop){f._nextEventSkip199=null;break;}}
   }
   if(state.propulsion){const p=state.propulsion;_woc(propStatus,(f.parking?'Earth parking coast · ':'')+(p.fuelSource?'Provisional reference fuel ':'Declared maneuver fuel ')+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · '+((window.UniverseVehicles&&p.spacecraft)?UniverseVehicles.get(p.spacecraft).engine:'provisional Draco configuration'))+(f.departureWarning?' · '+f.departureWarning:''));}
   if(f.stop&&!f._stopLocal){const _ms=f.epoch+state.elapsed*1000;const _sc=physicalBodyInto(f.to,_ms,_stepCenter);if(_sc)f._stopLocal=new THREE.Vector3(state.p[0]-_sc[0],state.p[1]-_sc[1],state.p[2]-_sc[2]).applyQuaternion(bodyOrientation(f.to,_ms).invert()).toArray();}
@@ -11172,7 +11173,33 @@ lcBind('lcFreeLanding','onchange',function(){const input=document.getElementById
 lcBind('lcExit','onclick',function(){exitLaunch(); if(isSimulationEntry()){  if(S.view.surfaceActive&&S.view.currentSurf&&S.view.currentSurf.id==='earth')beginLaunchAtPad();else{if(S.view.surfaceActive)exitSurface();if(S.view.mode==='launch')enterLaunchPad();else setMode('launch');}}else{if(S.view.surfaceActive)exitSurface();setMode('solar');} if(typeof syncModesLabel==='function')syncModesLabel();});
 window.__lcSoundToggle=function(){document.getElementById('lcSound').click();return lcSoundOn};
 lcBind('lcSound','onclick',function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇'; this.setAttribute('aria-label',lcSoundOn?'Sound on':'Sound off'); this.setAttribute('aria-pressed',lcSoundOn?'true':'false'); this.title=lcSoundOn?'Sound on':'Sound off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()});
-lcBind('lcSkip','onclick',function(){var st=launchState;if(st?.returnMission&&!st.returnMission.done){if(st.returnMission.skipToEvent){st.returnWorkerSkip=true;st.returnAcc=0;st.returnMission.skipToEvent();return;}const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}if(st&&st.mission&&!st.done){if(st.mission.skipToEvent){st.workerSkip=true;st.acc=0;st.mission.skipToEvent();return;}var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000&&typeof st.mission.step==='function')st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}});
+
+
+
+
+
+
+
+
+
+
+lcBind('lcSkip','onclick',function(){
+ var st=launchState,f=S.flight.physicalTransfer;
+ var prop=f?.state?.propulsion||null,gp=prop?.guidancePhase||null;
+ var explicitReturn=!!(prop&&(prop.returnToEarth||gp==='earth-entry'||(gp&&gp.indexOf('return-')===0)));
+ var dest=f?(f.requestedDestination||f.to):(st?.missionDestination||null);
+ var moonGuidance=!!(f&&prop&&!f.stop&&!explicitReturn&&(dest==='moon'||f.to==='moon'||prop.destinationId==='moon'));
+ if(moonGuidance||(f&&!f.stop&&explicitReturn&&!(st?.returnMission&&!st.returnMission.done))){
+  var fromPhase=gp||(f.parking?'parking':null);
+  var capS=(fromPhase==='parking'||fromPhase==='lunar-orbit'||fromPhase==='coast-dry')?2*86400:fromPhase==='earth-entry'?3600:10*86400;
+  f._nextEventSkip199={fromPhase:fromPhase,untilElapsed:f.state.elapsed+capS};
+  lcSetMsg(explicitReturn?'Next event — advancing return guidance to its next phase.':'Next event — advancing Moon guidance ('+(fromPhase||'departure')+') to its next phase; return not armed.');
+  return;
+ }
+ if(!f&&dest==='moon'&&st&&st.mission&&!st.done&&!st.snap?.aborted){if(st.mission.skipToEvent){st.workerSkip=true;st.acc=0;st.mission.skipToEvent();return;}var n0=st.mission.events.length,g0=0;while(st.mission.events.length===n0&&!st.mission.done&&g0++<20000&&typeof st.mission.step==='function')st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t);return;}
+ if(st?.returnMission&&!st.returnMission.done){if(st.returnMission.skipToEvent){st.returnWorkerSkip=true;st.returnAcc=0;st.returnMission.skipToEvent();return;}const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}
+ if(st&&st.mission&&!st.done){if(st.mission.skipToEvent){st.workerSkip=true;st.acc=0;st.mission.skipToEvent();return;}var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000&&typeof st.mission.step==='function')st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}
+});
 lcBind('lcDetails','onclick',function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'📊 ▴':'📊 ▾'; this.setAttribute('aria-expanded',open?'true':'false')});
 
 
@@ -11299,7 +11326,7 @@ function lcSelectCamera(mode){
 
 
 
- /*199 chosen ground angle persists across eye cycle*/
+
  cutawayLabelSync(view);
  if(view==='cutaway')lcTrackS2=true;
 }
