@@ -407,13 +407,70 @@ function parkingMaintenanceCmd(s,earth){
  if(prop._parkingEpsTarget===undefined||!Number.isFinite(prop._parkingEpsTarget)){
   prop._parkingEpsTarget=eps;prop._parkingPeriTarget=rPeri;
  }
- prop.guidancePhase='parking';
+ if(!prop.destinationId||prop.destinationId==='earth')prop.guidancePhase='parking'; /* deep-local-200: plane-wait maintenance during Moon departure must not overwrite 'departure' — 'parking' has no Moon dispatch, fell through to generic pursuit (retrograde burn into entry) */
  if(!(prop.fuelKg>0))return _cmdZero();
  if(eps>=0)return _cmdUnitScaled(vVec,-1e6); /* hyperbolic in parking: kill excess */
  const alt=r-bodies.earth[0];
- const rApo=eps<0?(-mu/(2*eps))*(1+e):r; /*151*/
+ const aSma=-mu/(2*eps);
+ const rApo=aSma*(1+e); /*151*/
  const periFloor=Math.max(bodies.earth[0]+140000,Math.min(prop._parkingPeriTarget-15000,bodies.earth[0]+165000));
- if(alt<1000000&&rPeri<periFloor&&r>0.9*rApo)return _cmdUnitScaled(vVec,1e6);
+ /* moon202 mean-elements law: osculating perigee under J2
+  * short-periodic swing dips below periFloor every orbit even
+  * when the mean orbit is safely above it; burning prograde on
+  * each dip ratcheted apoapsis 203->1,156 km and burned
+  * 261 m/s / 3,228 kg in the 14.46 d plane-wait (moon201).
+  * Station-keep the MEAN elements instead: exponential average
+  * of a and the eccentricity vector with tau = one orbital
+  * period (attenuates the once-per-orbit J2 swing ~6x), burn
+  * only when mean perigee is below the floor, near mean
+  * apoapsis, with a delta-v cap sized by the local
+  * d(perigee)/d(dv) finite difference so the EMA lag cannot
+  * overshoot. Hard backstop unchanged in spirit: osculating
+  * perigee under 140 km altitude burns at apoapsis regardless
+  * of the mean (entry safety, not threshold tuning). */
+ const periodS=2*Math.PI*Math.sqrt(aSma*aSma*aSma/mu);
+ const meanGap=Number.isFinite(prop._parkingMeanAt)?s.elapsed-prop._parkingMeanAt:Infinity;
+ if(!Number.isFinite(prop._parkingMeanA)||!Array.isArray(prop._parkingMeanE)||
+    !(meanGap>=0)||meanGap>2*periodS){
+  prop._parkingMeanA=aSma;prop._parkingMeanE=[eVec[0],eVec[1],eVec[2]];
+  prop._parkingMeanSpan=0;
+ }else if(meanGap>0){
+  const alpha=1-Math.exp(-meanGap/periodS);
+  prop._parkingMeanA+=(aSma-prop._parkingMeanA)*alpha;
+  for(let i=0;i<3;i++)prop._parkingMeanE[i]+=(eVec[i]-prop._parkingMeanE[i])*alpha;
+  prop._parkingMeanSpan=(prop._parkingMeanSpan||0)+meanGap;
+ }
+ prop._parkingMeanAt=s.elapsed;
+ const meanE=norm(prop._parkingMeanE);
+ const meanPeri=prop._parkingMeanA*(1-meanE);
+ prop._parkingMeanPeriAltKm=(meanPeri-bodies.earth[0])/1000;
+ prop._parkingMeanApoAltKm=(prop._parkingMeanA*(1+meanE)-bodies.earth[0])/1000;
+ if(alt<1000000&&rPeri<bodies.earth[0]+140000&&r>0.9*rApo)
+  return _cmdUnitScaled(vVec,1e6); /* hard entry backstop */
+ if(prop._parkingMaintDvCap>0){
+  if(trackBurn(prop,'_parkingMaint')>=prop._parkingMaintDvCap-0.001){
+   prop._parkingMaintDvCap=0;
+   prop._parkingMaintCooldownUntil=s.elapsed+0.75*periodS;
+   return _cmdZero();
+  }
+  return _cmdUnitScaled(vVec,1e6);
+ }
+ const meanFloor=periFloor+5000;
+ if(alt<1000000&&(prop._parkingMeanSpan||0)>=periodS&&meanPeri<meanFloor&&
+    s.elapsed>=(prop._parkingMaintCooldownUntil||0)&&
+    (meanE<1e-4||_dotUnitUnit(rVec,prop._parkingMeanE)<-0.7)){
+  /* Local d(perigee)/d(prograde dv) by finite difference. */
+  const vTest=[vVec[0]+vVec[0]/v,vVec[1]+vVec[1]/v,vVec[2]+vVec[2]/v];
+  const epsTest=norm(vTest)*norm(vTest)/2-mu/r;
+  const hTest=_crossInto(rVec,vTest,_guidTmp);
+  const eTest=_eccInto(vTest,hTest,mu,r,rVec,_guidTmp2);
+  const periTest=epsTest<0?(-mu/(2*epsTest))*(1-norm(eTest)):rPeri;
+  const dPeriDdv=Math.max(500,periTest-rPeri); /* m per m/s */
+  prop._parkingMaintDvCap=Math.max(0.5,Math.min(20,
+   (meanFloor+3000-meanPeri)/dPeriDdv));
+  startBurn(prop,'_parkingMaint');
+  return _cmdUnitScaled(vVec,1e6);
+ }
  return _cmdZero();
 }
 // The bank angle rotates the lift vector around the relative wind. A
@@ -3830,17 +3887,17 @@ function finitePropulsionCmd(s,target,points){
   prop._planeAngleDeg=_planeAngle*180/Math.PI;
   prop._planeRetrograde=d<0;
  }
- if(!prop.guidancePhase){prop.guidancePhase=
+ if(!prop.guidancePhase||(prop.guidancePhase==='parking'&&prop.destinationId==='moon')){prop.guidancePhase= /* deep-local-200: recover a parking phase carried into Moon guidance */
    eps>=epsTarget?'transfer':rApo>bodies.earth[0]+(prop.lunarOrbitAltKm>0?1.15e8:1e8)?'phasing':'departure'; /* Stage E circular capture needs 115k phasing apo */
   if(prop.guidancePhase==='phasing')prop._phasingSince=s.elapsed;} /* deep-local-88 phasing timer resets on every entry (below) */
  if(prop._departureProgress){const _dp=prop._departureProgress;
   _dp.phase=prop.guidancePhase;
   _dp.apoAltKm=Number.isFinite(rApo)?Math.max(0,(rApo-bodies.earth[0])/1000):null;
-  _dp.targetApoKm=prop.lunarOrbitAltKm>0?115000:100000;_dp.planeDeg=_planeAngle*180/Math.PI;
+  _dp.targetApoKm=100000;_dp.planeDeg=_planeAngle*180/Math.PI;
   _dp.usedDvMps=prop.usedDeltaVMps||0;}
- else prop._departureProgress={phase:prop.guidancePhase,apoAltKm:Number.isFinite(rApo)?Math.max(0,(rApo-bodies.earth[0])/1000):null,targetApoKm:prop.lunarOrbitAltKm>0?115000:100000,planeDeg:_planeAngle*180/Math.PI,usedDvMps:prop.usedDeltaVMps||0};
+ else prop._departureProgress={phase:prop.guidancePhase,apoAltKm:Number.isFinite(rApo)?Math.max(0,(rApo-bodies.earth[0])/1000):null,targetApoKm:100000,planeDeg:_planeAngle*180/Math.PI,usedDvMps:prop.usedDeltaVMps||0};
  if(prop.guidancePhase==='departure'){
-  /* Enter phasing at the selected apoapsis (see optimum
+  /* Enter phasing at the 140,000 km apoapsis (see optimum
    * note above; 20,000 kg proof at higher apoapsis: perigee
    * decayed into Earth at 246,000 km with 495 kg left). */
   if(rApo>bodies.earth[0]+(prop.lunarOrbitAltKm>0?1.15e8:1e8)){
@@ -4020,10 +4077,30 @@ function finitePropulsionCmd(s,target,points){
     else return _cmdMul(prop._alignDir,1e6);
    }
    const _rOff=moonNormal?Math.asin(Math.min(1,Math.abs(_dotUnit(rVec,moonNormal)))):0; /* deep-local-52 apo align futility floor: plane cannot go below radius off-plane angle */
-   if(moonNormal&&planeAngle>0.05&&_rOff<planeAngle-0.005&&r>0.9*rApo&&
-      cosNu<-Math.cos(0.15)&&prop.fuelKg>2000&&eps<0&& /* deep-local-52 capture reserve gate */
+   /* moon202 per-pass align budget: the single-point futility
+    * floor is beaten by distributing the burn over the
+    * apoapsis arc (radius direction rotates during the burn;
+    * proof: aligned-plane run plane 5.1->2.18 deg with repeated
+    * chunks, stuck 2.95 deg with one capped burn). So re-search
+    * in 60 m/s chunks within the pass, bounded by a geometric
+    * budget (need + 60, max 300) instead of the old unbounded
+    * re-arm that stacked ~321 m/s in <1 h (moon201). Budget
+    * resets after leaving the apoapsis region (below). */
+   if(moonNormal&&planeAngle>0.05&&r>0.9*rApo&&
+      cosNu<-Math.cos(0.15)&&prop.fuelKg>700&&eps<0&& /* moon201: 2,000 kg reserve gate deadlocked phasing forever (plane 6-7 deg > 2.86 deg final gate, fuel 1,806-1,928 kg, no align/final/capture ever); reserve is moot if final never opens, same 700 kg floor as perigee maintenance below */
       !prop._alignChecked){
-    prop._alignChecked=true;
+    /* moon202: no _rOff futility pre-gate — it blocked every
+     * later apoapsis pass once plane reached the floor, even as
+     * lunar perturbation swung geometry back into reach. The
+     * candidate score threshold below is the futility test. */
+    if(!(prop._alignPassBudget>0))prop._alignPassBudget=
+     Math.min(300,Math.max(120,2*norm(vVec)*Math.sin(planeAngle/2)+60));
+    /* moon202 chunk sized to geometric need: a fixed 60 m/s
+     * chunk at apoapsis speed overshoots a ~3 deg residual
+     * plane (rotation 60/470 rad = 7.3 deg) and the score
+     * rejects every candidate, deadlocking at 2.95 deg. */
+    const alignChunk=Math.min(60,Math.max(15,
+     2*norm(vVec)*Math.sin(planeAngle/2)));
     const score=(dvVec)=>{
      /* Osculating elements immediately after the candidate
       * burn: scoring one period later drowned the burn's
@@ -4053,25 +4130,71 @@ function finitePropulsionCmd(s,target,points){
     cands[5][0]=cands[4][0]*-1;cands[5][1]=cands[4][1]*-1;
     cands[5][2]=cands[4][2]*-1;
     for(let idx=0;idx<6;idx++){const dir=cands[idx];
-     const _sd=_guidTmp; /* mul(dir,60), consumed by score */
-     _sd[0]=dir[0]*60;_sd[1]=dir[1]*60;_sd[2]=dir[2]*60;
+     const _sd=_guidTmp; /* mul(dir,chunk), consumed by score */
+     _sd[0]=dir[0]*alignChunk;_sd[1]=dir[1]*alignChunk;_sd[2]=dir[2]*alignChunk;
      const sc=score(_sd);
      if(sc<bestScore-0.002){bestScore=sc;bestDir=dir;bestBasis=idx;} /* batch55 */
     }
     prop._alignScore=bestScore;prop._alignBase=base;
-    if(bestDir){prop._alignDir=[bestDir[0],bestDir[1],bestDir[2]];prop._alignDv=60 /* deep-local-51 candidate scored at 60; capped burn undershot and drained capture fuel */;startBurn(prop,'_align');
+    if(bestDir){prop._alignDir=[bestDir[0],bestDir[1],bestDir[2]];
+     prop._alignDv=Math.min(alignChunk,prop._alignPassBudget);
+     prop._alignPassBudget-=prop._alignDv;
+     if(prop._alignPassBudget<=0)prop._alignChecked=true;
+     startBurn(prop,'_align');
      prop._alignLast=undefined;return _cmdMul(bestDir,1e6);}
+    prop._alignChecked=true;prop._alignPassBudget=0;
    }
-   if(r<8e7||_rOff>0.05){prop._alignChecked=false;prop._forcedAlignChecked=false;} /* deep-local-52 per-pass latch */
+   /* moon202 re-arm bug: resetting the apoapsis latch on
+    * _rOff>0.05 re-armed the search repeatedly inside the same
+    * apoapsis pass exactly when apoapsis sat off-plane
+    * (rOff 6.8 deg > 0.05 rad), stacking 60 m/s burns to
+    * ~321 m/s in <1 h. Apoapsis latch now resets only after
+    * leaving the apoapsis region; node latch resets only after
+    * leaving the node crossing. */
+   if(r<0.75*rApo){prop._alignChecked=false;prop._alignPassBudget=0;}
+   if(_rOff>0.05)prop._forcedAlignChecked=false;
    /* deep-local-29 phasing anti-stall: owner deep-local-28 plane
     * 5.0deg, apo 210k, dv 3304, last burn 1.74M s ago, T+34d loop.
     * Candidate search can reject every 60 m/s burn (score threshold)
     * forever. After 5 d in phasing with plane >2.9deg, force the
     * geometric plane rotation at apoapsis: steer velocity toward
     * its Moon-plane projection, 60 m/s per pass, real fuel. */
+   /* moon202 node-crossing align: apoapsis align cannot rotate
+    * the plane below the apoapsis radius off-plane angle
+    * (futility floor, moon201 plane stuck 6.8 deg > 2.86 deg
+    * final gate). At a node crossing the radius lies IN the
+    * Moon plane, so rotating velocity to its Moon-plane
+    * projection (same speed, same energy) can close the whole
+    * plane angle. Cost is 2*v*sin(plane/2): only affordable at
+    * large radius / low speed, so gate on affordability — a low
+    * node crossing at ~7 km/s would need ~860 m/s for 6.8 deg
+    * and must NOT burn capture fuel trying. Residual-plane
+    * crossings at v~4,000 m/s are the proven gate-opener
+    * (plane 2.95->2.15 deg for 60 m/s, moon201 aligned run;
+    * apoapsis search score-rejects at its futility floor).
+    * Cap sized to reach 2.0 deg plane, max 240 m/s per
+    * crossing, latched per crossing above. */
+   if(moonNormal&&_rOff<0.02&&r>2e7){prop._nodeGateSeen=(prop._nodeGateSeen||0)+1;
+    prop._nodeGateV=Math.round(norm(vVec));prop._nodeGatePlaneDeg=Math.round(planeAngle*180/Math.PI*100)/100;
+    prop._nodeGateForced=!!prop._forcedAlignChecked;}
    if(moonNormal&&planeAngle>0.05&&_rOff<0.02&&r>2e7&&
-      prop.fuelKg>2000&&eps<0&&!prop._alignDir&&!prop._forcedAlignChecked&&
-      s.elapsed-(prop._phasingSince??s.elapsed)>5*86400){ /* Stage E node plane rotation: apoapsis off-plane cannot align below radius angle; node radius lies in Moon plane */
+      /* affordability: cheap geometry (v<=2,500) or the cap to
+       * reach 2.0 deg plane is <=100 m/s (residual gate-opener
+       * at v~5,300, plane 3 deg: ~94 m/s; plane 6.8 at v~7,300
+       * prices ~611 and stays blocked) */
+      (norm(vVec)<=2500||2*norm(vVec)*
+       Math.sin(Math.max(0,planeAngle-0.035)/2)<=100||
+       prop.fuelKg>2500)&& /* surplus fuel: 60 m/s node chunks
+       below; plane 3.77 deg stuck at futility floor with
+       4,128 kg aboard in the 20 deg chain proof */
+      /* moon202 order: apoapsis align first (lowest speed);
+       * node align owns the residual under the futility floor.
+       * Firing node align at plane 20.9 deg before apoapsis
+       * cost 323 m/s where apoapsis-first + node residual
+       * prices ~220. Stuck geometry (>5 d phasing, apoapsis
+       * search rejecting) still gets node align at any plane. */
+      (planeAngle<=0.15||s.elapsed-(prop._phasingSince??s.elapsed)>5*86400)&&
+      prop.fuelKg>700&&eps<0&&!prop._alignDir&&!prop._forcedAlignChecked){ /* moon201 forced-align same anti-deadlock floor */
     const vMag=norm(vVec),
      proj=_awayInto(vVec,moonNormal,1,_guidTmp); /* dot/(1*1) == dot */
     prop._forcedAlignChecked=true;if(norm(proj)>1){
@@ -4079,7 +4202,13 @@ function finitePropulsionCmd(s,target,points){
      desired[0]=(proj[0]*_pk)*vMag;desired[1]=(proj[1]*_pk)*vMag;
      desired[2]=(proj[2]*_pk)*vMag;
      _subInto(desired,vVec,dv);
-     if(norm(dv)>1){prop._alignDir=unit(dv);prop._alignDv=Math.min(60,norm(dv));startBurn(prop,'_align'); /* deep-local-51 forced align sets its own cap */prop._alignLast=undefined;prop._depLastBurnAt=s.elapsed;return _cmdMul(prop._alignDir,1e6);}}
+     if(norm(dv)>1){prop._alignDir=unit(dv);
+      prop._alignDv=Math.min(240,norm(dv),Math.max(60,
+       2*vMag*Math.sin(Math.max(0,planeAngle-0.035)/2)));
+      if(vMag>2500&&prop._alignDv>100)prop._alignDv=60;
+      prop._nodeAlignRkm=Math.round(r/1000);prop._nodeAlignVMps=Math.round(vMag);
+      prop._nodeAlignPlannedDv=(prop._nodeAlignPlannedDv||0)+prop._alignDv;
+      startBurn(prop,'_align');prop._alignLast=undefined;prop._depLastBurnAt=s.elapsed;return _cmdMul(prop._alignDir,1e6);}}
    }
    /* Perigee maintenance: lunar perturbation decays perigee
     * over successive phasing orbits; a prograde burn at
@@ -4092,8 +4221,8 @@ function finitePropulsionCmd(s,target,points){
     * altitude. A capture reserve is moot if the ship grazes
     * the atmosphere first. Restored to the proven 700 kg
     * floor (perigee held at the 200 km parking altitude,
-    * same total delta-v); alignment burns keep their
-    * 2,000 kg reserve gate above. */
+    * same total delta-v); alignment burns kept their
+    * 2,000 kg reserve gate until moon201 (see above). */
    if(rPeri<bodies.earth[0]+350000&&cosNu<-Math.cos(0.5)&&
       prop.fuelKg>700)return _cmdUnitScaled(vVec,1e6);
    if(r<2e7&&vr<0&&!prop._phaseChecked){
@@ -4379,12 +4508,9 @@ function finitePropulsionCmd(s,target,points){
           (priced.price.feasible||
            priced.price.shortfallMps<
             (best.price?best.price.shortfallMps:Infinity)-10):
-          // A distant miss has no perilune price. A priced, feasible
-          // alternative can still rescue an infeasible baseline. Only
-          // compare plane offsets when both predictions exist.
           (priced.price.feasible&&
            (!best.price||Math.abs(priced.price.outPlaneM)<
-            0.5*Math.abs(best.price.outPlaneM))))){
+            0.5*Math.abs(best.price.outPlaneM))))){ /* moon201: best.price is null when stage-1 miss >=4.5 Mm (unpriceable) while base was TEI-infeasible; dereferencing it crashed transfer correction. Null price = no feasible offset to halve, feasible priced candidate wins. Only the previously-crashing path changes. */
        best=priced;baseScore=scorePriced(base,null);
        prop._corrTeiRetargeted=true;
       }

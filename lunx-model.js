@@ -400,7 +400,20 @@ function clipFractions(st){
  const rs=st?.returnSnap||physicalReturnSnapshot(st?.physicalState);
  const drogueFrac=rs?clamp01(rs.drogueFraction||0):0;
  const mainFrac=rs?clamp01(rs.mainFraction||0):0;
- const parachute=mainFrac>0?0.5+0.5*mainFrac:0.5*drogueFrac;
+ /*203 canopy collapse: mainFraction already carries (1-collapse),
+  * so the raw clip rewound to 0 = canopies stowed back into the
+  * compartment. Real mains deflate and settle slack beside the
+  * floating capsule: hold the deployed pose, rewind only part-way
+  * (1 -> 0.62) so canopies shrink/sag instead of vanishing. */
+ const collapse203=rs?clamp01(rs.canopyCollapse||0):0;
+ const mainsOut203=mainFrac>0||(collapse203>0&&['main','sea-level-contact','terrain-contact','water-entry'].includes(rs.phase));
+ /*204 authored clip (6 s): FX scale 0 at 0-1 s, 0.22/0.35 at 2 s,
+  * 1.0 at 4 s. Old map drogue->0.5 (t=3, scale ~0.61) showed four
+  * near-main canopies as "drogue". True sequence: drogue reef ends
+  * at the authored small pose t=2 (fraction 1/3, ~drogue/main
+  * diameter ratio from CdA 62 vs 3400), mains reef t=2->4 with no
+  * size jump at main deploy. Collapse rewind unchanged (1->0.62). */
+ const parachute=((mainsOut203&&collapse203>0)?1:mainFrac>0?1/3+2/3*mainFrac:drogueFrac/3)*(1-0.38*collapse203);
  const deluge=!!(st&&!st.done&&!separated&&t>=0&&snap&&snap.altitude<400&&liveThrottle>0.02);
  return {
   'V26_Crew_access_arm_retract':clamp01((t+10)/9),
@@ -498,6 +511,27 @@ function splashState(returnSnap){
  return {visible:splash,radiusM:splash?(spray&&spray.water?spray.radiusM:splashRadius(returnSnap.contactSpeedMps??returnSnap.speedRel??0)):0,spray,dust};
 }
 
+/*204 true 2-drogue: authored asset has exactly four canopy groups
+ * (V26_Parachute_canopy_1..4, opposite pairs 1/3 and 2/4) and no
+ * separate drogue meshes. Real Dragon: 2 drogues, then 4 mains.
+ * During drogue phase (no main fraction yet) show opposite pair
+ * 1/3 only; mains/collapse/pre-deploy show all four (pre-deploy FX
+ * scale ~0.001, invisible in compartment). Visibility only — no
+ * geometry, material or program change. Cached per root. */
+const canopyNodes204=new WeakMap();
+function applyCanopyCount204(root,rs){
+ if(!root||!rs)return null;
+ let nodes=canopyNodes204.get(root);
+ if(!nodes){nodes=[];walk98(root,o=>{if(/^V26_Parachute_canopy_[1-4]$/.test(o.name||''))nodes.push(o);});
+  nodes.sort((a,b)=>a.name.localeCompare(b.name));canopyNodes204.set(root,nodes);}
+ if(nodes.length!==4)return {found:nodes.length,visible:nodes.filter(o=>o.visible).length};
+ const drogueOnly=rs.phase==='drogue'&&!(rs.mainFraction>0);
+ const visible=[];
+ nodes.forEach((o,i)=>{o.visible=!drogueOnly||i%2===0;if(o.visible)visible.push(o.name);});
+ const report={found:4,visible:visible.length,names:visible,phase:rs.phase,drogueOnly};
+ try{if(typeof window!=='undefined')window.__canopy204=report;}catch(e){}
+ return report;
+}
 function collectResources(obj,into){
  if(obj.geometry)into.geometries.add(obj.geometry);
  const materials=Array.isArray(obj.material)?obj.material:obj.material?[obj.material]:[];
@@ -651,7 +685,17 @@ function createColdResourceManager(scope,eligible,opts={}){
     // Renderer recreates GPU buffers/textures/programs on next draw
     // using intact CPU data. Material needsUpdate recompiles its
     // program (disposed below); texture needsUpdate re-uploads.
-    if(resource.isTexture||resource.isMaterial)resource.needsUpdate=true;
+    if(resource.isMaterial)resource.needsUpdate=true;
+    else if(resource.isTexture){
+     /*201 empty-payload texture (coldImages-evicted, no 191 address):
+      * needsUpdate bumped version over empty mips/null image -> Pe on
+      * next bind before cold refill. Version0 + skip; cold restore
+      * (816/817) re-arms after refill. restore191 textures keep the
+      * guarded setter, which triggers the 191 refill itself. */
+     const _empty201=(resource.isCompressedTexture&&!resource.mipmaps?.length)||!resource.image||(resource.source&&!resource.source.data);
+     if(_empty201&&!resource.userData?.restore191)resource.version=0;
+     else resource.needsUpdate=true;
+    }
     /*195b CPU-released geometry reused after GPU dispose: CPU
      * arrays are empty, selective package/meshopt restore refills
      * them (re-armed, re-releases after re-upload). First draw may
@@ -920,13 +964,13 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     const buffers=new Set(mips.map(m=>m.data.buffer));
     if([...buffers].some(b=>mipOwners.get(b)?.size!==1))return;
     const released=[...buffers].reduce((n,b)=>n+b.byteLength,0);
-    for(const t of all){t.dispose?.();t.mipmaps=[];}
+    for(const t of all){t.dispose?.();t.mipmaps=[];t.version=0;} /*201 Heavy/context Pe: cold-evicted empty mips kept version>0; unculled/Heavy-clone bind or context-restore shadow pass re-uploaded Pe[0].width. Cold restore needsUpdate (817) re-arms after refill.*/
     source.data=null;coldImages.set(source,{address,textures});coldCountAdd(address.assembly,1);wantedColdDirty=true;coldVersion++;
     stats.compressedEvicted++;stats.compressedBytesReleased+=released;return;
    }
    // Do not close an ImageBitmap: another source may reference the same image.
    // Dropping this exclusive source's decoded reference makes it collectable.
-   for(const t of textures)t.dispose?.();
+   for(const t of textures){t.dispose?.();t.version=0;} /*201 source.data=null below: version>0 bind reads null image; cold restore needsUpdate (816) re-arms after refill*/
    source.data=null;coldImages.set(source,{address,textures});coldCountAdd(address.assembly,1);wantedColdDirty=true;coldVersion++;stats.imagesEvicted++;
    stats.imageBytesEstimateReleased+=data.width*data.height*4;
    },()=>lastWantedImages.has(source),address.compressed?(()=>{const mips=[...textures][0]?.mipmaps||[];const buffers=new Set(mips.map(m=>m.data?.buffer).filter(Boolean));let n=0;for(const b of buffers)n+=b.byteLength||0;return n;})():data.width*data.height*4))evictEnqueued++;
@@ -1292,7 +1336,7 @@ function applyTransmissionGate(root,allowed){
  return {materials,changed,allowed:!!allowed};
 }
 
-window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,createStage2Separation,stage2SeparationDist,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid,walkStats98};
+window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,createStage2Separation,stage2SeparationDist,splashRadius,splashState,applyCanopyCount204,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid,walkStats98};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -1324,6 +1368,37 @@ function alignLandingZone(T,L,lz){
  L.lzPos.y=after.max.y;L.landingVisual=lz;return {center:c.toArray(),bottom:after.min.y,deck:after.max.y};
 }
 
+/* moon205 destination light budget: the isolated Dragon loaders below
+ * never ran the 190 six-light budget, so all 12 authored cabin/plasma
+ * PointLights entered the destination scene at once and overflowed the
+ * light uniforms sized by earlier destination compiles (render throw
+ * in setFromMatrixPosition). Same policy as 190, applied at load —
+ * before any destination compile or paint: brightest 6 authored cabin
+ * point lights stay visible, the rest are culled, and the plasma light
+ * is constant-count (intensity carries heat, never visibility). The
+ * visible count is then fixed for the life of the model; assert()
+ * re-asserts it in pose() so a clip/restore write can never resurrect
+ * a culled light and change the count mid-flight. Only effectively
+ * visible lights are budgeted — lights under hidden sibling/stage2
+ * subtrees are left exactly as authored. */
+function budgetDestinationLights205(rootNode){
+ const authored=[];let plasma=null;
+ walkVisible98(rootNode,o=>{
+  if(!o.isPointLight)return;
+  if(o.name==='V60_return_plasma_light')plasma=o;else authored.push(o);
+ });
+ authored.sort((a,b)=>((b.intensity||0)-(a.intensity||0))||String(a.name||'').localeCompare(String(b.name||'')));
+ const kept=authored.slice(0,6),culled=authored.slice(6);
+ const assert=()=>{
+  for(const o of kept)if(!o.visible)o.visible=true;
+  for(const o of culled)if(o.visible)o.visible=false;
+  if(plasma&&!plasma.visible)plasma.visible=true;
+ };
+ assert();
+ return {total:authored.length+(plasma?1:0),visible:kept.length+(plasma?1:0),
+  budget:6,culled:culled.length,plasma:!!plasma,assert};
+}
+
 // On-demand orbital chase view. Keep the authored V60 hierarchy so
 // AnimationMixer track targets resolve exactly as in the launch scene.
 // No substitute geometry, no separate trajectory or animation clock.
@@ -1344,17 +1419,19 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  // Apply the same authored cabin/window refinement used by the launch loader.
  const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;
  const visual=window.UniverseReturnVisual?.attach(T,upper);if(!visual)throw Error('Original capsule section unavailable');
+ const lightBudget=budgetDestinationLights205(model); /* moon205: fixed visible point-light count before destination compile */
  const mixer=new T.AnimationMixer(model),action=mixer.clipAction(clip);action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play();action.paused=true;
  const initial=model.position.clone(),center=new T.Vector3();
  let poseKey=null;
  function pose(state){
+  lightBudget.assert(); /* moon205: count never changes mid-flight */
   const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
   const fraction=clipFractions({returnSnap:snapshot})[clip.name],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
   // The same cold capsule geometry is reused across all vacuum frames.
   // Do not repeatedly evaluate thermal shaders, clips and transforms.
   if(clean&&poseKey==='cold')return {...visual.report(),variant,clip:clip.name,clipFraction:0,drogueFraction:0,mainFraction:0};
   poseKey=clean?'cold':null;
-  action.time=fraction*clip.duration;mixer.update(0);
+  action.time=fraction*clip.duration;mixer.update(0);applyCanopyCount204(upper,snapshot); /*204*/
   model.position.copy(initial);updateWorldMatrix98(group,true,true);visual.set(snapshot);
   localToWorld98(visual.body,center.copy(visual.capsuleCenter));worldToLocal98(group,center);model.position.sub(center);updateWorldMatrix98(group,true,true);
   return {...visual.report(),variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
@@ -1369,7 +1446,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
  // Keep the actual authored camera under the original animated capsule hierarchy.
  const cabinCamera=find98(upper,'V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
- group.visible=false;return {group,pose,draco:visual.draco,variant,finishReport,cabinHeroReport,frozenTransforms,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
+ group.visible=false;return {group,pose,draco:visual.draco,variant,finishReport,cabinHeroReport,lightBudget,frozenTransforms,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
 };
 
 // V61 is an independent runtime configuration of the verified V60 asset.
@@ -1443,15 +1520,17 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   * exhaust transforms. model.position was placed above, before this. */
  const frozenTransforms=freezeRigid(T,model,clips,[upper]); /*193 Dragon parent chain exempt*/
  function pose(l,profile,stopped=false){
+  lightBudget.assert(); /* moon205 */
   module.group.visible=true;const report=module.pose(l,profile,stopped);
   return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,capsuleShield,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,originalEnvelopeRadiusM:envelopeRadius,interfaceShellSamples:shellRadii.length,interfaceShellRadiusM:sampledRadius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
  }
  function returnPose(state){
+  lightBudget.assert(); /* moon205 */
   const r=state.returnVehicle,snap=physicalReturnSnapshot(state);if(!r||!snap)return null;
   module.group.visible=!!r.kitAttached;
   const action=actions.get('V26_Parachute_compartment_and_deployment');
   const fraction=clipFractions({returnSnap:snap})['V26_Parachute_compartment_and_deployment'];
-  if(action){action.time=fraction*action.getClip().duration;mixer.update(0);}
+  if(action){action.time=fraction*action.getClip().duration;mixer.update(0);}applyCanopyCount204(upper,snap); /*204*/
   const report=module.pose({id:'earth',legFraction:0,thrustN:0,tps:r.kitThermal||{portFraction:0,engineInhibited:true}},{thrustN:1},true);
   return {...report,vehicle:r.kitAttached?'LUNX Dragon X V61 attached recovery':'LUNX Dragon clean capsule',kitAttached:!!r.kitAttached,clipFraction:fraction,drogueFraction:snap.drogueFraction,mainFraction:snap.mainFraction,massKg:r.massKg,shieldRemaining:r.shieldRemaining};
  }
@@ -1502,7 +1581,8 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   }
   finally{for(const {m,key,t} of restoredMaps)m[key]=t;for(const t of dataMaps.values())t.dispose();for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);updateMatrixWorld98(group,true);}
  }
- group.visible=false;return {group,pose,returnPose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],frozenTransforms,exportGLB};
+ const lightBudget=budgetDestinationLights205(group); /* moon205: same fixed count for the kit vehicle */
+ group.visible=false;return {group,pose,returnPose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],lightBudget,frozenTransforms,exportGLB};
 };
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
@@ -2724,6 +2804,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
   follow(booster,L.s1,b);follow(upper,L.s2,u);heavyFollow(st);
   if(L.s1.userData.legs)L.s1.userData.legs.forEach(x=>x.visible=false);
   upper.visible=st?.returnSnap?true:L.s2.visible;
+  /*203 detached cylinder in every return shot: booster kept
+   * following L.s1 (frozen ascent pose) inside the return scene.
+   * The booster fell separately long before return takeover;
+   * hide it while returnSnap owns the scene. */
+  booster.visible=!st?.returnSnap;
   /* deep-local-113 */
   if(stage2Visual){
    if(st?.snap?.escape){var _escAge=(st.snap.escape.elapsed||0)+(st.dragonSepT!==undefined&&st.snap.t!==undefined?Math.max(0,st.snap.t-st.dragonSepT):0);s2Sep.apply(_escAge,'escape');}
@@ -2738,6 +2823,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
   updateAero(st); /*161*/
   applyComponentSummaries(st?.snap?.components||st?.returnSnap?.components||st?.physicalState?.componentSummaries||null);
+  if(st?.returnSnap)applyCanopyCount204(upper,st.returnSnap); /*204 after component visibility*/
   updateSeverCaps(st); /*166*/
   updateCutaway(st); /*162*/
   if(returnVisual){
@@ -2790,14 +2876,14 @@ function flownPose(state){
  if(clean&&flownPoseKey==='cold')return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
  flownPoseKey=clean?'cold':null;
  if(flownClip){flownClip.enabled=true;flownClip.play();flownClip.paused=true;flownClip.time=fraction*flownClip.getClip().duration;mixer.update(0);}
- upper.position.copy(flownBase);updateWorldMatrix98(flownGroup,true,true);applyComponentSummaries(snapshot.components);updateCutaway({returnSnap:snapshot,physicalState:state}); /*162*/ returnVisual.set(snapshot);returnVisual.draco?.update(Object.assign({},state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion)||{ports:[]},{ventRateKgS:(state.elapsed||0)<=(state.propulsion?.ventUntilElapsed||-1)?(state.propulsion?.ventRateKgS||0):0}),state.elapsed||0); /* deep-local-160 vent jet */
+ upper.position.copy(flownBase);updateWorldMatrix98(flownGroup,true,true);applyComponentSummaries(snapshot.components);applyCanopyCount204(upper,snapshot); /*204*/updateCutaway({returnSnap:snapshot,physicalState:state}); /*162*/ returnVisual.set(snapshot);returnVisual.draco?.update(Object.assign({},state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion)||{ports:[]},{ventRateKgS:(state.elapsed||0)<=(state.propulsion?.ventUntilElapsed||-1)?(state.propulsion?.ventRateKgS||0):0}),state.elapsed||0); /* deep-local-160 vent jet */
  localToWorld98(returnVisual.body,flownCenter.copy(returnVisual.capsuleCenter));worldToLocal98(flownGroup,flownCenter);upper.position.sub(flownCenter);updateWorldMatrix98(flownGroup,true,true);
  return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
 }
 const flownCabinCamera=find98(upper,'V33_Cabin_camera');
 const flownCapsule={group:flownGroup,draco:returnVisual?.draco||null,pose:flownPose,stage2Separation:function(ageS){return s2Sep.apply(ageS,'separating');},variant:'flown',flown:true,finishReport:detailReport,cabinHeroReport,cabinCamera:flownCabinCamera?.isPerspectiveCamera?flownCabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
 flownGroup.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';
-function flownCapsuleModel(){if(!returnVisual)return null;restoreVisibility();sceneLodRestore();heavyLodRestore();upper.visible=true;flownCapsuleActive=true;return flownCapsule;}
+function flownCapsuleModel(){if(!returnVisual)return null;restoreVisibility();sceneLodRestore();heavyLodRestore();upper.visible=true;updateLighting(null,true); /* moon205: re-assert the fixed 190 visible-light count after restores, before the capsule enters the destination scene */flownCapsuleActive=true;return flownCapsule;}
 function resetFlownCapsule(){flownCapsuleActive=false;flownPoseKey=null;flownNoseReset=false;if(flownHome.parent&&flownGroup.parent!==flownHome.parent)flownHome.parent.add(flownGroup);flownGroup.position.set(0,0,0);flownGroup.quaternion.identity();flownGroup.scale.setScalar(1);flownGroup.visible=true;delete flownGroup.userData.worldKind;upper.position.copy(flownHome.local.p);upper.quaternion.copy(flownHome.local.q);upper.scale.copy(flownHome.local.s);s2Sep.reset();updateMatrixWorld98(flownGroup,true);return true;}
  L.model={
   update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,componentRegistryReport,applyComponentSummaries,

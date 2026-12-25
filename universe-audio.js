@@ -92,6 +92,9 @@
   var WIND_GAIN_AT_QREF = 0.30;          // CALIBRATION
   var Q_REF_PA = 30000;                  // order of Falcon max-Q
   var MAX_WIND_GAIN = 0.45;              // CALIBRATION
+  var HEAT_GAIN_AT_REF = 0.22;           // CALIBRATION audio206: plasma/roar
+  var HEAT_REF_WM2 = 500000;             // order of LEO entry peak heat flux
+  var MAX_HEAT_GAIN = 0.35;              // CALIBRATION
   var VACUUM_RHO = 1e-7;                 // kg/m^3: below this, no
                                          // collisional coupling
   var MAX_DELAY_REAL_S = 60;             // queue horizon; beyond this
@@ -307,25 +310,60 @@
     var warp = num(o.warp, 1);
     var wGain = warpGain(warp);
     var sources = Array.isArray(o.sources) ? o.sources : [];
-    var engineGain = 0, windGain = 0;
+    var engineGain = 0, windGain = 0, heatGain = 0;
     var hasDom = false, domGain = 0, domAmp = 0, domRangeRateMs = 0,
       domQPa = 0, domAbsCutoffHz = 0, domSpeedOfSoundMs = 0,
       domDelayS = 0, domDensityFactor = 0;
     for (var i = 0; i < sources.length; i++) {
       var s = opts(sources[i]);
-      var prop = propagationFields(o.body, listener, s.altM,
-        o.listenerAltM, s.distanceM, _propScratch);
+      /* audio206: per-source body + listener altitude. Before, one
+       * listenerAltM (the main vehicle's) gated every source: with
+       * S2 in orbit (vacuum listener) the separated booster's entry/
+       * landing burn was silenced for an external camera, and a
+       * transfer source near the Moon inherited Earth's density. */
+      var prop = propagationFields(s.body || o.body, listener, s.altM,
+        Number.isFinite(Number(s.listenerAltM)) && s.listenerAltM != null
+          ? s.listenerAltM : o.listenerAltM, s.distanceM, _propScratch);
       var amp = sourceAmplitude(s);
       var gain = ENGINE_GAIN_AT_REF * amp *
         (cabin ? prop.structureFactor : prop.airborneFactor);
+      /* audio206: cabin small-thruster coupling. sqrt(thrust/F9)
+       * makes a full 1.6 kN Draco 0.005 in the cabin (inaudible)
+       * and a 568 kN SuperDraco abort 0.096; structure-borne
+       * vibration at the capsule wall is not F9-normalised. A
+       * source may declare its own cabin reference thrust/gain
+       * (capped); external airborne gain stays sqrt(thrust). */
+      if (cabin && num(s.cabinRefThrustN, 0) > 0 &&
+          num(s.thrustN, 0) > 0) {
+        var cg = num(s.cabinGainAtRef, 0.16) *
+          Math.sqrt(num(s.thrustN, 0) / num(s.cabinRefThrustN, 1)) *
+          (prop.structureFactor / CABIN_COUPLING);
+        gain = Math.min(num(s.cabinGainCap, MAX_GAIN), cg);
+      }
       engineGain += gain;
       /* Aero roar: co-moving listeners only. The ground listener's
        * local wind is not the vehicle's q, so ground gets none. */
       var q = Math.max(0, num(s.qPa, 0));
-      if (listener !== 'ground' && q > 0) {
+      /* audio206: wind/heat are local airflow. A separated booster
+       * (local:false, or far from the cabin) must not roar inside
+       * the capsule; the followed vehicle (local) does. External
+       * density exponent 1/4 not 1/2: q already carries rho, the
+       * old factor double-counted it and silenced entry roar for a
+       * chase camera at 60 km (rho^1/2 = 0.016). */
+      var localAir = s.local !== false &&
+        (!cabin || num(s.separationM, 0) < 100);
+      if (listener !== 'ground' && q > 0 && localAir) {
         var w = WIND_GAIN_AT_QREF * Math.sqrt(q / Q_REF_PA) *
-          (cabin ? 1 : clamp(Math.sqrt(prop.rhoSource / RHO_EARTH_SL), 0, 1));
+          (cabin ? 1 : clamp(Math.pow(prop.rhoSource / RHO_EARTH_SL, 0.25), 0, 1));
         if (w > windGain) windGain = w;
+      }
+      /* audio206: reentry heat/plasma channel from live heat flux,
+       * independent of thrust (capsule entry has thrust 0). */
+      var heat = Math.max(0, num(s.heatWm2, 0));
+      if (listener !== 'ground' && heat > 0 && localAir) {
+        var hg = HEAT_GAIN_AT_REF * Math.sqrt(heat / HEAT_REF_WM2) *
+          (cabin ? 1 : clamp(Math.pow(prop.rhoSource / RHO_EARTH_SL, 0.25), 0, 1));
+        if (hg > heatGain) heatGain = hg;
       }
       if (!hasDom || gain > domGain) {
         hasDom = true; domGain = gain; domAmp = amp;
@@ -338,6 +376,7 @@
     }
     engineGain = Math.min(MAX_GAIN, engineGain) * wGain;
     windGain = Math.min(MAX_WIND_GAIN, windGain) * wGain;
+    heatGain = Math.min(MAX_HEAT_GAIN, heatGain) * wGain;
     var cutoff = 420, doppler = 1, delayS = 0;
     if (hasDom) {
       var baseCutoff = 320 + 240 * Math.min(1, domAmp);
@@ -359,6 +398,7 @@
     r.crackleGain = crackleGain; /* shock-associated crackle: thrust x air density, zero in vacuum outside */
     r.engineCutoffHz = cutoff;
     r.windGain = windGain;
+    r.heatGain = heatGain; /* audio206 */
     r.windCutoffHz = clamp(350 + 450 * Math.sqrt(
       (hasDom ? domQPa : 0) / Q_REF_PA), 200, 1600);
     r.playbackRate = warpRate(warp) * doppler;
@@ -384,13 +424,23 @@
     boostback: 0.3, entryburn: 0.3, landingburn: 0.3,
     touchdown: 0.6, impact: 0.8, drogue: 0.4, main: 0.45,
     splashdown: 0.55, boom: 0.7, 'thermal-breakup': 0.6,
-    'parachute-failure': 0.4, 'structural-breakup': 0.65, 'impact-destruction': 0.85
+    'parachute-failure': 0.4, 'structural-breakup': 0.65, 'impact-destruction': 0.85,
+    /* audio206: events the solvers emit that had no peak (silent
+     * or generic-default): SuperDraco escape, trunk/kit sep,
+     * deorbit/entry, vent, breakups, tumble. */
+    'dragon-escape': 0.65, 'trunk-sep': 0.4, 'kit-sep': 0.4,
+    deorbit: 0.25, entry: 0.3, 'deorbit-burn-complete': 0.2,
+    'deorbit-fuel-exhausted': 0.25, 'propellant-vent': 0.25,
+    'stage2-breakup': 0.6, 'capsule-breakup': 0.65, tumble: 0.3,
+    'water-entry': 0.55
   };
   var EVENT_TONE = { boom:{start:55,end:22,dur:0.9}, touchdown:{start:70,end:30,dur:0.5},
     impact:{start:60,end:24,dur:0.7}, sep:{start:140,end:60,dur:0.3},
     'side-booster-separation':{start:140,end:60,dur:0.3}, dragonsep:{start:160,end:70,dur:0.3},
     drogue:{start:220,end:110,dur:0.25}, main:{start:180,end:90,dur:0.35},
-    splashdown:{start:80,end:36,dur:0.6}, 'thermal-breakup':{start:200,end:40,dur:0.8}, 'structural-breakup':{start:240,end:36,dur:0.9}, 'impact-destruction':{start:55,end:20,dur:1.0} };
+    splashdown:{start:80,end:36,dur:0.6}, 'dragon-escape':{start:110,end:42,dur:0.7},
+    'trunk-sep':{start:150,end:65,dur:0.3}, 'kit-sep':{start:150,end:65,dur:0.3},
+    'stage2-breakup':{start:200,end:40,dur:0.8}, 'capsule-breakup':{start:220,end:38,dur:0.9}, 'thermal-breakup':{start:200,end:40,dur:0.8}, 'structural-breakup':{start:240,end:36,dur:0.9}, 'impact-destruction':{start:55,end:20,dur:1.0} };
   /* deep-local-93: optional pooled `out` (its .propagation scratch
    * is reused too); default fresh, as playEvent/tests retain it.
    * hasOwnProperty: EVENT_PEAK['constructor'] used to return the
@@ -476,6 +526,7 @@
       dst.crackleGain = Math.max(0, num(p.crackleGain, 0));
       dst.engineCutoffHz = num(p.engineCutoffHz, 420);
       dst.windGain = Math.max(0, num(p.windGain, 0));
+      dst.heatGain = Math.max(0, num(p.heatGain, 0)); /* audio206 */
       dst.windCutoffHz = num(p.windCutoffHz, 350);
       dst.playbackRate = num(p.playbackRate, 1);
       dst.dopplerFactor = num(p.dopplerFactor, 1);
@@ -643,7 +694,7 @@
       engineGainNode.gain.setTargetAtTime(Math.max(0, num(p.engineGain, 0)), t, 0.12);
       engineFilter.frequency.setTargetAtTime(num(p.engineCutoffHz, 420), t, 0.2);
       windGainNode.gain.setTargetAtTime(Math.max(0, num(p.windGain, 0)), t, 0.15);
-      if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(Math.max(0, num(p.crackleGain, 0)), t, 0.1);
+      if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(Math.min(0.5, Math.max(0, num(p.crackleGain, 0)) + Math.max(0, num(p.heatGain, 0))), t, 0.1); /* audio206 heat drives plasma crackle */
       var _pan=clamp(num(p.pan,0),-1,1)*0.8;
       setPan(enginePan,_pan,t);
       setPan(cracklePan,_pan,t);
@@ -755,7 +806,7 @@
       osc.start(t);
       osc.stop(t + (p.durationS || 0.4) + 0.05);
       /* batch58 filtered-noise burst: breakup/impact/separation are */
-      if (buffer && /breakup|impact|sep|splash|touchdown|boom/.test(type)) {
+      if (buffer && /breakup|impact|sep|splash|touchdown|boom|escape|trunk|kit/.test(type)) {
         var ns = ctx.createBufferSource(); ns.buffer = buffer;
         ns.playbackRate.value = 3.1;
         var nf = ctx.createBiquadFilter(); nf.type = 'bandpass';
@@ -816,6 +867,7 @@
       MAX_GAIN: MAX_GAIN,
       CABIN_COUPLING: CABIN_COUPLING,
       WIND_GAIN_AT_QREF: WIND_GAIN_AT_QREF,
+      HEAT_GAIN_AT_REF: HEAT_GAIN_AT_REF, HEAT_REF_WM2: HEAT_REF_WM2,
       Q_REF_PA: Q_REF_PA,
       VACUUM_RHO: VACUUM_RHO,
       MAX_QUEUE: MAX_QUEUE,
