@@ -740,8 +740,17 @@ void main(){
   // Do not discard the detached tile geometry in its material shader.
   u.loss.value=broken?0:loss;u.mode.value=active?1:0;
   if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.30));plasmaMat.opacity=1-Math.exp(-u.glow.value*u.glow.value*1.6);}
-  /* batch130 flow clock integrates real dt (sim t strobes at warp); constrained ceiling 24 steps */
-  if(active&&(broken||u.glow.value>.01))clock.value+=_dt*(2+6*u.glow.value);
+  /* visual229c entry225 fault3: turbulence phase from FLOW time, not
+   * wall clock. Advance = sim dt (snapshot.t delta) x speed factor
+   * (speedRel/7900, entry reference) x (2+6glow), capped .5/painted
+   * frame so warp churns fast instead of crawling or strobing;
+   * at 1x/7.9km/s it equals the old wall rate. No sim t (cold
+   * harness) falls back to wall _dt. Pure condition, no timeline. */
+  {const _simDt=active&&Number.isFinite(snapshot?.t)&&Number.isFinite(set._flowT)?snapshot.t-set._flowT:NaN;
+   if(active&&Number.isFinite(snapshot?.t))set._flowT=snapshot.t;
+   const _flowDt=Number.isFinite(_simDt)&&_simDt>=0?Math.min(_simDt*Math.min(1.6,Math.max(.15,(snapshot?.speedRel||7900)/7900)),.5/(2+6*u.glow.value)):_dt;
+   set._flow={simDt:Number.isFinite(_simDt)?_simDt:null,advance:_flowDt*(2+6*u.glow.value),clock:clock.value};
+   if(active&&(broken||u.glow.value>.01)){clock.value+=set._flow.advance;set._flow.clock=clock.value;}}
   const quality=root.UniverseRuntime?.quality()?.name;volumeQuality.value=Math.min(quality==='low'?20:quality==='balanced'?32:48,root.UniverseRuntime?.constrained?24:48);
   const phys=snapshot?.debris?.fragments?.length?snapshot.debris.fragments:null;let fragHeat=0;
   if(broken&&phys)for(const pf of phys)fragHeat=Math.max(fragHeat,pf.phase==='falling'?clamp(pf.glow||0):wakeStrength(clamp(pf.glow||0),age,1));
@@ -847,7 +856,7 @@ void main(){
   ablation.frustumCulled=false;ablation.renderOrder=8;ablation.visible=false;
   group.add(ablation);
  }
- const report=()=>({recovery:recovery?.report(),entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,trunk:{..._trunkReport},plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fire198:{haloOpacity:0,haloScale:0,lightDistance:light.distance,lightY:light.position.y},plasmaWake:{lengthM:wakeLengthU.value,scaleY:_wakeScaleY},fillLight:set._fill||{intensity:0,daylight:0,contact:false},fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({recovery:recovery?.report(),entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,trunk:{..._trunkReport},plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fire198:{haloOpacity:0,haloScale:0,lightDistance:light.distance,lightY:light.position.y},plasmaWake:{lengthM:wakeLengthU.value,scaleY:_wakeScaleY},fillLight:set._fill||{intensity:0,daylight:0,contact:false},flowClock:set._flow||null,fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  const draco=root.UniverseDraco?.attach(T,section);
  /* deep-local-159 pad-settle warmup set: plasma volume/shell, wakes,
   * fine debris and every return-weathering clone mesh. */

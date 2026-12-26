@@ -174,10 +174,10 @@ function buildGrid({ withReserve = false } = {}) {
   grid.appendChild(label('Lunar orbit', select('lcLunarOrbit',
     [['0', 'Elliptical'], ['100', 'Circular 100 km']], '0')));
   grid.appendChild(label('Capsule mass (kg)', input('lcPayload', '12519')));
-  grid.appendChild(label('Extra kit fuel (kg)', input('lcDragonFuel', '24938')));
+  grid.appendChild(label('Extra kit fuel (kg)', input('lcDragonFuel', '1683'))); /* integrate229 TLI preset */
   grid.appendChild(label('Target orbit (km)', input('lcTargetAlt', '200')));
   grid.appendChild(label('Inclination', input('lcTargetInc', '28.6084')));
-  if (withReserve) grid.appendChild(label('Reserve (t)', input('lcReserve', '30')));
+  if (withReserve) grid.appendChild(label('Reserve (t)', input('lcReserve', '18')));
   grid.appendChild(label('Guidance', select('lcGuidance',
     [['autopilot', 'Autopilot'], ['manual', 'Manual']], 'autopilot')));
   grid.appendChild(label('Follow', select('lcFollowCore',
@@ -208,7 +208,7 @@ test('refresh adopts late controls/options and re-prices programmatic changes', 
 
   /* Late control arrives in the grid (settings/app wiring after
    * load): refresh adopts it into its step with its tiny i. */
-  grid.appendChild(label('Reserve (t)', input('lcReserve', '30')));
+  grid.appendChild(label('Reserve (t)', input('lcReserve', '18')));
   W.refresh();
   const reserve = doc.getElementById('lcReserve');
   assert.ok(sheet.contains(reserve), 'late lcReserve adopted into sheet');
@@ -217,8 +217,8 @@ test('refresh adopts late controls/options and re-prices programmatic changes', 
   /* Owner preset exact + clean through the sheet summary. */
   W.open(0);
   const sum = doc.getElementById('wtSummary');
-  assert.match(sum.textContent, /Moon orbit · fuel 27,500 kg total \(24,938 kit \+ 2,562 onboard\)/);
-  assert.match(sum.textContent, /flown 37,987 kg/);
+  assert.match(sum.textContent, /Moon orbit · fuel 4,245 kg total \(1,683 kit \+ 2,562 onboard\)/);
+  assert.match(sum.textContent, /flown 14,732 kg/);
   assert.equal(sum.classList.contains('wt-warn'), false, sum.textContent);
 
   /* Radio pills follow option-list changes, not the build snapshot. */
@@ -247,6 +247,9 @@ test('refresh adopts late controls/options and re-prices programmatic changes', 
   doc.getElementById('lcDragonFuel').value = '24938';
   W.show(3);
   assert.equal(doc.getElementById('wtTitle').textContent, 'Shield & lunar orbit');
+  /* Dragon-alone heavy kit is warned short of capture (moon203). */
+  assert.equal(sum.classList.contains('wt-warn'), true, sum.textContent);
+  doc.getElementById('lcDragonFuel').value = '1683'; W.refresh();
   assert.equal(sum.classList.contains('wt-warn'), false, sum.textContent);
 
   /* Destination bodies appended at pad entry reach the dropdown
@@ -264,14 +267,14 @@ test('refresh adopts late controls/options and re-prices programmatic changes', 
   const fuelHost = doc.getElementById('lcDragonFuel').closest('label');
   fuelHost.querySelector('.wt-i').click();
   const science = doc.getElementById('wtInfoScience');
-  assert.match(science.textContent, /Moon orbit total/);
+  assert.match(science.textContent, /Upper-stage TLI/);
   dest.value = 'mars';
   const outside = input('outsideCtl', '1'); doc.body.appendChild(outside);
   outside.dispatchEvent(new FakeEvent('change', { bubbles: true }));
   assert.match(science.textContent, /Mars orbit total/,
     'info card not stale after external change: ' + science.textContent.slice(0, 120));
   dest.value = 'moon'; W.refresh();
-  assert.match(science.textContent, /Moon orbit total/);
+  assert.match(science.textContent, /Upper-stage TLI/);
 });
 
 test('build retries when the grid appears after script load', () => {
@@ -283,7 +286,7 @@ test('build retries when the grid appears after script load', () => {
   assert.ok(doc.getElementById('wtSheet'), 'sheet built once grid appears');
   assert.ok(globalThis.UniverseWalkthrough, 'API published after retry');
   globalThis.UniverseWalkthrough.open(0);
-  assert.match(doc.getElementById('wtSummary').textContent, /flown 37,987 kg/);
+  assert.match(doc.getElementById('wtSummary').textContent, /flown 14,732 kg/);
 });
 
 test('NaN/Infinity audit: unpriceable plan and hostile fields never read clean or throw', () => {
@@ -317,8 +320,8 @@ test('NaN/Infinity audit: unpriceable plan and hostile fields never read clean o
   /* Owner preset still exact and clean after all guards. */
   W.refresh();
   const p = core.fuelPlan();
-  assert.equal(p.capsule, 12519); assert.equal(p.kit, 24938);
-  assert.equal(p.onboard, 2562); assert.equal(p.fuel, 27500);
-  assert.equal(p.flown, 37987); assert.equal(p.shield.id, 'lunar');
+  assert.equal(p.capsule, 12519); assert.equal(p.kit, 1683);
+  assert.equal(p.onboard, 2562); assert.equal(p.fuel, 4245);
+  assert.equal(p.flown, 14732); assert.equal(p.shield.id, 'lunar');
   assert.equal(core.summaryText(p).warn, false, core.summaryText(p).line);
 });

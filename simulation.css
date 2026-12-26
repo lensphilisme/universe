@@ -368,6 +368,18 @@ body.launching #launchBtns #lcExit,body.launching #launchBtns #lcSound{
 body.launching #launchBtns #lcSound{left:calc(60px + env(safe-area-inset-left))}
 body.launching #lcWarp{width:68px;min-width:60px;padding:7px 3px;text-align:center;font-size:15px}
 body.launching.wt-open #launchBtns,body.launching.wt-open #flightRecorderUI{display:none!important}
+body.launching #trajectoryMapBubble{display:flex}
+#trajectoryMapPanel[hidden]{display:none!important}
+body.launching.wt-open #launchBtns{display:flex!important}
+body.launching.wt-open #wtSheet,body.launching.wt-info-open #wtInfo{
+ bottom:calc(70px + env(safe-area-inset-bottom));
+ max-height:calc(100dvh - 84px - env(safe-area-inset-bottom) - env(safe-area-inset-top))}
+body.launching.wt-open #launchHud,body.launching.wt-open:not(.launch-hud-open) #launchHud{display:block!important;pointer-events:none} 
+body.launching.wt-open #launchHud>*:not(.lmini){display:none!important}
+body.launching.wt-open #launchHud .lmini{display:flex!important}
+@media(max-width:700px){body.launching.wt-open #launchHud{top:calc(150px + env(safe-area-inset-top));bottom:auto;left:12px;right:auto;width:auto;max-height:none} }
+body.launching.wt-open #lcCueBanner{display:flex!important}
+body.launching.wt-open #lcCueBanner[hidden]{display:none!important}
 @media(max-width:365px){
  body.launching #launchBtns #lcDetails{position:fixed;left:calc(110px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top))}
 }
@@ -389,3 +401,7 @@ body:not(.launching) #wtGuideBubble,body.wt-open #wtGuideBubble,body.wt-open #wt
 .wt-guide-nav button{flex:1;min-height:40px;border-radius:10px;border:1px solid var(--line);background:#0f172a;color:#fff;font-weight:700;font-size:13.5px;cursor:pointer}
 .wt-guide-nav #wtGuideDone{background:var(--accent,#38bdf8);color:#082f49;border-color:var(--accent,#38bdf8)}
 @media(min-width:701px){#wtGuide{left:auto;right:16px;width:min(430px,calc(100vw - 32px))}}
+@media(min-width:701px){
+ body.launching:not(.launch-hud-open) #launchHud{top:calc(64px + env(safe-area-inset-top))}
+ body.launching.launch-hud-open #launchHud{padding-left:112px}
+}

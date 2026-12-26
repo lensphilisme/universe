@@ -113,6 +113,10 @@
         closed = true;
       } else if (telemetry && telemetry.classList.contains('open')) {
         telemetry.classList.remove('open');
+        /* LaneD229: Escape closed telemetry but left its header
+           aria-expanded=true (legend/modes/time all sync theirs). */
+        var th = telemetry.querySelector('h4');
+        if (th) th.setAttribute('aria-expanded', 'false');
         closed = true;
       } else if (legend && legend.classList.contains('open')) {
         legend.classList.remove('open');
@@ -164,6 +168,13 @@
           searchRes.innerHTML =
             '<div class="grp-h">Type at least 2 characters to search</div>';
           searchRes.classList.add('show');
+        } else if (searchInput.value.trim().length === 0 &&
+            searchRes.textContent.indexOf('Type at least 2') >= 0) {
+          /* LaneD229: clearing the box left our 1-char hint on
+             screen forever; only ever clear our own hint, never
+             app-owned results. */
+          searchRes.innerHTML = '';
+          searchRes.classList.remove('show');
         }
       });
     }
@@ -419,10 +430,13 @@
        while either modal is visible; the flight recorder stays live
        (its pill sits above both overlays by design, z 320). */
     function modalUp() {
+      /* LaneD229: a [hidden] modal (picker.css #entryPicker[hidden]
+         display:none) has style.display==='' so it read as "up"
+         forever and inerted the whole background behind it. */
       var picker = document.getElementById('entryPicker');
-      if (picker && picker.style.display !== 'none') return picker;
+      if (picker && !picker.hidden && picker.style.display !== 'none') return picker;
       var gate = document.getElementById('launchAssetGate');
-      if (gate && gate.style.display !== 'none' && gate.style.display !== '') return gate;
+      if (gate && !gate.hidden && gate.style.display !== 'none' && gate.style.display !== '') return gate;
       return null;
     }
     function syncModalInert() {
@@ -443,14 +457,14 @@
       modalObs.observe(document.body, { childList: true });
       ['entryPicker', 'launchAssetGate'].forEach(function (id) {
         var el = document.getElementById(id);
-        if (el) modalObs.observe(el, { attributes: true, attributeFilter: ['style'] });
+        if (el) modalObs.observe(el, { attributes: true, attributeFilter: ['style', 'hidden'] });
       });
       /* The gate element is created by app.js after this module runs;
          watch for its arrival once, then observe its style. */
       var gateWatch = new MutationObserver(function () {
         var gate = document.getElementById('launchAssetGate');
         if (gate) {
-          modalObs.observe(gate, { attributes: true, attributeFilter: ['style'] });
+          modalObs.observe(gate, { attributes: true, attributeFilter: ['style', 'hidden'] });
           gateWatch.disconnect();
           syncModalInert();
         }

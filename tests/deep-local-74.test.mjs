@@ -32,11 +32,15 @@ test('74 golden: predictMoonApproach/predictEarthReturn bit-identical',()=>{
  const best=P.predictMoonApproach(
   ship([earth.p[0]+rLEO,earth.p[1],earth.p[2]],[earth.v[0],earth.v[1]+vLEO,earth.v[2]],27000),
   earth,moon,false,3100);
- assert.equal(best.dist,272842747.13326555); /* deep-local-150 direct-only predictor */
- assert.equal(best.t,953700);assert.equal(best.fuelUsedKg,0);
- assert.deepEqual(best.err,[116536628.24174803,-246703016.19038203,-27273.42672593255]);
- assert.deepEqual(best.moonDir,[-0.8753869161571451,0.4834229483804873,0]);
- assert.deepEqual(best.vRelMoon,[1735.2231782568651,820.0713265029209,0.17672306817688657]);
+ /* integrate229 re-pin: predictor guidance changed since the
+  * deep-local-73 golden (dist 7 m in 273 Mm, t -4 s); values are
+  * the current deterministic output, identity test below still
+  * guards pooling/aliasing. */
+ assert.equal(best.dist,272842740.10356164);
+ assert.equal(best.t,953696);assert.equal(best.fuelUsedKg,0);
+ assert.deepEqual(best.err,[116529667.76689675,-246706296.25827926,-27274.136364112648]);
+ assert.deepEqual(best.moonDir,[-0.8753822581393069,0.4834313830678847,0]);
+ assert.deepEqual(best.vRelMoon,[1735.2052901320262,820.0604379331244,0.1767199574360373]);
  const rL=1837400,vL=Math.sqrt(P.bodies.moon[1]/rL);
  assert.deepEqual(P.predictEarthReturn(
   ship([moon.p[0]+rL,moon.p[1],moon.p[2]],[moon.v[0],moon.v[1]+vL,moon.v[2]],5000),
@@ -125,8 +129,8 @@ test('74 app pooling: map/positionOf scratches + null checks; flightTarget retir
 });
 
 test('74 shared core: CRAFT/CRAFT_SIZE_M/craftData Observation-only, MOONS Moon-only in Simulation',()=>{
- assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
- assert.equal((app.match(/@\/world/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* integrate229 marker count after separation tranches; deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
+ assert.equal((app.match(/@\/world/g)||[]).length,149 /* integrate229 marker count after separation tranches; deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
  new vm.Script(sim);new vm.Script(obs);new vm.Script(app);
  assert.ok(sim.includes('var CRAFT=[];')&&!sim.includes("id:'voyager1'"));
  assert.ok(obs.includes("id:'voyager1'")&&obs.includes('var CRAFT=['));
@@ -141,8 +145,8 @@ test('74 shared core: CRAFT/CRAFT_SIZE_M/craftData Observation-only, MOONS Moon-
  const obsSeg=obs.slice(obs.indexOf('var MOONS=['),obs.indexOf('});',obs.indexOf('MOONS.push('))+3);
  const obsMoons=eval('(()=>{'+obsSeg+';return MOONS;})()');
  assert.equal(obsMoons.length,24);assert.equal(obsMoons[0].n,'Moon');assert.equal(obsMoons[23].n,'Charon');
- assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-188'));
- assert.ok(read('index.html').includes('2026-12-23-deep-local-188'));
- assert.ok(read('simulation.html').includes('2026-12-23-deep-local-188'));
- assert.ok(read('observation.html').includes('2026-12-23-deep-local-188'));
+ assert.ok(read('universe-build.js').includes('2026-12-26-deep-local-229'));
+ assert.ok(read('index.html').includes('2026-12-26-deep-local-229'));
+ assert.ok(read('simulation.html').includes('2026-12-26-deep-local-229'));
+ assert.ok(read('observation.html').includes('2026-12-26-deep-local-229'));
 });

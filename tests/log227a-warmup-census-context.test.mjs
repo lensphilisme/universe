@@ -95,8 +95,8 @@ test('log227a warmup admission: created+pumped behind gate before ready, capped,
 test('log227a pump cadence: pad-idle 50ms, restore unthrottled, powered keeps 250ms + fps yield', () => {
   assert.match(app, /_restore227\?0:_padIdle227\?50:250/);
   assert.match(app, /renderedFrames%2===0\|\|!launchState\|\|launchState\.t<-30\|\|performance\.now\(\)<\(window\.__contextRestoreUntil\|\|0\)/);
-  assert.match(app, /launchState\.t>=0&&typeof perfState!=='undefined'&&perfState\.fps<12 \/\*maxq228a fps yield from liftoff; countdown t<0 keeps bounded drain\*\/&&performance\.now\(\)>=\(window\.__contextRestoreUntil\|\|0\)/,
-    'fps-collapse yield from liftoff, countdown drain exempt');
+  assert.match(app, /launchState\.t>=-10&&typeof perfState!=='undefined'&&perfState\.fps<12 \/\*route232 fps yield extends into terminal count/,
+    'route232: fps-collapse yield includes terminal count (gate fps0.08, programs 228->323 starved T-10); drain resumes fps>=12');
   assert.match(app, /warmup-ignition227/, 'incomplete warmup at ignition recorded, not refused');
 });
 

@@ -59,16 +59,16 @@ const W = require('../universe-walkthrough.js');
 const Scale = globalThis.UniverseScale;
 
 test('98 owner preset exact and clean', () => {
-  const plan = Vehicles.plan(24938, 12519, 'moon', 'lunar', 'crew-dragon');
+  const plan = Vehicles.plan(1683, 12519, 'moon', 'lunar', 'crew-dragon'); /* integrate231: 219 upper-stage TLI preset */
   assert.equal(plan.capsuleKg, 12519);
-  assert.equal(plan.kitKg, 24938);
+  assert.equal(plan.kitKg, 1683);
   assert.equal(plan.onboardKg, 2562);
-  assert.equal(plan.fuelKg, 27500);
-  assert.equal(plan.flownMassKg, 37987);
+  assert.equal(plan.fuelKg, 4245);
+  assert.equal(plan.flownMassKg, 14732);
   const s = W.summaryText({ dest: 'moon', spacecraft: 'crew-dragon',
-    shield: { id: 'lunar' }, fuel: 27500, onboard: 2562, kit: 24938,
-    dv: 3787, req: 3132, reqKg: 17355, flown: 37987,
-    vehicle: 'falcon-heavy', reserveT: 30, targetAltKm: 200 });
+    shield: { id: 'lunar' }, fuel: 4245, onboard: 2562, kit: 1683,
+    dv: 3787, req: 3132, reqKg: 17355, flown: 14732,
+    vehicle: 'falcon-heavy', reserveT: 18, targetAltKm: 200 });
   assert.equal(s.warn, false, s.line);
   assert.ok(Object.isFrozen(Vehicles.catalog));
   assert.ok(Object.isFrozen(Vehicles.catalog['crew-dragon']));
@@ -318,15 +318,14 @@ test('98 simulation-world factory + frame contract', () => {
   const scene = SW.createScene(THREE, { background: NaN, fogDensity: Infinity });
   assert.ok(Number.isFinite(scene.background.c));
   assert.ok(Number.isFinite(scene.fog.d));
-  assert.equal(SW.getEarthWrapper, undefined); /* deep-local-156 Earth unwrapped */
+  assert.equal(SW.getEarthWrapper, undefined, '156 Earth no wrapper');
   assert.equal(SW.getBodyWrapper('__proto__').id, '__proto__');
 
-  /* deep-local-155: frame contract deleted, metre descriptor only */
+  /* 155 one floating-origin metre frame replaces frame contract. */
   assert.equal(SW.createFrameContract, undefined);
-  assert.equal(SW.frames, undefined);
-  assert.equal(SW.metreFrame.units, 'm');
-  assert.equal(SW.metreFrame.rootScale, 1);
-  assert.ok(SW.metreFrame.farFloorM > SW.metreFrame.starRadiusM);
+  assert.deepEqual(SW.metreFrame.describe(), { units: 'm', rootScale: 1,
+    starRadiusM: 5e11, farFloorM: 5.5e11, root: 'worldRoot',
+    origin: 'floating-observer', cameraRelative: 'root-offset' });
 });
 test('98 scale goldens + poison', () => {
   assert.deepEqual(Scale.circularOffset(10, Math.PI / 2, 0),

@@ -522,9 +522,22 @@ async function attachInner(T,L,group,scene,state){
  globe=new T.Mesh(g,patchEarthMaterial(new T.MeshStandardMaterial({map:tex,roughness:.82,metalness:0,side:T.DoubleSide,fog:false}),0,photoU)); /*168 photo family; batch149 sun glint*/globe.position.set(0,R,0);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';earthGroup.add(globe);globe.updateMatrix();globe.matrixAutoUpdate=false;state.globe=globe;state.surface=globe; /*176 publish layer as created, not after cloud await*/ /* deep-local-156 permanent Earth-group local pose */
  }
  // Existing archived real cloud map, registered to the same geographic UVs as terrain.
- const cloudLoad=await acquireShared('assets/tex/earth_clouds_2k.jpg','continuous-earth-clouds').catch(()=>null);
- const cloudTex=cloudLoad?.tex||null;state.cloudShared=!!cloudLoad?.shared;
- if(cloudTex){photoU.uCloudTex170.value=cloudTex;photoU.uCloudOn170.value=1;state.photo.shadowOn=true;cloudTex.colorSpace=T.NoColorSpace; /*170 shadow sampler = same shared cloud map, no second GPU copy*/const wantAniso=Math.min(16,root.UniverseRuntime?.quality?.().anisotropy||16);if((cloudTex.anisotropy||1)<wantAniso){cloudTex.anisotropy=wantAniso;if(!cloudTex.isCompressedTexture&&!cloudTex.userData?.restore191)cloudTex.needsUpdate=true;}}
+ /* moon238 entry orange disc root: attachInner AWAITED this cloud
+  * load before building globeFar/atmosphere/ready. The globe
+  * consumer had queued the same shared URL at hires priority
+  * (acquireSharedTexture default), which constrained heavy-
+  * admission/gate holds for the whole flight (moon237: queue
+  * running 0, completed frozen at 8, earth_clouds never fetched,
+  * residency altKm 1.5157/lodNear/tileResident 18 frozen,
+  * globeFar+atmosphere null from orbit to splash). driveEarthGroup
+  * therefore never ran: Earth pose/altitude-LOD/tiles froze and
+  * entry drew a resident-cap disc instead of Earth filling below.
+  * Fix: cloud shell builds now with no alphaMap (hidden, no fake
+  * clouds), the real map assigns when it lands, and the load is
+  * essential priority (launch-scene imagery, gate-exempt). Ready,
+  * far globe and atmosphere never wait on a texture queue. */
+ const cloudPromise238=acquireShared('assets/tex/earth_clouds_2k.jpg','continuous-earth-clouds',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0).catch(()=>null);
+ const cloudTex=null;state.cloudShared=false;state.cloudPending238=true;
  /* Same real cloud map, coarse/fine geometry by altitude; detail only. */
  const cloudGeometry=(cs,cr)=>{
   const cxyz=[],cuv=[],cidx=[];
@@ -557,6 +570,13 @@ async function attachInner(T,L,group,scene,state){
  * onCancel settles, old map stays bound, release exactly once. */
  _assigners.push(tex=>{if(!tex)return;let settled=false;const assign=()=>{if(settled)return;settled=true;const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;photoU.uCloudTex170.value=tex;photoU.uCloudOn170.value=1;state.photo.shadowOn=true; /*170 hires atlas shadows follow the drawn deck*/ if(photoU.uCloudRamp202?.value?.set)photoU.uCloudRamp202.value.set(tex.image?.width>2048?.86:.16,tex.image?.width>2048?.98:.46); /*210batchB ramp follows encoding, measured 2026-12-25: hires matteason G pct25/50/75=.51/.882/.933 vs 2K .075/.22/.439; .86-.98 with 0.9 unsharp gives mean alpha .369 matching 2K .16-.46 mean .383 (prior .68-.94/1.9 unsharp = white sheet over coast, owner pale flat Earth; isolated 397 km pixels verified)*/ state.cloudRamp202=tex.image?.width>2048?'hires .86-.98':'2k .16-.46';if(old&&old!==tex)releaseShared(old,'continuous-earth-clouds',state.cloudShared);state.cloudShared=false;};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign,{onCancel:()=>{settled=true;}});else assign();});
  if(root.UniverseCloudAtlas?.report?.().width>2048)root.UniverseCloudAtlas.prepare().then(tex=>root.__cloudAtlasAssigners.forEach(fn=>fn(tex))).catch(()=>{}); /* deep-local-105: a throwing assigner must not surface as an unhandled rejection */
+ cloudPromise238.then(cloudLoad=>{state.cloudPending238=false;const ct=cloudLoad?.tex||null;if(!ct)return;state.cloudShared=!!cloudLoad.shared;
+  /* A hires atlas may have landed first: never downgrade it. */
+  if(clouds.material.alphaMap&&clouds.material.alphaMap!==ct&&(clouds.material.alphaMap.image?.width||0)>=(ct.image?.width||0)){releaseShared(ct,'continuous-earth-clouds',state.cloudShared);state.cloudShared=false;return;}
+  ct.colorSpace=T.NoColorSpace;const wantAniso=Math.min(16,root.UniverseRuntime?.quality?.().anisotropy||16);if((ct.anisotropy||1)<wantAniso){ct.anisotropy=wantAniso;if(!ct.isCompressedTexture&&!ct.userData?.restore191)ct.needsUpdate=true;}
+  clouds.material.alphaMap=ct;clouds.material.needsUpdate=true;clouds.visible=true;
+  photoU.uCloudTex170.value=ct;photoU.uCloudOn170.value=1;state.photo.shadowOn=true; /*170 shadow sampler = same shared cloud map*/
+ }).catch(()=>{state.cloudPending238=false;});
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,earthGroup,new T.Vector3(0,0,0),{fastLookup:!qa,groundOccluded:true,centered:true})||null;}catch(e){console.warn('Physical atmosphere fallback',e);} /* deep-local-156 atmosphere centred on Earth group */
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
  /*176 pose/applyLod/setSun/residency/precompile: single

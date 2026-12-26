@@ -134,7 +134,16 @@
     claim('plane-gate-deg', 5, 'deg', 'estimated', E),
     claim('benchmark-fps', 30, 'fps', 'estimated', E),
     claim('benchmark-frame-ms', 1000 / 30, 'ms', 'derived', F, 0.6),
-    claim('throttle-full-pct', 100, '%', 'derived', F)
+    claim('throttle-full-pct', 100, '%', 'derived', F),
+    /* integrate229: current Moon architecture (moon204/210 headless) */
+    claim('tli-kit-kg', 1683, 'kg', 'simulated', P),
+    claim('tli-fuel-kg', 4245, 'kg', 'derived', F),
+    claim('tli-flown-kg', 14732, 'kg', 'simulated', P),
+    claim('tli-reserve-t', 18, 't/core', 'simulated', P),
+    claim('tli-dv-mps', 2943, 'm/s', 'simulated', P, 60),
+    claim('moon-capture-bound-mps', 4100, 'm/s', 'simulated', P, 60),
+    claim('moon-capture-short-mps', 313, 'm/s', 'simulated', P, 30),
+    claim('tli-kit-max-kg', 5000, 'kg', 'simulated', P)
   ]);
   const claimById = id => CLAIMS.find(c => c.id === id) || null;
   const SUP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',

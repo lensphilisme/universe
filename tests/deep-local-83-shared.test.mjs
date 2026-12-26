@@ -63,6 +63,6 @@ test('83 Node require runtime yields full API; flight augment sim-only page wiri
  const R=require('../universe-runtime.js');
  for(const k of ['volumeResidency','prefetchScore','boundedStep','createShadowCadence'])
   assert.equal(typeof R[k],'function','Node full API '+k);
- assert.ok(read('simulation.html').includes('src="universe-runtime-flight.js'),'sim loads flight augment');
- assert.ok(!read('observation.html').includes('src="universe-runtime-flight.js'),'obs drops flight augment');
+ assert.ok(read('simulation.html').includes('src="gen/universe-runtime-flight.js'),'sim loads flight augment');
+ assert.ok(!read('observation.html').includes('src="gen/universe-runtime-flight.js'),'obs drops flight augment');
 });

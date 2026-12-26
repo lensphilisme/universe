@@ -13,7 +13,7 @@ test('terrain persistence exposes a bounded pending write budget',()=>{const c=R
 
 test('predictive paging requires a recent approach toward visible size',()=>{assert.ok(R.prefetchScore({pixels:.2,at:1000},.5,1500)>1.25);assert.equal(R.prefetchScore({pixels:.5,at:1000},.2,1500),0);assert.equal(R.prefetchScore({pixels:.2,at:1000},.5,5000),0);assert.equal(R.prefetchScore({pixels:.02,at:1000},.1,1500),0);assert.equal(R.prefetchScore({pixels:.4,at:1000},.5,1500),0);});
 
-test('shader warmup limits work and never overlaps compilation or runs while flying',async()=>{let calls=0,finish,allowed=false;const renderer={getContext:()=>({getExtension:()=>({})}),compile(){},compileAsync(){calls++;return new Promise(r=>finish=r);}};const objects=Array.from({length:20},(_,i)=>({material:{type:'M'+i},geometry:{},children:[]}));const w=R.createShaderWarmup(renderer,{}, {},objects,()=>allowed);assert.equal(w.report().queued,20);w.pump();assert.equal(calls,0);allowed=true;w.pump();w.pump();await Promise.resolve();assert.equal(calls,1);finish();await new Promise(r=>setTimeout(r,0));assert.equal(w.report().compiled,1);assert.equal(w.report().queued,19);});
+test('shader warmup overlaps up to 4 parallel compiles, never runs while flying',async()=>{let calls=0,allowed=false;const finishes=[];const renderer={getContext:()=>({getExtension:()=>({})}),compile(){},compileAsync(){calls++;return new Promise(r=>finishes.push(r));}};const objects=Array.from({length:20},(_,i)=>({material:{type:'M'+i},geometry:{},children:[]}));const w=R.createShaderWarmup(renderer,{}, {},objects,()=>allowed);assert.equal(w.report().queued,20);w.pump();assert.equal(calls,0,'no compile while flying');allowed=true;w.pump();w.pump();await Promise.resolve();assert.equal(calls,4,'perf229 parallelLimit 4');finishes.forEach(f=>f());await new Promise(r=>setTimeout(r,0));assert.equal(w.report().compiled,4);assert.equal(w.report().queued,16);});
 
 test('adaptive render resolution lowers only after sustained slow frames and recovers gradually',()=>{const g=R.createResolutionGovernor();assert.equal(g.get(),1);for(let i=0;i<=3;i++)g.sample(15,i*1000);assert.equal(g.get(),.85);for(let i=4;i<=10;i++)g.sample(15,i*1000);assert.equal(g.get(),.65);for(let i=11;i<=20;i++)g.sample(55,i*1000);assert.equal(g.get(),.75);assert.equal(g.sample(10,21000,false),1);});
 
@@ -196,14 +196,14 @@ test('live shadows reconcile governor state per frame without toggling the rende
  assert.equal(sun.castShadow,true);assert.equal(bolt.castShadow,true,'bolt casts at 2048');
  quality={shadows:false,shadowSize:1024,name:'low'};
  update(renderer,L,16,true,true);
- assert.equal(sun.castShadow,false,'performance preset turns the sun shadow off');
+ assert.equal(sun.castShadow,true,'deep-local-157 cast state constant');assert.equal(shadow.intensity,0,'performance preset turns shadow intensity off');
  assert.equal(shadow.mapSize.x,1024);assert.equal(disposed,1,'old map disposed on resize');
  assert.equal(shadow.map,null);assert.equal(shadow.normalBias,.07,'normalBias scales with texel');
  assert.equal(bolt.castShadow,false,'casters reclassified at the smaller map');
  assert.equal(renderer.shadowMap.enabled,true,'renderer shadowMap never toggled');
  quality={shadows:true,shadowSize:2048,name:'balanced'};
  update(renderer,L,32,true,true);
- assert.equal(sun.castShadow,true,'balanced preset turns shadows back on without re-entering live');
+ assert.equal(sun.castShadow,true);assert.equal(shadow.intensity,1,'balanced preset turns shadows back on without re-entering live');
  assert.equal(shadow.mapSize.x,2048);assert.equal(bolt.castShadow,true);
 });
 
@@ -219,7 +219,7 @@ test('governor ladder outputs are wired at their consumption sites',async()=>{
  assert.ok(app.includes('t.anisotropy=governorAnisotropy(1)'),'globes get governor anisotropy');
  assert.ok(app.includes('tex.anisotropy=governorAnisotropy(16)'),'cloud and hires maps capped');
  assert.ok(cinematic.includes("effects()?.anisotropy??16"),'pad maps capped, QA fallback full');
- assert.ok(cinematic.includes('sun.castShadow=st.applied.shadows'),'live entry applies governor shadows');
+ assert.ok(cinematic.includes('sun.shadow.intensity=st.applied.shadows?1:0'),'live entry applies governor shadows via intensity (157)');
  assert.ok(!cinematic.includes('quality()'),'consumers use effects(), preserving exact-QA');
 });
 

@@ -100,8 +100,8 @@ test('entry honesty: LEO shield still breaks up, LEO entry passes', () => {
 test('panel: lunar orbit selector wired, honesty stated', () => {
   assert.match(index, /id="lcLunarOrbit"/);
   assert.match(index, /Circular 100 km \(Apollo-style\)/);
-  assert.match(app, /lunarOrbitAltKm:id\.lunarOrbitAltKm/); /*154 identity-captured*/
-  assert.match(app, /The return depends on the orbit and remaining fuel/);
+  assert.match(app, /lunarOrbitAltKm:launchState\.lunarOrbitAltKm/); assert.match(app, /lunarOrbitAltKm:id\.lunarOrbitAltKm\|\|undefined/);
+  assert.match(app, /Elliptical capture uses less fuel/); /* honesty copy evolved, circular warned beyond lift below */
   assert.match(app, /~61,000 kg declared/);
 });
 

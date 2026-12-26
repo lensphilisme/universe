@@ -45,7 +45,7 @@ test('moon202 align latch/budget/node + recorder null guard wiring', () => {
   assert.match(g, /node-crossing align/);
   assert.match(g, /_nodeAlignPlannedDv/);
   // Recorder: null guard + canonical fallback, never m[0] unchecked.
-  assert.match(app, /if\(!m\)\{var km=bodyPositionKm\('moon',ms\)/);
+  assert.match(app, /var canonicalKm=bodyPositionKm\(id,ms\);if\(!canonicalKm\)return null;/); /* recorder null guard, generalised id */
   assert.match(app, /return canonicalKm\.map\(v=>v\*1000\)/);
   // Departure plane-wait must not overwrite guidancePhase.
   assert.match(g, /plane-wait maintenance during Moon departure must not overwrite/);

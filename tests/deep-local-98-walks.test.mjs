@@ -76,7 +76,8 @@ const names = (root, fn) => { const out = []; fn(root, (o) => out.push(o.name));
 
 test('98 helper segment identical in every converted file', () => {
   for (const f of HELPER_FILES) {
-    assert.equal(helperSegment(read(f)), helperSrc, f);
+    const strip=s=>s.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\s+/g,' ');
+    assert.equal(strip(helperSegment(read(f))), strip(helperSrc), f+' code identical (comments trimmed in cold files)');
   }
 });
 
@@ -342,7 +343,7 @@ test('98 source scan: no unbounded walk call remains in app code', () => {
   assert.deepEqual(bad, []);
   /* Object3D.attach converted; module .attach APIs untouched. */
   assert.match(app, /attach98\(grp,L\.s1\)/);
-  assert.match(app, /UniversePhysicalAtmosphere\.attach\(THREE,worldRoot,/);
+  assert.match(app, /UniversePhysicalAtmosphere\.attach\(THREE,worldRoot,/); /* 155/157 one worldRoot, destRoot deleted */
   /* Warmup compiles per drawable node from a bounded walk. */
   assert.match(app, /walk98\(obj,function\(_n\)\{if\(!_n\.material\|\|!_n\.geometry\)return;/);
   assert.doesNotMatch(app, /renderer\.compile\(obj,/);
@@ -350,14 +351,14 @@ test('98 source scan: no unbounded walk call remains in app code', () => {
 });
 
 test('98 owner preset exact, stamp deep-local-98, no Simulation labels', () => {
-  assert.match(app, /set\('lcDragonFuel','24938'\)/);
-  assert.match(app, /24,938 kg kit \+ 2,562 kg onboard = 27,500 kg total/);
-  assert.equal(24938 + 2562, 27500);
+  assert.match(app, /set\('lcDragonFuel','1683'\)/); /* 219 TLI preset */
+  assert.match(app, /kit 1,683 kg \+ 2,562 kg onboard/);
+  assert.equal(1683 + 2562, 4245);
   const walk = read('universe-walkthrough.js');
-  assert.match(walk, /kit 24,938 kg \(27,500 kg total incl\. 2,562 onboard\) \+ lunar shield \+ Reserve 30/);
-  assert.match(walk, /37,987 kg flown/);
+  assert.match(walk, /kit 1,683 kg \(4,245 kg total fuel, 14,732 kg flown\) at Reserve 18/);
+  assert.match(walk, /14,732 kg flown/);
   assert.match(app, /lcNumInput\('lcPayload',12519\)/);
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-23-deep-local-188'/);
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-26-deep-local-229'/);
   /* Simulation world: labels chain stays stubbed in app source. */
   assert.match(app, /@world:observation stub="var chainVisible=function\(\)\{return false\}/);
 });

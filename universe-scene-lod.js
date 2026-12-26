@@ -657,7 +657,19 @@ function ancestors98(o,fn,stats){
         o: o, kind: kind, range: range || 0, tris: triCount(o),
         center: s.center.clone ? s.center.clone() : { x: s.center.x, y: s.center.y, z: s.center.z },
         radius: s.radius, static: !!isStatic, world: null,
-        baseVisible: o.visible !== false, hidden: false, coldSince:null,
+        /* pad233 staged INITIAL admission: records used to start
+         * visible, so the reveal budget only governed RE-reveal —
+         * first classify admitted ~750 detail/site meshes (768 draws,
+         * 1.8M tri constrained; 1207/5.3M unbudgeted) into the very
+         * first pad frame, the upload/compile storm the budget exists
+         * to spread. Constrained records now start hidden+pending
+         * (coldSince null: not cold-owned, nothing to release yet)
+         * and arrive largest-on-screen first under the same budgets;
+         * classify-rebuild state still carries by identity
+         * (_preserve228), so only genuinely new meshes stage.
+         * Desktop unbudgeted behaviour is unchanged. */
+        baseVisible: o.visible !== false,
+        hidden: constrained && revealBudget !== Infinity, coldSince:null,
         cabinTier: cabinTier == null ? 2 : cabinTier
       };
       if (isStatic) {
@@ -899,7 +911,8 @@ function ancestors98(o,fn,stats){
            sphere (radius = site half-extent) via a synthetic record. */
         var rec = {
           o: o, kind: 'site', range: range, center: { x: 0, y: 0, z: 0 }, radius: 260,
-          static: true, world: null, baseVisible: o.visible !== false, hidden: false,
+          static: true, world: null, baseVisible: o.visible !== false,
+          hidden: constrained && revealBudget !== Infinity, /* pad233 staged initial admission, as addRecord */
           padGated: true, coldSince: null, tris: triCount(o)
         };
         registerRecord(rec);
@@ -1159,6 +1172,18 @@ function ancestors98(o,fn,stats){
              without touching close-up quality. Desktop unchanged. */
           var detailScale = constrained ? 6 : 1;
           hide = (rec.hidden || admit228) ? px < DETAIL_SHOW_PX * detailScale : px < DETAIL_HIDE_PX * detailScale; showScore = px; decide228 = true;
+          /* census234 silhouette admission: a detail mesh spanning
+             >=48 px is not detail, it is the vehicle silhouette
+             (upper-stage/Dragon skin panels r~5.6 m read ~98 px at
+             the 55 m pad camera). Staged initial admission held
+             them behind the 1-2/interval critical-governor trickle
+             with 255 pending + 450 deferred, so the pad/liftoff
+             screenshots showed three cores with no upper stack for
+             minutes at low fps. Silhouette detail admits on the
+             scan that wants it, distance-only (px from camera
+             distance); below 48 px the budget trickle is unchanged,
+             and the normal hide band still culls it far away. */
+          rec._silhouette234 = px >= 48;
           rec._px = px; rec._cx = wc.x; rec._cy = wc.y; rec._cz = wc.z; rec._wr = worldRadius(rec);
         }
         if (decide228) rec.decided = true;
@@ -1168,7 +1193,7 @@ function ancestors98(o,fn,stats){
           rec.pendingShow = false; rec.deferredShow = false;
           setHidden(rec, true);
         } else {
-          if (rec.hidden && revealBudget !== Infinity) {
+          if (rec.hidden && revealBudget !== Infinity && !rec._silhouette234) {
             /* Wanted visible but budget-held: stays hidden and
                COLD-OWNED (coldSince kept) until the frame it
                actually reveals. Clearing coldSince for every wanted
@@ -1223,8 +1248,18 @@ function ancestors98(o,fn,stats){
             } catch (e) { frec._offscreen = 0; }
           }
         }
+        /* pad233 kind priority: site showScore (1000/(1+d/100), ~645
+         * at the pad) outranked every vehicle-detail px score, so
+         * staged initial admission filled the pending cap with site
+         * dressing while the Dragon/upper stack stayed pending —
+         * pad screenshot showed boosters with no capsule. Vehicle
+         * completeness first: cabin, merlin, detail, then site;
+         * score still orders within a kind. */
+        var kindRank233 = { cabin: 0, merlin: 1, detail: 2, site: 3 };
         wantShow.sort(function (a, b) {
-          return (a._offscreen - b._offscreen) || (b._showScore - a._showScore);
+          return (a._offscreen - b._offscreen) ||
+            ((kindRank233[a.kind] ?? 2) - (kindRank233[b.kind] ?? 2)) ||
+            (b._showScore - a._showScore);
         });
         /* log227b admission cap: at most pendingCap meshes are
          * pendingShow (cold-owned queue) at once — no 1,247 pending
@@ -1462,11 +1497,14 @@ function ancestors98(o,fn,stats){
         }}
       churn228.exteriorRefused=refused228;
       if(!cand.length)return 0;
-      cand.sort(function(a,b){return ((b._px||0)-(a._px||0))||((b.radius||0)-(a.radius||0));});
+      /* pad233: vehicle detail before site dressing (site _px is a
+       * distance score ~645 at the pad, not pixels — it starved the
+       * capsule in staged initial admission). */
+      cand.sort(function(a,b){return ((a.kind==='site'?1:0)-(b.kind==='site'?1:0))||((b._px||0)-(a._px||0))||((b.radius||0)-(a.radius||0));});
       var drawCap=constrained?(governorTier==='critical'?1:governorTier==='pressure'?2:governorTier==='lowfps'?4:12):Infinity;
       var triCap227=constrained?80000:Infinity,n=0,tris227=0,pend228=0;
-      for(var j=0;j<cand.length&&n<drawCap;j++){var r2=cand[j];
-        if(n>0&&tris227+(r2.tris||0)>triCap227)continue;
+      for(var j=0;j<cand.length&&(n<drawCap||cand[j]._silhouette234);j++){var r2=cand[j];
+        if(n>0&&tris227+(r2.tris||0)>triCap227&&!r2._silhouette234)continue; /* census234 silhouette bypass, as update() */
         if(r2.o.frustumCulled){r2.o.frustumCulled=false;r2._cullRelaxed228=true;}
         if(r2.o.layers&&r2.o.layers.mask!==1)r2.o.layers.mask=1;
         if(r2.pendingShow)pend228++;

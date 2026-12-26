@@ -32,7 +32,7 @@ function globeBlock(src) {
   const b = src.indexOf('\n};', src.indexOf('window.UniverseGlobeDem={'));
   assert.ok(a > 0 && b > a, 'globe DEM block found');
   /* deep-local-98: block calls bounded *98 helpers; include segment. */
-  const helper98 = src.slice(src.indexOf('/* deep-local-98: bounded mutation'), src.indexOf('/* deep-local-89 tranche C'));
+  const helper98 = src.slice(src.indexOf('/* deep-local-98: bounded mutation'), src.indexOf('/* /deep-local-98 render cycle guard */'));
   return helper98 + src.slice(a, b + 3);
 }
 
@@ -186,10 +186,9 @@ test('source: boot fetches nothing, prefetch exceeds band 1, bundles agree', () 
   assert.ok(prefetch > 50, 'prefetch radius beyond LOD band-1 threshold (50R)');
   /* Edited region is byte-identical in the generated Observation app;
      Simulation keeps only the stub (no globe DEM code ships there). */
-  const seg = s => s.slice(s.indexOf('function globeDemMount(cfg){'), s.indexOf('function globeDemVertexProbe(s){'));
-  /*162 generated bundle strips comments: mirror = same code modulo comments/blank lines*/
-  const norm = s => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ').replace(/\s+/g, ' ').trim();
-  assert.equal(norm(seg(obs)), norm(seg(app)), 'observation-app.js mirrors app.js globe DEM block');
+  const seg = s => { const a = s.indexOf('function globeDemMount(cfg){'); return s.slice(a, s.indexOf('window.UniverseGlobeDem={', a)); };
+  const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, '');
+  assert.equal(strip(seg(obs)), strip(seg(app)), 'observation-app.js mirrors app.js globe DEM block (comments stripped in bundle)');
   assert.doesNotMatch(sim, /globeDemBoot|globeDemPending/, 'no globe DEM in Simulation bundle');
   assert.match(sim, /var maybeStartGlobeDem=function\(\)\{\}/, 'Simulation stub intact');
 });

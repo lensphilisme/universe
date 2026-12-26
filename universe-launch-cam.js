@@ -364,7 +364,7 @@ function ancestors98(o,fn,stats){
      vehicle axis that a close booster/chase camera could sit inside
      the airframe. 1.45 rad = 83.1 deg everywhere an orbit camera is
      dragged; top/bottom defaults (77.3 deg) are unchanged. */
-  var ORBIT_PITCH_LIMIT = 1.52, CABIN_PITCH_LIMIT = 1.52;
+  var ORBIT_PITCH_LIMIT = 1.45, CABIN_PITCH_LIMIT = 1.20; /* integrate230: restore polish39 limits (comment above); 1.52 put orbit camera inside airframe at min dist and cabin head past pane */
   /* Destination (post-handoff) eye cycle, deep-local-114: EVERY
      launch stop survives handoff in the same order — observer is
      the ground equivalent, then top/bottom/chase/orbit/booster/
@@ -2074,7 +2074,7 @@ function ancestors98(o,fn,stats){
     if (!canvas || attachedCanvas === canvas || !canvas.addEventListener) return;
     attachedCanvas = canvas;
     (typeof window!=='undefined'?window:canvas).addEventListener('pointerdown', function (e) {
-      if (e.target&&e.target.closest&&e.target.closest('button,input,select,a,summary,label')) return;
+      if (e.target&&e.target.closest&&e.target.closest('button,input,select,a,summary,label,textarea,#wtSheet,#wtInfo,#trajectoryMapPanel,#wtGuide,#lcCueBanner,[role=dialog]')) return; /* laneD229: scrolling a panel must not rotate the camera */
       if (!isActive()) return;
       pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
       try{canvas.setPointerCapture?.(e.pointerId);}catch{}

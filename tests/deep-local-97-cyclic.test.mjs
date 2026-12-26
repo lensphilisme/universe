@@ -337,14 +337,13 @@ function sceneCensusHarness(surfRoot) {
   const seg = app.slice(start, end);
   const window = {};
   const cam = { position: { toArray: () => [1, 2, 3] } };
-  /* deep-local-157: surface tree children are surface-kind
-   * children of the one worldRoot in the one worldScene. */
-  for (const k of surfRoot.children) { k.userData = k.userData || {}; k.userData.worldKind = 'surface'; }
-  const worldRoot = { name: 'worldRoot', visible: true, children: surfRoot.children };
+  surfRoot.children.forEach(c => { c.userData = c.userData || {}; c.userData.worldKind = 'surface'; });
+  const worldRoot = { name: 'worldRoot', children: surfRoot.children, visible: true };
   const ctx = vm.createContext({
-    console, window, worldRoot, scene: null,
-    worldCamera: cam, camera: cam,
-    worldScene: { children: [worldRoot] },
+    console, window, surfRoot, destRoot: null, scene: null, worldRoot,
+    worldScene: { children: [worldRoot] }, worldCamera: cam,
+    surfCamera: cam, destinationCamera: cam, camera: cam,
+    surfScene: { children: [surfRoot] }, destinationScene: { children: [] },
     renderer: { info: { render: { calls: 1, triangles: 2 }, memory: { geometries: 3, textures: 4 } } },
     perfState: { fps: 60 },
   });
@@ -454,7 +453,7 @@ test('97 workload inventory: sane categories exact, cycle/shared/deep bounded', 
   /* deep-local-98: inventory now calls the bounded *98 helpers;
    * include their segment so the extracted function resolves. */
   const hStart = app.indexOf('/* deep-local-98: bounded mutation');
-  const hEnd = app.indexOf('/* deep-local-89 tranche C', hStart);
+  const hEnd = app.indexOf('/* /deep-local-98 render cycle guard */', hStart);
   const seg = app.slice(hStart, hEnd) + app.slice(start, end);
   const mesh = (name, tris, visible = true) => ({
     name, visible, isMesh: true, children: [], layers: { test: () => true },
@@ -465,11 +464,12 @@ test('97 workload inventory: sane categories exact, cycle/shared/deep bounded', 
   const booster = { name: 'V26_Booster_visual_ROOT', visible: true, children: [mesh('bell', 100)] };
   const pad = { name: 'pad', visible: true, children: [mesh('padMesh', 50), mesh('hiddenMesh', 999, false)] };
   const lunx = { name: 'lunx', visible: true, children: [booster] };
-  const worldScene = { name: 'worldScene', visible: true, children: [pad, lunx] }; /* 157 */
+  const surfScene = { name: 'scene', visible: true, children: [pad, lunx] };
   const ctx = vm.createContext({
-    console, worldScene,
+    console, surfScene, worldScene: surfScene,
     lcSurf: () => ({ importedPad: pad, lunxRoot: lunx, siteGrade: null }),
-    worldCamera: { updateMatrixWorld() {}, projectionMatrix: {}, matrixWorldInverse: {}, /* 157 */
+    worldCamera: { children: [], visible: true, updateMatrixWorld() {}, projectionMatrix: {}, matrixWorldInverse: {}, layers: {}, coordinateSystem: 0 },
+    surfCamera: { updateMatrixWorld() {}, projectionMatrix: {}, matrixWorldInverse: {},
       layers: {}, coordinateSystem: 0 },
     THREE: {
       Frustum: class { setFromProjectionMatrix() { return { intersectsObject: () => true }; } },
@@ -487,7 +487,7 @@ test('97 workload inventory: sane categories exact, cycle/shared/deep bounded', 
   const sharedMesh = mesh('shared', 10);
   const hiddenParent = { name: 'hp', visible: false, children: [sharedMesh] };
   const visibleParent = { name: 'vp', visible: true, children: [sharedMesh] };
-  worldScene.children = [hiddenParent, visibleParent, worldScene]; /* 157 */
+  surfScene.children = [hiddenParent, visibleParent, surfScene];
   const inv2 = ctx.surfaceWorkloadInventory();
   assert.equal(inv2.categories['other surface'].meshes, 1,
     'shared mesh counts via visible path despite invisible first encounter');
@@ -528,11 +528,13 @@ test('97 freezeObsTree + cloud atlas report: cycle/shared/deep bounded', () => {
   const ctx2 = vm.createContext({
     console, window: window2, prepareEarthCloudAtlas: () => {},
     planetRecs: { earth: { clouds: { material: mat } } },
-    lcSurf: () => ({ continuous: { clouds: cloudMesh } }), /* deep-local-156 one Earth group shell */
+    destinationMeshes: new Map([['earth', { mesh: earthMesh }]]),
+    lcSurf: () => ({ continuous: { clouds: { material: mat, visible: true } } }),
     cloudAtlasState: { status: 'test' },
   });
   vm.runInContext(app.slice(cStart, cEnd), ctx2);
   const rep = window2.UniverseCloudAtlas.report();
+  assert.equal(rep.actualWidth, 4096); /* 156 one Earth group cloud shell */
   assert.equal(rep.earthGroupWidth, 4096);
   assert.equal(rep.earthGroupVisible, true);
 });
@@ -703,11 +705,11 @@ test('97 launch-cam: anchor search + inspect bounded on cyclic graph', () => {
 /* ---------------- owner preset untouched ---------------- */
 
 test('97 owner preset exact (untouched by this tranche)', () => {
-  assert.match(app, /set\('lcDragonFuel','24938'\)/);
-  assert.match(app, /24,938 kg kit \+ 2,562 kg onboard = 27,500 kg total/);
-  assert.equal(24938 + 2562, 27500);
+  assert.match(app, /set\('lcDragonFuel','1683'\)/); /* 219 TLI preset */
+  assert.match(app, /kit 1,683 kg \+ 2,562 kg onboard/);
+  assert.equal(1683 + 2562, 4245);
   const walk = read('universe-walkthrough.js');
-  assert.match(walk, /kit 24,938 kg \(27,500 kg total incl\. 2,562 onboard\) \+ lunar shield \+ Reserve 30/);
-  assert.match(walk, /37,987 kg flown/);
+  assert.match(walk, /kit 1,683 kg \(4,245 kg total fuel, 14,732 kg flown\) at Reserve 18/);
+  assert.match(walk, /14,732 kg flown/);
   assert.match(app, /lcNumInput\('lcPayload',12519\)/);
 });

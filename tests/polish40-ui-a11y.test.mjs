@@ -164,7 +164,7 @@ test('selected state: aria-pressed initial values and JS sync', () => {
 test('modal entry and gate inert the background; gate is a dialog', () => {
   assert.match(uiux, /function syncModalInert\(\)/);
   assert.match(uiux, /el\.id === 'flightRecorderUI'/, 'recorder stays live above overlays');
-  assert.match(uiux, /modalObs\.observe\(el, \{ attributes: true, attributeFilter: \['style'\] \}\)/);
+  assert.match(uiux, /modalObs\.observe\(el, \{ attributes: true, attributeFilter: \['style', 'hidden'\] \}\)/ /* LaneD229 hidden modal must release inert */);
   assert.match(app, /el\.setAttribute\('role','dialog'\);el\.setAttribute\('aria-modal','true'\)/);
   assert.doesNotMatch(app, /launchAssetGate';el\.setAttribute\('role','status'\)/);
 });

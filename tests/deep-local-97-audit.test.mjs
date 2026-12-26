@@ -65,16 +65,16 @@ const earthPt = () => ({ id: 'earth', p: [0, 0, 0], v: [0, 0, 0],
 const plainPt = () => ({ p: [0, 0, 0], v: [0, 0, 0], mu: muE, radius: RE });
 
 test('97 owner preset exact and clean', () => {
-  const plan = Vehicles.plan(24938, 12519, 'moon', 'lunar', 'crew-dragon');
+  const plan = Vehicles.plan(1683, 12519, 'moon', 'lunar', 'crew-dragon'); /* integrate231: 219 upper-stage TLI preset */
   assert.equal(plan.capsuleKg, 12519);
-  assert.equal(plan.kitKg, 24938);
+  assert.equal(plan.kitKg, 1683);
   assert.equal(plan.onboardKg, 2562);
-  assert.equal(plan.fuelKg, 27500);
-  assert.equal(plan.flownMassKg, 37987);
+  assert.equal(plan.fuelKg, 4245);
+  assert.equal(plan.flownMassKg, 14732);
   const s = W.summaryText({ dest: 'moon', spacecraft: 'crew-dragon',
-    shield: { id: 'lunar' }, fuel: 27500, onboard: 2562, kit: 24938,
-    dv: 3787, req: 3132, reqKg: 17355, flown: 37987,
-    vehicle: 'falcon-heavy', reserveT: 30, targetAltKm: 200 });
+    shield: { id: 'lunar' }, fuel: 4245, onboard: 2562, kit: 1683,
+    dv: 3787, req: 3132, reqKg: 17355, flown: 14732,
+    vehicle: 'falcon-heavy', reserveT: 18, targetAltKm: 200 });
   assert.equal(s.warn, false, s.line);
 });
 

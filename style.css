@@ -1035,6 +1035,24 @@ body.launching #lcWarp{width:68px;min-width:60px;padding:7px 3px;text-align:cent
 /* deep-local-112: map bubble stays live whole flight — neither
    walkthrough nor open HUD force-hides it. */
 body.launching.wt-open #launchBtns,body.launching.wt-open #flightRecorderUI{display:none!important}
+/* laneD229 (ported from generated simulation.css at integrate229 —
+   rebuild must not lose it): (1) entry-simulation class is never
+   added since the world split, so the map bubble could never
+   appear; gate on body.launching like the HUD bubble. (2) Reopening
+   the walkthrough in flight hid icon row/counter/cue; owner rule
+   keeps them live whole flight, sheet docks above the icon row. */
+body.launching #trajectoryMapBubble{display:flex}
+#trajectoryMapPanel[hidden]{display:none!important}
+body.launching.wt-open #launchBtns{display:flex!important}
+body.launching.wt-open #wtSheet,body.launching.wt-info-open #wtInfo{
+ bottom:calc(70px + env(safe-area-inset-bottom));
+ max-height:calc(100dvh - 84px - env(safe-area-inset-bottom) - env(safe-area-inset-top))}
+body.launching.wt-open #launchHud,body.launching.wt-open:not(.launch-hud-open) #launchHud{display:block!important;pointer-events:none} /* integrate229: beat deep-local-150 wt-open hide, counter stays live */
+body.launching.wt-open #launchHud>*:not(.lmini){display:none!important}
+body.launching.wt-open #launchHud .lmini{display:flex!important}
+@media(max-width:700px){body.launching.wt-open #launchHud{top:calc(150px + env(safe-area-inset-top));bottom:auto;left:12px;right:auto;width:auto;max-height:none} /* integrate229 counter clear of sheet */}
+body.launching.wt-open #lcCueBanner{display:flex!important}
+body.launching.wt-open #lcCueBanner[hidden]{display:none!important}
 @media(max-width:365px){
  body.launching #launchBtns #lcDetails{position:fixed;left:calc(110px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top))}
 }
@@ -1061,3 +1079,14 @@ body:not(.launching) #wtGuideBubble,body.wt-open #wtGuideBubble,body.wt-open #wt
 .wt-guide-nav button{flex:1;min-height:40px;border-radius:10px;border:1px solid var(--line);background:#0f172a;color:#fff;font-weight:700;font-size:13.5px;cursor:pointer}
 .wt-guide-nav #wtGuideDone{background:var(--accent,#38bdf8);color:#082f49;border-color:var(--accent,#38bdf8)}
 @media(min-width:701px){#wtGuide{left:auto;right:16px;width:min(430px,calc(100vw - 32px))}}
+
+/* moon237 HUD clock/icons: exit+sound dock top-left (44px at top:12,
+   left:10/60) over the collapsed mini-counter at the same corner —
+   clock/altitude text hid behind the icons in every moon236 shot.
+   Collapsed counter drops below the icon row on desktop (phone
+   counter already docks bottom / wt-open top:150); open HUD text
+   indents past the icons. Counter stays live whole flight. */
+@media(min-width:701px){
+ body.launching:not(.launch-hud-open) #launchHud{top:calc(64px + env(safe-area-inset-top))}
+ body.launching.launch-hud-open #launchHud{padding-left:112px}
+}

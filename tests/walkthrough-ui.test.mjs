@@ -37,7 +37,7 @@ test('teaching copy carries real formulas with live numbers', () => {
   // Single pricing source: cards delegate to UniverseVehicles.plan
   // (the flown accounting), never a mirrored copy that can drift.
   assert.match(wt, /root\.UniverseVehicles\.plan\(/);
-  assert.ok(wt.includes('p.craft.ispS * C.g0Mps2'), 'burn-time flow uses craft Isp x spine g0 (deep-local-159)');
+  assert.ok(wt.includes('p.craft.ispS * C.g0Mps2'), 'burn-time flow uses craft Isp (spine g0)');
 });
 
 test('sheet fits a phone with no scroll and never traps the user', () => {
@@ -83,7 +83,7 @@ test('arrival step is destination-aware, never Moon-only', () => {
     'wtArrivalNote', 'arrivalNote.textContent = destination().note'])
     assert.ok(wt.includes(frag), 'destination-aware: ' + frag);
   // Honest per-destination status, no fake capability.
-  for (const frag of ['The launch window and course corrections determine whether there is fuel to come home.', '~61,000 kg declared, beyond Heavy lift',
+  for (const frag of ['upper-stage TLI on Falcon Heavy', '~61,000 kg declared, beyond Heavy lift',
     'capture is proven headless from transfer state', '~49,100 kg declared — beyond Heavy lift',
     'no Mars return guidance', 'no departure or capture burn',
     'guidance will not capture for you', 'manual arrival — guidance will not capture',
@@ -95,11 +95,12 @@ test('arrival step is destination-aware, never Moon-only', () => {
 });
 
 test('summary judges total mission delta-v, not departure alone', () => {
-  // Moon total is shield-aware (polish27): LEO shield = one-way
-  // ~3,600 m/s, lunar shield = round trip: tank Δv threshold 3,780 m/s (proven kit 24,938/27,500 total gives 3,787; 3,870 flown-effective includes trunk jettison), so
-  // 27,000 kg + lunar shield (captures, cannot return) never
-  // reads "enough with margin".
-  assert.match(wt, /totalReq = p\.dest === 'moon' \? \(shieldId === 'lunar' \? 3780 : 3600\)/);
+  // Moon total (moon203/229): Dragon-alone capture bound >=4,100
+  // m/s flown-effective, return extra; light-kit upper-stage TLI
+  // is priced post-TLI and the correct preset reads clean.
+  assert.match(wt, /var totalReq = p\.dest === 'moon' \? 4100/);
+  assert.match(wt, /Dragon Δv is post-TLI budget only/);
+  assert.match(wt, /preset trade, known/);
   assert.ok(wt.includes('departure only — capture total short'));
   assert.ok(!wt.includes("' · enough, with margin ✓'"), 'no departure-only enough claim');
 });

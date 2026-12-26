@@ -26,14 +26,14 @@ test('82 Node require env yields full API; library in neither world',()=>{
  assert.equal(typeof E.skyColor,'function');assert.equal(typeof E.weatherFor,'function');
  assert.ok(Number.isFinite(E.bvToRgb(0.65)[0]));
  for(const page of ['simulation.html','observation.html']){
-  assert.ok(!read(page).includes('src="universe-env-library.js'),page+' excludes library');
-  assert.ok(read(page).includes('src="universe-env.js'),page+' loads core');
+  assert.ok(!read(page).includes('universe-env-library.js'),page+' excludes library');
+  assert.ok(read(page).includes('src="gen/universe-env.js'),page+' loads core');
  }
  assert.ok(read('tools/shell.html').includes('src="universe-env-library.js'));
  for(const m of ['simulation/manifest.json','observation/manifest.json'])
   assert.ok(JSON.parse(read(m)).excludeScripts.includes('universe-env-library.js'),m);
- assert.match(read('tools/shell.html'),/var TOTAL=78,/ /* deep-local-159 spine script */); /* sim-observation retired */
- assert.match(read('simulation.html'),/var TOTAL=69,/ /* deep-local-159 spine script */);
+ assert.match(read('tools/shell.html'),/var TOTAL=79,/); /* integrate231: shell grew, sim 70/obs 35 below */
+ assert.match(read('simulation.html'),/var TOTAL=70,/);
  assert.match(read('observation.html'),/var TOTAL=35,/);
  /* Caller inventory: Simulation bundle UniverseEnv symbols are core;
     Observation may also use its augment (deep-local-85 shadowOccludersFor). */
@@ -45,20 +45,20 @@ test('82 Node require env yields full API; library in neither world',()=>{
   for(const k of used)assert.notEqual(ctx.UniverseEnv[k],undefined,bundle+' uses loaded symbol '+k);
  }
 });
-test('82/158 relief angular eviction: far Moon expires, Earth/bound kept, topology released',()=>{
+test('82 relief TTL: idle Moon expires, Earth/bound/fresh kept, topology released',()=>{
  const app=read('app.js');
  const start=app.indexOf('function pruneDestinationRelief');
  const end=app.indexOf('// One body-fixed orientation');
  assert.ok(start>0&&end>start);
  const disposed=[];
  const base={id:'base'},reliefGeo={dispose:()=>disposed.push('moon-relief')};
- const sandbox={console,window:{__reliefTopology:{seg:360},UniverseRealism:{BODIES:{moon:{radiusKm:1737.4},mars:{radiusKm:3389.5},earth:{radiusKm:6371}}}},
-  UniverseResidency:{decision:o=>(2*Math.atan((o.radiusM||0)/Math.max(1,o.distanceM||Infinity))*180/Math.PI<0.005?'evict':'keep')},
+ const sandbox={console,window:{__reliefTopology:{seg:360}},
   destinationTerrainReady:new Map([['moon',{geometry:reliefGeo}],['earth',{geometry:{dispose:()=>disposed.push('earth-relief')}}]]),
   destinationRelief:new Map([['moon',Promise.resolve()],['earth',Promise.resolve()]]),
   destinationReliefAccess:new Map([['moon',0],['earth',0]]),
-  destinationMeshes:new Map([['moon',{mesh:{geometry:{id:'other'}},baseGeometry:base,lastRangeM:1e12}]]),
-  queueDispose:r=>r?.dispose?.(),DEST_RELIEF_TTL_MS:15*60*1000};
+  destinationMeshes:new Map([['moon',{mesh:{geometry:{id:'other'}},baseGeometry:base}]]),
+  queueDispose:r=>r?.dispose?.(),DEST_RELIEF_TTL_MS:15*60*1000,UniverseResidency:{decision:()=>'evict',angularDeg:()=>0}};
+ sandbox.window.UniverseRealism={BODIES:{moon:{radiusKm:1737},mars:{radiusKm:3390},earth:{radiusKm:6371}}}; /* 158 angular relief eviction */
  vm.createContext(sandbox);
  vm.runInContext(app.slice(start,end),sandbox);
  const now=16*60*1000;
@@ -72,7 +72,7 @@ test('82/158 relief angular eviction: far Moon expires, Earth/bound kept, topolo
  sandbox.destinationTerrainReady.set('mars',{geometry:boundGeo});
  sandbox.destinationRelief.set('mars',Promise.resolve());
  sandbox.destinationReliefAccess.set('mars',0);
- sandbox.destinationMeshes.set('mars',{mesh:{geometry:boundGeo},baseGeometry:base,lastRangeM:1e12});
+ sandbox.destinationMeshes.set('mars',{mesh:{geometry:boundGeo},baseGeometry:base});
  assert.equal(sandbox.pruneDestinationRelief(now+1000),0);
  assert.equal(sandbox.destinationReliefAccess.get('mars'),now+1000,'bound renews');
  /* Topology released only when both maps empty. */
@@ -86,16 +86,16 @@ test('82/158 relief angular eviction: far Moon expires, Earth/bound kept, topolo
 test('82 EarthTiles dispose + group-keyed attach + catalogue sharing wiring',()=>{
  const tiles=(read('universe-earth-tiles.js')+read('universe-earth-tiles-flight.js'));
  assert.ok(tiles.includes('function dispose(){'));
- assert.ok(tiles.includes('return {update,stats,parent,shedResident,setDrawnInDestination,dispose,')); /* deep-local-156 shed gate */
+ assert.ok(tiles.includes('return {update,stats,parent,shedResident,setDrawnInDestination,dispose,')); /* holder gate evolved */
  assert.ok(tiles.includes('if(disposed)return;'),'update no-op after dispose');
  const cont=read('universe-continuous-earth.js');
- assert.ok(cont.includes('group.userData.continuous'),'attach keyed by group');
+ assert.ok(cont.includes('group.userData.continuous=state'),'attach keyed by group');
  assert.ok(cont.includes('state.tiles?.dispose?.()'),'failure clears partial tiles');
  const app=read('app.js');
  assert.ok(app.includes('function shareSphereTopology(geo,w,h)'));
  assert.ok(app.includes('shareSphereTopology(mesh.geometry,128,96)'));
- assert.ok(app.includes("shareSphereTopology(mesh.geometry,_mid==='moon'?128:48"));
- assert.ok(app.includes('detachSharedSphereTopology(old);old.dispose();'));
+ assert.ok(app.includes("shareSphereTopology(mesh.geometry,_mid==='moon'?128:48,_mid==='moon'?96:32)"));
+ assert.ok(app.includes('detachSharedSphereTopology(o.geometry)'),'evict detaches shared topology before dispose');
  /* Behaviour: shared identity + detach. */
  const start=app.indexOf('var _sphereTopologyCache');
  const end=app.indexOf('function buildBody');

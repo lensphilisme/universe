@@ -357,7 +357,7 @@ test('flight HUD collapses to one small bubble; the bubble opens it, nothing hid
   // leaving a launch resets it to collapsed (bubble only).
   assert.match(app, /function lcHudBubbleSync\(\)\{var b=document\.getElementById\('launchHudBubble'\); if\(!b\)return;/);
   assert.match(app, /lcBind\('launchHudBubble','onclick',function\(\)\{document\.body\.classList\.toggle\('launch-hud-open'\); lcHudBubbleSync\(\);/);
-  assert.match(app, /handoff preserves HUD/); /* deep-local-111 */
+  assert.match(app, /deep-local-111 HUD state owner-only, no force-close/); /* integrate229 re-pin: behaviour is no force-close on profile flip */
 });
 
 test('the TLE fallback banner never crosses the booster during a launch', () => {

@@ -109,7 +109,7 @@ test('90 boot wiring: lock read once, set before runtime in both world pages', (
   for (const [page, world] of [['simulation.html', 'simulation'], ['observation.html', 'observation']]) {
     const html = read(page);
     const lockAt = html.indexOf(`window.__UNIVERSE_ENTRY_LOCK='${world}'`);
-    const runtimeAt = html.indexOf('src="universe-runtime.js');
+    const runtimeAt = html.indexOf('src="gen/universe-runtime.js');
     assert.ok(lockAt >= 0 && runtimeAt > lockAt, page + ': lock precedes runtime script');
   }
 });

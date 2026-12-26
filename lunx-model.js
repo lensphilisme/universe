@@ -355,8 +355,8 @@ function physicalReturnSnapshot(s){
   relativeM:[_sep220.positionM[0]-s.p[0],_sep220.positionM[1]-s.p[1],_sep220.positionM[2]-s.p[2]]}:null;
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
   trunkJettisoned:!!r.trunkJettisoned,separatedTrunk,
-  velocity:s.v,weather:s.weather||s.air?.weather,impactVerticalMps:r.impactVerticalMps,aoaDeg:r.aoaDeg??s.air?.aoaDeg,phaseTime:r.phaseTime,
-  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:12,orientation:'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
+  velocity:s.v,weather:s.weather||s.air?.weather,impactVerticalMps:r.impactVerticalMps,aoaDeg:r.aoaDeg??s.air?.aoaDeg,orientation:r.orientation||null,daylight01:Number.isFinite(r.daylight01)?r.daylight01:null,sunDotUp:Number.isFinite(r.sunDotUp)?r.sunDotUp:null,phaseTime:r.phaseTime,
+  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:r.aoaDeg??s.air?.aoaDeg??12,orientation:r.orientation||'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
 }
 /* realism220: cold-pose cache key must distinguish trunk attached
  * (TEI/coast) from jettisoned, and must not cache at all while the
@@ -549,7 +549,22 @@ function applyCanopyCount204(root,rs){
  if(nodes.length!==4)return {found:nodes.length,visible:nodes.filter(o=>o.visible).length};
  const drogueOnly=rs.phase==='drogue'&&!(rs.mainFraction>0);
  const visible=[];
- nodes.forEach((o,i)=>{o.visible=!drogueOnly||i%2===0;if(o.visible)visible.push(o.name);});
+ /* integrate229: pair 2/4 mortars in over first 15% of main reef
+  * (scale ramp from the clip pose), never pops in full-size.
+  * Guarded by fraction so repeated calls at a paused fraction
+  * cannot compound the scale. */
+ const mortar=rs.mainFraction>0?Math.min(1,rs.mainFraction/.15):1;
+ nodes.forEach((o,i)=>{o.visible=!drogueOnly||i%2===0;if(o.visible)visible.push(o.name);
+  if(i%2===1&&o.scale&&o.userData){
+   if(o.userData._mortarFrac!==rs.mainFraction){
+    if(mortar>=1||o.userData._mortarBase==null)
+     o.userData._mortarBase=[o.scale.x,o.scale.y,o.scale.z];
+    const b=o.userData._mortarBase;
+    o.scale.set(b[0]*mortar,b[1]*mortar,b[2]*mortar);
+    o.userData._mortarFrac=rs.mainFraction;
+    if(mortar>=1)o.userData._mortarBase=null;
+   }
+  }});
  const report={found:4,visible:visible.length,names:visible,phase:rs.phase,drogueOnly};
  try{if(typeof window!=='undefined')window.__canopy204=report;}catch(e){}
  return report;
@@ -674,6 +689,16 @@ function createColdResourceManager(scope,eligible,opts={}){
    if(wanted){disposeCancelled++;cancelledHere++;continue;}
    if(released.has(resource))continue;
    try{resource.dispose();}catch(e){disposeErrors++;recordDispose('error',{phase:'dispose',error:String(e&&e.message||e)});continue;}
+   /* census234 distance eviction honesty: a cold-disposed texture's
+    * GPU allocation is gone, but census priced every referenced
+    * texture at full RGBA/KTX2 bytes forever (separation census
+    * 2,371 MiB with 1,595 geometries + 77 textures already
+    * GPU-released). Flag it so census prices GPU 0 (CPU copy still
+    * counted); with a 191 restore address, drop the CPU payload too
+    * (evictColdTexture234) — restore refills via the needsUpdate
+    * guard. Exclusive-cold only: shared textures never reach here. */
+   if(kind==='textures'){try{(resource.userData??={}).coldDisposed234=true;
+     window.LunxAssets?.evictColdTexture234?.(resource);}catch(e){}}
    released.add(resource);counts[kind]++;ran++;
   }
   if(disposeHead&&(disposeHead===disposeQueue.length||(disposeHead>1024&&disposeHead*2>=disposeQueue.length))){disposeQueue=disposeQueue.slice(disposeHead);disposeHead=0;}
@@ -725,6 +750,7 @@ function createColdResourceManager(scope,eligible,opts={}){
     if(resource.userData?.cpuRelease195?.state==='released')
      window.LunxAssets?.restoreGeometryCpu195?.([resource],{rearm:'natural'})?.catch?.(()=>{});
     if(resource.isMaterial)counts.materialsRestored++;
+    if(resource.isTexture&&resource.userData)delete resource.userData.coldDisposed234; /* census234 */
     released.delete(resource);counts.restored++;restoredInWindow++;
    }
   }
@@ -2307,7 +2333,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
   /* Freeze hole fixed (phone budget): demanded is ALWAYS non-empty
      at the pad, so the old guard never fired. During the window:
      no eviction, no detail cold-release; demanded restores only. */
-  const frozen=missionT!==null&&missionT>=-10&&missionT<=10;
+  /* census234: T-10 is the indefinite pad HOLD, not countdown —
+   * freezing eviction there kept cabin/Merlin GPU residency for the
+   * whole pad session (detailColdRoots 0, census 2.4 GiB at pad).
+   * Freeze only once the clock actually counts past the hold. */
+  const frozen=missionT!==null&&missionT>-10&&missionT<=10;
   if(frozen&&!demanded?.size)return;
   if(!force&&now-lastColdScan<(productionMobile?5000:2000))return;
   lastColdScan=now;
@@ -2663,6 +2693,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const airborne=kind!=='spray'&&kind!=='dust';
    const vehicle=pos===L.s2.position?L.s2:L.s1;
    wakeDir.set(0,airborne&&vehicle===L.s2?-1:1,0);
+   /* integrate229 spray pose: cone axis = capsule local up
+    * (vehicle axis), not fixed scene +Y. */
+   if(!airborne&&vehicle.quaternion)wakeDir.applyQuaternion(vehicle.quaternion);
    if(airborne){
     wakeDir.applyQuaternion(vehicle.quaternion);
     const weather=st?.snap?.weather, speed=vehicle===L.s1?st?.snap?.booster?.speedRel:st?.snap?.speedRel;
@@ -2685,7 +2718,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const core=ea?.byAssembly?.centre;
   if(core?.visible&&snap?.booster?.phase!=='attached')put(L.s1.position,'plasma',core.shockGlow,3.4,core.wakeLengthM,.8);
   if(st?.returnSnap){const sp=splashState(st.returnSnap);
-   if(!window.UniverseRecovery&&sp.spray?.active)put(L.s2.position,'spray',sp.spray.crownStrength,sp.spray.radiusM*.5,Math.max(2,sp.spray.sprayHeightM),.6);
+   if(!window.UniverseRecovery&&sp.spray?.active)put(L.s2.position,'spray',Math.min(1,sp.spray.crownStrength*1.6),sp.spray.radiusM,Math.max(2,sp.spray.sprayHeightM),.6); /* integrate229 full crown width */
    if(sp.dust?.active)put(L.s2.position,'dust',sp.dust.debrisCue,sp.dust.dustRadiusM*.5,Math.max(2,sp.dust.dustRadiusM*.4),.7);}
   EA.finishRig(aeroRig,n,st?.t??st?.returnSnap?.t??0);
   aeroReport={instances:n,vapourCone:ea?.vapourCone||null,
@@ -2797,13 +2830,25 @@ window.loadLunxAsset=async function(T,L,parent,file){
    ghostClones:cutawayGhost?.clones.size||0,
    budget:CA.budgetReport()};
  }
- function showSplash(x,y,z,speedMps){
+ function showSplash(x,y,z,speedMps,contactAgeS,upQuat){
   if(!T.RingGeometry||!T.MeshBasicMaterial||!T.Mesh||!T.DoubleSide)return false;
   if(!splashRing){
    splashRing=new T.Mesh(new T.RingGeometry(0.55,1,48),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.8,side:T.DoubleSide,depthWrite:false}));
    splashRing.name='V60 splashdown ring';splashRing.rotation.x=-Math.PI/2;splashRing.renderOrder=4;splashRing.visible=false;parent.add(splashRing);L.splashRing=splashRing;
   }
-  splashRing.position.set(x,y,z);splashRing.scale.setScalar(splashRadius(speedMps));splashRing.visible=true;return true;
+  /* integrate229: ring expands and fades with contact age and
+   * lies in the local water plane (capsule axis = local up),
+   * instead of a flat white disc pinned at minimum radius. */
+  const age=Math.max(0,Number.isFinite(contactAgeS)?contactAgeS:0);
+  if(age>8){splashRing.visible=false;return true;}
+  splashRing.position.set(x,y,z);
+  splashRing.scale.setScalar(splashRadius(speedMps)*(1+age*.8));
+  if(splashRing.material)splashRing.material.opacity=.8*Math.exp(-age/2.8);
+  if(upQuat&&T.Vector3&&splashRing.quaternion){
+   const up=new T.Vector3(0,1,0).applyQuaternion(upQuat).normalize();
+   splashRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),up);
+  }
+  splashRing.visible=true;return true;
  }
  function update(st){
   if(qaResidencyHold)return;
@@ -2858,7 +2903,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
   if(st&&st.returnSnap){
    var sp=splashState(st.returnSnap);
-   if(!window.UniverseRecovery&&sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
+   if(!window.UniverseRecovery&&sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.contactSpeedMps??st.returnSnap.speedRel??0,st.returnSnap.contactAgeS||0,L.s2.quaternion);
   }
   updateAero(st); /*161*/
   applyComponentSummaries(st?.snap?.components||st?.returnSnap?.components||st?.physicalState?.componentSummaries||null);

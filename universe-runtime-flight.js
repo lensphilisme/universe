@@ -13,6 +13,20 @@ root.UniverseRuntime._registerFlight(function(){
  * the crash. Long strings (default customProgramCacheKey is the
  * onBeforeCompile source) are hashed, never retained in the set. */
 function programKeyHash(str){let h=0x811c9dc5;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193);}return (h>>>0).toString(36)+'.'+str.length;}
+/* perf229: the custom-key hash is the dominant shaderProgramKey cost
+ * (~35 us/key for a finish material whose customProgramCacheKey is a
+ * multi-KB onBeforeCompile source, x thousands of meshes sharing the
+ * material at warmup creation = a main-thread burst behind the gate).
+ * Cache per material, validated by exact raw-string equality: a
+ * changed closure result rehashes, an identical one never does.
+ * Same for ShaderMaterial vertex/fragment sources. WeakMap: clones
+ * and dead materials release their entry with the material. */
+const _keyHashCache=new WeakMap();
+function cachedKeyHash(m,slot,raw){
+ let e=_keyHashCache.get(m);if(!e){e={};_keyHashCache.set(m,e);}
+ const hit=e[slot];if(hit&&hit.raw===raw)return hit.hash;
+ const hash=programKeyHash(raw);e[slot]={raw,hash};return hash;
+}
 /* deep-local-85 audit: attribute/morph signature was re-sorted per
  * mesh (thousands of vehicle meshes at pad warmup creation — the
  * burst the key cache exists to avoid, one level down). Geometry
@@ -69,8 +83,8 @@ function shaderProgramKey(o,m){
   (m.vertexColors&&colorAttr&&colorAttr.itemSize===4)?1:0,m.flatShading?1:0,
   m.clippingPlanes?.length||0,m.clipIntersection?1:0,m.clipShadows?1:0,
   geometrySignature(o.geometry),morphSig,
-  m.isShaderMaterial?programKeyHash(String(m.vertexShader||''))+':'+programKeyHash(String(m.fragmentShader||'')):'',
-  custom?programKeyHash(custom):'',
+  m.isShaderMaterial?cachedKeyHash(m,'v',String(m.vertexShader||''))+':'+cachedKeyHash(m,'f',String(m.fragmentShader||'')):'',
+  custom?cachedKeyHash(m,'c',custom):'',
   m.defines?Object.keys(m.defines).sort().map(k=>k+'='+m.defines[k]).join(','):''].join('|');}
 /* fps219 deferred-release policy (pure, unit-tested): on a
  * constrained device sep/handoff/coast releases only the
@@ -223,8 +237,22 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
  const backoffThresholdMs=(()=>{try{const n=Number(opts?.backoffThresholdMs);return Number.isFinite(n)&&n>=0?n:60;}catch(e){return 60;}})();
  const backoffEnabled=(()=>{try{return opts?.adaptiveBackoff!==false;}catch(e){return true;}})();
  let nextPumpAt219=0;
- const unique=new Set(),queuedKeys=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false,backSideVariants:0,speculativeSkipped:0,droppedCandidates:0,depthTotal:0,depthCompiled:0,timedOut:0,cancelled:0,gateErrors:0,timeoutMs,compileMsTotal:0,compileMsMax:0,lastCompileMs:0,backoffs:0,backoffSkips:0};
- let activeKey=null,activeTimer=null,generation=0,cancelled=false,pumping=false;
+ /* perf229 gate-burst: fps219 backoff bounds warmup to ~1/3 of wall
+  * time, which is right for a VISIBLE pad/flight frame but defeats
+  * the log227a behind-gate drain: at a realistic 300 ms iPhone sync
+  * compile only 14 of 69 programs finish inside the 12 s gate cap,
+  * the rest first-use in flight (measured perf229/bench.mjs). The
+  * gate caller pumps 3x synchronously per frame; a visible caller
+  * pumps once per throttled frame. Consecutive pumps in one
+  * synchronous burst therefore signal drain-now and bypass backoff
+  * (burst wall capped 900 ms so one gate frame cannot become a
+  * multi-second watchdog block; the gate loop yields to rAF and
+  * repaints progress between bursts). pump({behindGate:true}) is
+  * the explicit form for future callers. Single-pump callers keep
+  * exact fps219 behaviour. */
+ let burstActive229=false,burstPumps229=0,burstWall229=0,depthRT229=null;
+ const unique=new Set(),queuedKeys=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false,backSideVariants:0,speculativeSkipped:0,droppedCandidates:0,depthTotal:0,depthCompiled:0,timedOut:0,cancelled:0,gateErrors:0,timeoutMs,compileMsTotal:0,compileMsMax:0,lastCompileMs:0,backoffs:0,backoffSkips:0,gateBypasses:0,activeCount:0,depthRTAllocations:0,parallelLimit:0};
+ const activeKeys=new Set(),activeEntries=new Set();let cancelled=false,pumping=false;
  let unsupported=false;try{unsupported=!renderer||renderer.isWebGPURenderer||typeof renderer.compile!=='function';}catch(e){unsupported=true;}
  if(unsupported){metrics.unsupported=true;return {pump(){},enqueue(){return 0;},cancel(){},report:()=>({...metrics})};}
  /* iOS WebKit has no KHR_parallel_shader_compile, so the previous
@@ -236,6 +264,12 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
     deep-local-86: a throwing getContext/getExtension is sync
     fallback, not a constructor crash. */
  try{metrics.parallel=!!(typeof renderer.compileAsync==='function'&&renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile'));}catch(e){metrics.parallel=false;}
+ /* perf229: KHR_parallel_shader_compile exists to overlap compiles,
+  * but the queue serialised them one active at a time (69 x 100 ms
+  * async = 6.9 s serial vs the 4 s desktop gate cap). Up to 4 in
+  * flight; depth proxies stay sync-under-RT, one per pump. */
+ const parallelLimit229=metrics.parallel?Math.max(1,Math.min(8,Number(opts?.parallelLimit)||4)):1;
+ metrics.parallelLimit=parallelLimit229;
  /* Dedup by PROGRAM key, not material identity (phone budget
     2026-12-13): 9 identical jet materials wasted 9 of the old 24
     slots, so smoke/deluge/Heavy jets never queued. No 24 cap. */
@@ -245,7 +279,7 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
   * plume programs compile once and no distinct variant is
   * skipped by an approximate key to compile mid-flight. */
  const programKey=shaderProgramKey;
- const syncMetrics=()=>{metrics.queued=queue.length;metrics.active=activeKey!==null;metrics.complete=!queue.length&&activeKey===null||cancelled;};
+ const syncMetrics=()=>{metrics.queued=queue.length;metrics.active=activeKeys.size>0;metrics.activeCount=activeKeys.size;metrics.complete=!queue.length&&activeKeys.size===0||cancelled;};
  function addObjects(list,force){
   if(cancelled||!Array.isArray(list))return 0;
   let added=0,len=0;
@@ -270,14 +304,14 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
      * while its main program is still queued (deep-local-86). */
     const flips=!depth&&!!(o.userData?.sideFlip||o.material.userData?.sideFlip);
     const bk=flips&&o.material.isShaderMaterial&&o.material.side!==2?k+'|back':null;
-    const needsBack=!!bk&&!queuedKeys.has(bk)&&bk!==activeKey&&(!unique.has(bk)||force);
+    const needsBack=!!bk&&!queuedKeys.has(bk)&&!activeKeys.has(bk)&&(!unique.has(bk)||force);
     if(!needsBack){
      if(queuedKeys.has(k))continue; /* batch34: force requeue never duplicates a pending compile */
-     if(k===activeKey)continue; /* deep-local-86: nor the compile in flight */
+     if(activeKeys.has(k))continue; /* deep-local-86: nor the compile in flight */
      if(unique.has(k)&&!force)continue;
     }
     let mainAdded=false;
-    if(!queuedKeys.has(k)&&k!==activeKey&&(!unique.has(k)||force)){
+    if(!queuedKeys.has(k)&&!activeKeys.has(k)&&(!unique.has(k)||force)){
      /* Cap BEFORE marking unique: a dropped candidate stays
       * enqueueable after the queue drains, never deduped away. */
      if(queue.length>=512){metrics.droppedCandidates+=len-idx;break;}
@@ -317,56 +351,78 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
   * counted, an in-flight parallel compile abandoned (its late
   * settle ignored), enqueue/pump become no-ops. Object refs in
   * the queue are released instead of held for the session. */
- cancel(){if(cancelled)return;cancelled=true;generation++;
-  if(activeTimer){clearTimeout(activeTimer);activeTimer=null;}
-  metrics.cancelled+=queue.length+(activeKey!==null?1:0);
-  queue.length=0;queuedKeys.clear();activeKey=null;nextPumpAt219=0;syncMetrics();},
- pump(){
+ cancel(){if(cancelled)return;cancelled=true;
+  for(const e of activeEntries){e.live=false;if(e.timer)clearTimeout(e.timer);}
+  metrics.cancelled+=queue.length+activeEntries.size;
+  queue.length=0;queuedKeys.clear();activeKeys.clear();activeEntries.clear();nextPumpAt219=0;
+  if(depthRT229){try{depthRT229.dispose();}catch(e){}depthRT229=null;}
+  syncMetrics();},
+ pump(opts229){
   /* pumping guard: allowed()/compile re-entering pump() cannot
    * start a second compile or shift the queue under this call. */
-  if(cancelled||pumping||activeKey!==null||!queue.length)return;
-  if(backoffEnabled&&nextPumpAt219&&nowMs()<nextPumpAt219){metrics.backoffSkips++;return;}
+  if(cancelled||pumping||!queue.length)return;
+  if(!burstActive229){burstActive229=true;burstPumps229=0;burstWall229=0;
+   if(typeof queueMicrotask==='function')queueMicrotask(()=>{burstActive229=false;});
+   else burstActive229=false;}
+  const behindGate229=opts229===true||!!opts229?.behindGate;
+  const bypass229=behindGate229||(burstPumps229>0&&burstWall229<900);burstPumps229++;
+  if(backoffEnabled&&nextPumpAt219&&nowMs()<nextPumpAt219&&!bypass229){metrics.backoffSkips++;return;}
+  if(bypass229&&nextPumpAt219&&nowMs()<nextPumpAt219)metrics.gateBypasses++;
   pumping=true;
+  const pumpT0=nowMs();
   try{
    let ok=false;
    try{ok=!!allowed();}catch(e){metrics.gateErrors++;return;} /* throwing gate holds, never escapes into the frame loop */
-   if(!ok||cancelled||activeKey!==null||!queue.length)return;
-   const _e=queue.shift(),o=_e.o;queuedKeys.delete(_e.k);activeKey=_e.k;syncMetrics();
-   const gen=++generation;let finished=false;
-   const done=(success,kind)=>{
-    if(finished||gen!==generation)return;finished=true;generation++;
-    if(activeTimer){clearTimeout(activeTimer);activeTimer=null;}
-    if(success){metrics.compiled++;if(o.userData?.shadowDepthProxy)metrics.depthCompiled++;}
-    else{metrics.failed++;if(kind==='timeout')metrics.timedOut++;}
-    activeKey=null;syncMetrics();
-   };
-   const noteCompile219=(startedAt)=>{
-    const ms=Math.max(0,nowMs()-startedAt);
-    metrics.lastCompileMs=Math.round(ms*10)/10;
-    metrics.compileMsTotal=Math.round((metrics.compileMsTotal+ms)*10)/10;
-    if(ms>metrics.compileMsMax)metrics.compileMsMax=Math.round(ms*10)/10;
-    if(backoffEnabled&&ms>backoffThresholdMs){
-     nextPumpAt219=nowMs()+Math.min(1000,ms*2);metrics.backoffs++;
+   if(!ok||cancelled||!queue.length)return;
+   /* One sync/depth compile per pump; parallel compiles fill up
+    * to parallelLimit229 active slots in this pump. */
+   while(queue.length&&activeKeys.size<parallelLimit229){
+    const _e=queue[0],o=_e.o;
+    const depth229=!!o.userData?.shadowDepthProxy;
+    if(activeKeys.size>0&&(depth229||!metrics.parallel))break;
+    queue.shift();queuedKeys.delete(_e.k);activeKeys.add(_e.k);syncMetrics();
+    const entry={k:_e.k,timer:null,live:true};activeEntries.add(entry);
+    const done=(success,kind)=>{
+     if(!entry.live)return;entry.live=false;activeEntries.delete(entry);
+     if(entry.timer){clearTimeout(entry.timer);entry.timer=null;}
+     if(success){metrics.compiled++;if(depth229)metrics.depthCompiled++;}
+     else{metrics.failed++;if(kind==='timeout')metrics.timedOut++;}
+     activeKeys.delete(_e.k);syncMetrics();
+    };
+    const noteCompile219=(startedAt)=>{
+     const ms=Math.max(0,nowMs()-startedAt);
+     metrics.lastCompileMs=Math.round(ms*10)/10;
+     metrics.compileMsTotal=Math.round((metrics.compileMsTotal+ms)*10)/10;
+     if(ms>metrics.compileMsMax)metrics.compileMsMax=Math.round(ms*10)/10;
+     if(backoffEnabled&&ms>backoffThresholdMs){
+      nextPumpAt219=nowMs()+Math.min(1000,ms*2);metrics.backoffs++;
+     }
+    };
+    if(depth229){
+     /* Sync under a 4x4 RT (see addObjects): compileAsync would capture
+      * whatever target state exists when it resolves, not the shadow
+      * pass's. Restore the previous target exactly. perf229: the RT
+      * is allocated once per warmup and reused (was create+dispose
+      * per depth pump = framebuffer churn per program); cancel()
+      * disposes it, force-requeue after restore reuses it. */
+     let oldRT=null;const _t219=nowMs();
+     try{
+      oldRT=renderer.getRenderTarget?renderer.getRenderTarget():null;
+      if(THREE?.WebGLRenderTarget&&renderer.setRenderTarget){
+       if(!depthRT229){depthRT229=new THREE.WebGLRenderTarget(4,4);metrics.depthRTAllocations++;}
+       renderer.setRenderTarget(depthRT229);}
+      renderer.compile(o,camera,scene);done(true);
+     }catch(e){done(false);}
+     finally{if(depthRT229){try{renderer.setRenderTarget(oldRT);}catch(e){}}noteCompile219(_t219);}
+     break;
     }
-   };
-   if(o.userData?.shadowDepthProxy){
-    /* Sync under a 4x4 RT (see addObjects): compileAsync would capture
-     * whatever target state exists when it resolves, not the shadow
-     * pass's. Restore the previous target exactly. */
-    let rt=null,oldRT=null;const _t219=nowMs();
-    try{
-     oldRT=renderer.getRenderTarget?renderer.getRenderTarget():null;
-     if(THREE?.WebGLRenderTarget&&renderer.setRenderTarget){rt=new THREE.WebGLRenderTarget(4,4);renderer.setRenderTarget(rt);}
-     renderer.compile(o,camera,scene);done(true);
-    }catch(e){done(false);}
-    finally{if(rt){try{renderer.setRenderTarget(oldRT);}catch(e){}try{rt.dispose();}catch(e){}}noteCompile219(_t219);}
+    else if(metrics.parallel){
+     entry.timer=setTimeout(()=>done(false,'timeout'),timeoutMs);entry.timer?.unref?.();
+     Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>done(true),()=>done(false));
+    }
+    else{const _t219=nowMs();try{renderer.compile(o,camera,scene);done(true);}catch(e){done(false);}noteCompile219(_t219);break;}
    }
-   else if(metrics.parallel){
-    activeTimer=setTimeout(()=>done(false,'timeout'),timeoutMs);activeTimer?.unref?.();
-    Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>done(true),()=>done(false));
-   }
-   else{const _t219=nowMs();try{renderer.compile(o,camera,scene);done(true);}catch(e){done(false);}noteCompile219(_t219);}
-  }finally{pumping=false;}
+  }finally{burstWall229+=Math.max(0,nowMs()-pumpT0);pumping=false;}
  },report:()=>({...metrics})};
 }
 // Presentation-only interpolation of a bounded set of scalar pose fields.

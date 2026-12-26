@@ -119,7 +119,12 @@ test('solver: daylight window ranked, duration, open/close, reasons', () => {
   }
   assert.ok(win.best.planeDvMps < 700, `plane dv ${win.best.planeDvMps}`);
   assert.ok(win.best.missionDays > 8 && win.best.missionDays < 16,
-    `mission estimate ${win.best.missionDays} d`);
+    `Hohmann lower bound ${win.best.missionDays} d`);
+  /* moon229: flown phasing range carried beside the bound */
+  assert.equal(win.best.hohmannMissionDays, win.best.missionDays);
+  assert.deepEqual(win.best.flownCaptureDaysRange, [18, 67]);
+  assert.deepEqual(win.best.flownSplashDaysRange, [29, 82]);
+  assert.deepEqual(win.estimate.flownSplashDaysRange, [29, 82]);
   assert.ok(win.best.splashMs > win.best.arrivalMs && win.best.arrivalMs > win.best.ms);
   assert.ok(win.best.recovery && Number.isFinite(win.best.recovery.elevDeg));
 });

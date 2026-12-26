@@ -342,10 +342,10 @@ const FRAG=['varying vec3 vPos;varying vec4 vAero;varying float vEdge;',
 '  :kind<3.5?vec3(.88,.92,.96):kind<4.5?vec3(.82,.90,.95):vec3(.62,.52,.40);',
 ' float sigma=mix(.85,.5,clamp(kind/5.,0.,1.))-.18*z+(n-.5)*.4;',
 ' float glow=exp(-q*q/max(.05,sigma*sigma));',
-' float tail=pow(1.-z,kind<1.5?1.5:2.1);',
+' float tail=pow(1.-z,kind<1.5?1.5:kind>3.5&&kind<4.5?1.35:2.1);', /* visual229c spray column decays slower */
 ' float a=tail*(.35+.85*n)*glow*sqrt(max(strength,0.))',
 '  *(1.-smoothstep(.8,1.,q));',
-' gl_FragColor=vec4(tint,a*mix(.5,.22,step(1.5,kind)));}'].join('\n');
+' gl_FragColor=vec4(tint,a*(kind<1.5?.5:kind>3.5?.48:.30));}'].join('\n'); /* visual229c entry225 fault7: spray/dust .22 was invisible vs day ocean; vapour/vortex .30, plasma unchanged */
 function createInstancedRig(T,capacity,name){
  if(!T||!T.InstancedMesh||!T.CylinderGeometry||!T.ShaderMaterial)return null;
  const cap=Math.max(1,Math.min(64,Math.floor(fin(capacity,48))));
@@ -358,7 +358,7 @@ function createInstancedRig(T,capacity,name){
  const material=new T.ShaderMaterial({transparent:true,depthWrite:false,
   blending:T.AdditiveBlending,uniforms:{clock},
   vertexShader:VERT,fragmentShader:FRAG});
- material.customProgramCacheKey=()=>'entry-aero-family-shared-161';
+ material.customProgramCacheKey=()=>'entry-aero-family-shared-229c';
  const mesh=new T.InstancedMesh(g,material,cap);
  mesh.name=name||'entry/aero family (instanced)';
  mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=5;mesh.count=0;

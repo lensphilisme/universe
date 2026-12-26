@@ -25,7 +25,7 @@ const T = req('../lib/three-r180/build/three.cjs');
 const read = (n) => readFileSync(new URL('../' + n, import.meta.url), 'utf8');
 const app = read('app.js');
 
-const segStart = app.indexOf('/* deep-local-98 render cycle guard');
+const segStart = app.indexOf('var MAX_RENDER_DEPTH98=1024;'); /* integrate231: opening comment trimmed for shell budget; guard code intact */
 const segEnd = app.indexOf('/* /deep-local-98 render cycle guard */');
 assert.ok(segStart >= 0 && segEnd > segStart, 'guard segment present');
 const seg = app.slice(segStart, segEnd);
@@ -375,5 +375,5 @@ test('98 render guard: app wiring, recorder counters, stamp unbumped', () => {
   assert.ok(app.indexOf('new THREE.WebGLRenderer') <
     app.indexOf('wrapRenderer98(renderer);'));
   assert.match(read('universe-build.js'),
-    /STAMP = '2026-12-23-deep-local-188'/);
+    /STAMP = '2026-12-26-deep-local-229'/);
 });

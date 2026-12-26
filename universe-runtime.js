@@ -21,6 +21,17 @@ function integratedGPU(renderer){
  const s=String(renderer||'');
  return /Intel.*(UHD|Iris|HD Graphics)|AMD Radeon\(TM\) Graphics|Radeon Vega|Mali|Adreno|PowerVR/i.test(s)&&!/Arc|GeForce|Radeon RX|RTX|GTX/i.test(s);
 }
+/* pad233: a software rasteriser (SwiftShader/llvmpipe/Basic Render) is
+ * the weakest renderer there is, yet it classified as unbudgeted
+ * desktop: full staged-reveal exemption, vehicle batching, transmission
+ * resubmit, 1207 draws / 5.3M tri / ~250 programs at the pad and a
+ * first frame so slow the presented canvas stayed black (route232).
+ * Software = weak desktop, so every existing constrained budget
+ * (scene-LOD reveal, vehicle LOD, transmission off, pixel cap) applies.
+ * Same detail, same final state — arrival is sequenced. */
+function softwareGPU(renderer){
+ return /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Microsoft Basic Render/i.test(String(renderer||''));
+}
 function deviceProfile(env=root,maxTextureSize=Infinity,rendererString=''){
  /* deep-local-98: env null threw; huge screen/dpr priced pixels
   * Infinity and dpr Infinity into governor pixel caps. */
@@ -31,11 +42,12 @@ function deviceProfile(env=root,maxTextureSize=Infinity,rendererString=''){
   nav.platform==='MacIntel'&&nav.maxTouchPoints>1||nav.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=820;
  const dprRaw=Number(env.devicePixelRatio);const dpr=Number.isFinite(dprRaw)&&dprRaw>0?Math.min(8,dprRaw):1;
  const pixels=Math.min(1e12,(Number.isFinite(screen.width)&&screen.width>0?screen.width:0)*(Number.isFinite(screen.height)&&screen.height>0?screen.height:0)*dpr**2);
- const weakDesktop=!mobile&&integratedGPU(rendererString);
+ const software=softwareGPU(rendererString);
+ const weakDesktop=!mobile&&(integratedGPU(rendererString)||software);
  const weak=weakDesktop||maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
   !mobile&&nav.deviceMemory>0&&nav.deviceMemory<=4||
   mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4||mobile&&nav.deviceMemory===undefined;
- return {mobile,weak,weakDesktop,constrained:mobile||weakDesktop,renderer:typeof rendererString==='string'&&rendererString?rendererString.slice(0,256):null,pixels,webgpu:!!nav.gpu,maxTextureSize:Number.isFinite(maxTextureSize)&&maxTextureSize>0?maxTextureSize:Infinity,dpr};
+ return {mobile,weak,weakDesktop,software,constrained:mobile||weakDesktop,renderer:typeof rendererString==='string'&&rendererString?rendererString.slice(0,256):null,pixels,webgpu:!!nav.gpu,maxTextureSize:Number.isFinite(maxTextureSize)&&maxTextureSize>0?maxTextureSize:Infinity,dpr};
 }
 const device=deviceProfile(),mobile=device.mobile;
 const resolution=[1,.85,.75,.65];
@@ -996,9 +1008,13 @@ function createBaseTextureScheduler({load,queue,cancelQueue,onFinalFailure,maxAt
   else if(tier==='planet')enqueue(e,BASE_TEX_PRIORITY.planet,'planet');
   return e.state;
  }
- function trigger(key,reason='approach'){
+ function trigger(key,reason='approach',priority){
   const e=entries.get(key);if(!e||(e.state!=='deferred'&&e.state!=='evicted'))return false;
-  enqueue(e,BASE_TEX_PRIORITY.approach,reason);return true;
+  /* moon237: caller may raise a deferred first-need map (Sun/Moon
+   * in Simulation) to upfront priority so the launch-asset gate /
+   * texture hold cannot starve it for the whole flight; default
+   * approach priority unchanged for every other body. */
+  enqueue(e,Number.isFinite(priority)?priority:BASE_TEX_PRIORITY.approach,reason);return true;
  }
  /* Memory residency: a loaded base map the current mode cannot see
     (observatory-only bodies while standing at the Earth pad / flying)
@@ -1777,7 +1793,7 @@ const renderGuard100=(()=>{
  try{install(root.THREE);}catch(e){}
  return guard;
 })();
-const api={createGovernor,governorStorageKey,configure,deviceProfile,integratedGPU,mobile,renderGuard100,get constrained(){return !!device.constrained;},get weakDesktop(){return !!device.weakDesktop;},PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createResolutionGovernor,createGPUFrameGate,controller,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,createSharedTextureRegistry,sharedTextures,sharedTextureKey,renderTargetBytes,shadowMapBytes,cpuImageBytes,transmissionTargetBytes,drawingBufferBytes,refractionScale,backingExtraBytes,shaderSourceBytes,cpuRetainedExtraBytes,REFRACTION_MAX_PIXELS193,RT_MAX_PIXELS195,rtResidencyFactor195,rtBudget195,shadowSize195,refractionScale195,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires,opts)=>textures.request(start,priority,opts),cancelTexture:key=>textures.cancel(key),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites,pendingWriteKeys:pendingWriteKeys.size},terrainWorker:{queued:workerQueue.length,inFlight:workerInFlight.size,pending:workerQueue.length+workerInFlight.size,maxPending:maxWorkerPending,maxInFlight:maxWorkerInFlight,mainDecodePending,maxMainDecodePending,mainDecodeTimeouts:metrics.mainDecodeTimeouts,brokenUntil:workerBrokenUntil||null},mobile}),
+const api={createGovernor,governorStorageKey,configure,deviceProfile,integratedGPU,softwareGPU,mobile,renderGuard100,get constrained(){return !!device.constrained;},get weakDesktop(){return !!device.weakDesktop;},PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createResolutionGovernor,createGPUFrameGate,controller,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,createSharedTextureRegistry,sharedTextures,sharedTextureKey,renderTargetBytes,shadowMapBytes,cpuImageBytes,transmissionTargetBytes,drawingBufferBytes,refractionScale,backingExtraBytes,shaderSourceBytes,cpuRetainedExtraBytes,REFRACTION_MAX_PIXELS193,RT_MAX_PIXELS195,rtResidencyFactor195,rtBudget195,shadowSize195,refractionScale195,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires,opts)=>textures.request(start,priority,opts),cancelTexture:key=>textures.cancel(key),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites,pendingWriteKeys:pendingWriteKeys.size},terrainWorker:{queued:workerQueue.length,inFlight:workerInFlight.size,pending:workerQueue.length+workerInFlight.size,maxPending:maxWorkerPending,maxInFlight:maxWorkerInFlight,mainDecodePending,maxMainDecodePending,mainDecodeTimeouts:metrics.mainDecodeTimeouts,brokenUntil:workerBrokenUntil||null},mobile}),
 /* deep-local-81: shader/shadow/warmup/pose in universe-runtime-flight.js (Simulation only). */
 _registerFlight(factory){Object.assign(api,factory());return api;}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
