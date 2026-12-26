@@ -26,7 +26,10 @@ function state(s){
  const v=Math.abs(s.waterMotion?.initialVerticalSpeedMps??s.impactVerticalMps??s.contactSpeedMps??s.contact?.speedMps??0);
  const q=Math.max(0,s.qPa??s.q??s.canopy?.qPa??0);
  return {count,age,water,contact,collapse,main,q,v,area,pressure,east,north,
-  radius:(main?16.45:3.14)*Math.sqrt(area*pressure),time:s.t??0,
+  /* visual229c: main radius = CdA canopy D/2 (27.8/2=13.9, entry226
+   * CANOPY_DIAMETER_M), was 18% oversize vs drag area;
+   * drogue 6.3/2=3.15. Radius follows reefed area, not a pose. */
+  radius:((main?(root.UniverseEntryAero?.CANOPY_DIAMETER_M?.main??27.8):(root.UniverseEntryAero?.CANOPY_DIAMETER_M?.drogue??6.3))/2)*Math.sqrt(area*pressure),time:s.t??0,
   mass:s.massKg||s.entryMassKg||9500,slack:clamp(Math.max(s.canopy?.lineSlack||0,collapse))};
 }
 const sectors=64,rows=13,lines=16,sections=8;
@@ -57,7 +60,7 @@ function create(T,body,origin,height){
  pos.setUsage(T.DynamicDrawUsage);line.setUsage(T.DynamicDrawUsage);
  fabric.setAttribute('position',pos);fabric.setAttribute('color',color);fabric.setIndex(index);
  cords.setAttribute('position',line);
- const cloth=new T.Mesh(fabric,new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide}));
+ const cloth=new T.Mesh(fabric,new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide,envMapIntensity:.35})); /* visual229c day-side: env 1 blew white gores / tinted shade navy; sun+fill own it */
  const strings=new T.LineSegments(cords,new T.LineBasicMaterial({color:0xdad4bc,opacity:.67,transparent:true,depthWrite:false}));
  cloth.name='Reefed recovery fabric';strings.name='Suspension lines';
  const objects=[cloth,strings];
@@ -194,9 +197,15 @@ function create(T,body,origin,height){
   const lineLength=h.main?42:13;
   const taut=clamp(.28+load*.97),lift=lineLength*taut;
   for(let k=0;k<h.count;k++){
-   const a=TAU*(k+.125)/h.count,ex=Math.cos(a),ez=Math.sin(a);
+   /* integrate229 drogue pose: fixed 4 slots — drogues fly slots
+    * 0/2 and continue as mains there; slots 1/3 mortar in over
+    * the first 15% of main reef instead of popping in full-size
+    * at a jumped angle (count-based angle moved every canopy). */
+   const slot=h.main?k:k*2;
+   const mortar=h.main&&slot%2===1?clamp(h.area/.15):1;
+   const a=TAU*(slot+.125)/4,ex=Math.cos(a),ez=Math.sin(a);
    const flutter=Math.sin(t*2.2+k*5.5);
-   const radius=r*(1+.027*flutter*drag)*(1-.54*c);
+   const radius=r*mortar*(1+.027*flutter*drag)*(1-.54*c);
    const width=radius*1.49+1.3+lift*.36*c;
    const x=ex*width+Math.sin(t*.72+k)*lift*.055*open+clamp(h.east*.3,-4,4);
    const z=ez*width+Math.cos(t*.61+k)*lift*.05*open-clamp(h.north*.3,-4,4);

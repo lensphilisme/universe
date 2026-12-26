@@ -1184,7 +1184,7 @@ function apply(T,booster,upper,stage2,options={}){
     if(m.normalMap)m.normalScale?.setScalar(.08); /*226 cracked-panel stipple off*/
    }
    if(kind==='ceramic'&&part==='dragon'&&region!=='trunk'){m.color.set(0x17191b);m.map=null;m.normalMap=null;m.roughnessMap=null;m.roughness=.92;m.envMapIntensity=.06;m.side=0;if('specularIntensity'in m)m.specularIntensity=.15;} /*226 recess/inner plastic was grey stippled cracked cards; black smooth composite*/
-   if(kind==='hatch'){if(part==='dragon'){m.color.multiplyScalar(.30);m.map=null;m.normalMap=null;}m.envMapIntensity=.12; /*226*/m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;} /*218 hatch surround*/
+   if(kind==='hatch'){if(part==='dragon'){m.color.multiplyScalar(.18);m.map=null;m.normalMap=null;}m.envMapIntensity=.08; /*226, visual229c pale hatch-liner triangle by X -> black recess, whole black/white */m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;} /*218 hatch surround*/
    if(kind==='tank'){m.envMapIntensity=.27;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.20);}
    if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}
    if(kind==='tank'||kind==='ceramic'||kind==='weld'){

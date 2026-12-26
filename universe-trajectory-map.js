@@ -12,8 +12,11 @@
  * Moon vectors, computed plane angle, parking-orbit speed). The
  * drawing is a labelled schematic — distances are compressed to
  * fit a phone panel; the angles, directions and costs are real.
- * Arrival epoch uses the guidance estimate already proven in
- * app.js (46 sim-days departure); it is labelled as an estimate.
+ * Arrival epoch uses the guidance estimate (46 sim-days,
+ * moon229: flown capture ranged ~18-67 d by epoch/phasing,
+ * splash ~29-82 d — a range, not a promise; the solver's
+ * ~12 d Hohmann missionDays in app.js is NOT the flown
+ * phasing duration). Labelled as an estimate wherever drawn.
  * This file is loaded only by simulation.html (excluded from
  * observation.html via its manifest) — no Observation leak.
  */
@@ -26,7 +29,9 @@
   var D2R = Math.PI / 180;
   /* deep-local-159 spine constants single-sourced. */
   var SPINE_C = (typeof globalThis !== 'undefined' && globalThis.UniverseSpine) ? globalThis.UniverseSpine.CONSTANTS : (typeof require === 'function' ? require('./universe-spine.js').CONSTANTS : null);
-  var GUIDANCE_ESTIMATE_DAYS = 46; /* proven departure, app.js comment */
+  var GUIDANCE_ESTIMATE_DAYS = 46; /* median-ish capture est; see range */
+  var GUIDANCE_ESTIMATE_RANGE_DAYS = [18, 67]; /* moon229 flown capture range */
+  var MISSION_ESTIMATE_RANGE_DAYS = [29, 82]; /* moon229 flown splash range */
 
   /* Screen projection, north-pole top view. Inertial frame: Y is
    * Earth's north pole, equatorial plane is XZ. Viewed from +Y
@@ -222,7 +227,7 @@
     ctx.beginPath(); ctx.arc(moonArr[0], moonArr[1], 8, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#9ca3af';
     ctx.beginPath(); ctx.arc(moonArr[0] - 3, moonArr[1] - 2, 2, 0, Math.PI * 2); ctx.fill();
-    label(ctx, 'Moon at arrival', moonArr[0], moonArr[1] - 14, '#e5e7eb');
+    label(ctx, 'Moon at arrival (est. ~' + GUIDANCE_ESTIMATE_DAYS + ' d)', moonArr[0], moonArr[1] - 14, '#e5e7eb'); /* moon229 duration is an estimate range */
 
     /* Verdict at ship end point */
     if (g.intercept) {
@@ -319,24 +324,46 @@
    * not capture/return, or already returning, read INTERCEPT.
    * One verdict law: Moon state, captured, returning, fuel
    * reach, round-trip dv margin, plane — in that order. */
-  function remainingRequiredMps(phase,total){ /* deep-local-128 phase-aware remaining price */
+  function remainingRequiredMps(phase,total,upperStageTli){ /* deep-local-128/229 phase-true remaining Dragon price (est) */
     if(total==null)return null; var ph=String(phase||'pad');
+    /* moon229: return-wait/TEI need ~270-340 m/s TEI + MCC,
+     * but the return- prefix cap (100) shadowed the 350
+     * branch, so a 150 m/s ship read fuel-OK in lunar orbit.
+     * Arrival still owes capture (~270) + TEI (~340). */
+    if(ph==='return-wait'||ph==='return-tei-armed'||ph==='return-tei')return Math.min(total,380);
+    if(ph==='return-transfer'||ph==='return-deorbit')return Math.min(total,250);
     if(ph.indexOf('return-')===0||ph==='earth-entry')return Math.min(total,100);
-    if(ph==='lunar-orbit'||ph==='arrival'||ph==='lunar-circularise'||ph==='return-wait')return Math.min(total,350);
-    if(ph==='departure'||ph==='phasing'||ph==='final'||ph==='transfer'||ph==='phase-adjust')return Math.min(total,950);
+    if(ph==='lunar-orbit')return Math.min(total,380);
+    if(ph==='arrival')return Math.min(total,650);
+    if(ph==='lunar-circularise')return Math.min(total,950);
+    if(ph==='transfer')return Math.min(total,650);
+    if(ph==='final')return Math.min(total,800);
+    if(ph==='departure'||ph==='phasing'||ph==='phase-adjust')return Math.min(total,950);
+    /* moon229 settings Heavy kit1683/reserve18: stage 2 flies
+     * TLI (~3,132 m/s), Dragon owes phasing+capture+TEI
+     * (~950). Pricing Dragon dv (~997) against the 4,082
+     * total read FUEL SHORT / margin -3,085 at TLI wait.
+     * upperStageTli input lets the pad caller say so; the
+     * tli phases themselves are unambiguous. */
+    if(ph==='upper-stage-tli-wait'||ph==='upper-stage-tli'||upperStageTli)return Math.min(total,950);
     return total; }
   function plannerVerdict(o) {
     var inp = (o && typeof o === 'object') ? o : {};
     var phase = typeof inp.phase === 'string' ? inp.phase : 'pad';
     var planeDeg = planeDegOf(inp.planeDeg);
     var dvAvail = typeof inp.dvAvailableMps === 'number' && Number.isFinite(inp.dvAvailableMps) ? Math.max(0, inp.dvAvailableMps) : null;
-    var dvReqTotal = typeof inp.dvRequiredMps === 'number' && Number.isFinite(inp.dvRequiredMps) && inp.dvRequiredMps > 0 ? inp.dvRequiredMps : null; var dvReq = remainingRequiredMps(phase,dvReqTotal);
+    var dvReqTotal = typeof inp.dvRequiredMps === 'number' && Number.isFinite(inp.dvRequiredMps) && inp.dvRequiredMps > 0 ? inp.dvRequiredMps : null; var dvReq = remainingRequiredMps(phase,dvReqTotal,inp.upperStageTli);
     var margin = dvAvail != null && dvReq != null ? dvAvail - dvReq : (dvAvail!=null&&['departure','phasing','final','transfer','phase-adjust'].includes(phase)?dvAvail-950:null); /* deep-local-150 underway floor */
     var returning = phase.indexOf('return-') === 0 || phase === 'earth-entry';
     var verdict, intercept = false;
     if (!inp.moonValid) verdict = 'MISS — no Moon state';
-    else if (inp.captured) { verdict = 'IN LUNAR ORBIT'; intercept = true; }
+    /* moon229: return-wait read IN LUNAR ORBIT (captured set
+     * included it) and arrival (hyperbolic, not captured)
+     * did too. Returning wins; wait phases say waiting. */
+    else if (phase === 'return-wait' || phase === 'return-tei-armed')
+      verdict = 'RETURNING — waiting for TEI window';
     else if (returning) verdict = 'RETURNING — Earth entry ahead';
+    else if (inp.captured) { verdict = 'IN LUNAR ORBIT'; intercept = true; }
     else if (inp.fuelShort) verdict = 'FUEL SHORT — falls back';
     else if (margin != null && margin < 0) verdict = 'INSUFFICIENT Δv — cannot complete round trip';
     else if (planeDeg > 5) verdict = 'MISS — plane misaligned, no lunar orbit';
@@ -353,17 +380,18 @@
     var planeDeg = planeDegOf(inp.planeDeg);
     var phase = typeof inp.phase === 'string' && inp.phase ? inp.phase.slice(0, 64) : 'pad'; /* deep-local-98: unbounded phase string retained in pooled result */
     var moonValid = moonDistM > 0; /* deep-local-101 */
-    var captured = moonValid && (phase === 'lunar-orbit' || phase === 'arrival' ||
-      phase === 'lunar-circularise' || phase === 'return-wait');
+    var captured = moonValid && (phase === 'lunar-orbit' ||
+      phase === 'lunar-circularise'); /* moon229 arrival/return-wait are not captured */
     var parkingAltKm = typeof inp.parkingAltKm === 'number' && Number.isFinite(inp.parkingAltKm) && inp.parkingAltKm > 0
       ? Math.min(1e7, inp.parkingAltKm) : 200; /* deep-local-98: negative/huge alt echoed and priced 0 speed */
     var dvAvailableMps = typeof inp.dvAvailableMps === 'number' && Number.isFinite(inp.dvAvailableMps)
       ? Math.max(0, inp.dvAvailableMps) : null; /* deep-local-98/101: '' coerced to 0 and read FUEL SHORT */
     var apoKm = reachableApoKm(dvAvailableMps, parkingAltKm);
     var moonDistKm0 = moonDistM / 1000;
-    var shipDistKm0=inp.shipRel?Math.hypot(fin(inp.shipRel[0]),fin(inp.shipRel[1]),fin(inp.shipRel[2]))/1000:0; var underway=(phase==='departure'||phase==='phasing'||phase==='final'||phase==='transfer'||phase==='phase-adjust'); var fuelShort = !captured && !underway && dvAvailableMps != null && Math.max(apoKm,shipDistKm0) < moonDistKm0; /* deep-local-128 energy already bought counts */
+    var shipDistKm0=inp.shipRel?Math.hypot(fin(inp.shipRel[0]),fin(inp.shipRel[1]),fin(inp.shipRel[2]))/1000:0; var underway=(phase==='departure'||phase==='phasing'||phase==='final'||phase==='transfer'||phase==='phase-adjust'||phase==='upper-stage-tli-wait'||phase==='upper-stage-tli'||phase==='arrival'||phase==='lunar-orbit'||phase==='lunar-circularise'||phase.indexOf('return-')===0||phase==='earth-entry'||!!inp.upperStageTli); /* moon229 arrival/return energy already bought */ var fuelShort = !captured && !underway && dvAvailableMps != null && Math.max(apoKm,shipDistKm0) < moonDistKm0; /* deep-local-128/229 S2 TLI energy is not Dragon dv */
     var planner = plannerVerdict({ moonValid: moonValid, captured: captured,
       fuelShort: fuelShort, planeDeg: planeDeg, phase: phase,
+      upperStageTli: !!inp.upperStageTli,
       dvAvailableMps: dvAvailableMps, dvRequiredMps: inp.dvRequiredMps });
     var intercept = planner.intercept; /* deep-local-124 */
     var r = (out && typeof out === 'object') ? out : {};
@@ -540,6 +568,8 @@
 
   return {
     GUIDANCE_ESTIMATE_DAYS: GUIDANCE_ESTIMATE_DAYS,
+    GUIDANCE_ESTIMATE_RANGE_DAYS: GUIDANCE_ESTIMATE_RANGE_DAYS,
+    MISSION_ESTIMATE_RANGE_DAYS: MISSION_ESTIMATE_RANGE_DAYS,
     projectNorthPole: projectNorthPole,
     screenAngleDeg: screenAngleDeg,
     norm360: norm360,

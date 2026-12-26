@@ -303,9 +303,35 @@ function streams(g){
  if(entries.some(([,a])=>!a.array||!ArrayBuffer.isView(a.array)||a.array.length!==a.count*a.itemSize||a.isInterleavedBufferAttribute||a.isInstancedBufferAttribute||a.isGLBufferAttribute||a.isFloat16BufferAttribute))return null;
  return entries;
 }
+/* perf229: scan() signed every candidate mesh; thousands share one
+ * geometry (Heavy cores, repeated hardware) and streams() sorts
+ * attribute entries per mesh — scan was a 100+ ms hitch on the
+ * vehicle-switch frame. Cache per geometry, validated by index/
+ * attribute identity+version exactly like revision() below: a
+ * swapped or version-bumped stream re-signs, identical geometry
+ * signs once. Sampled values are read at sign time; in-place data
+ * edits without a version bump were already invisible to the
+ * sampled signature's contract (exactGeometry still proves bytes
+ * before any cross-geometry sharing). */
+const _sigCache229=new WeakMap();
 function signature(g){
- const a=streams(g);if(!a)return 'identity:'+g.uuid;
- return a.map(([name,v])=>{const data=v.array,n=data.length;return [name,v.itemSize,v.normalized,v.gpuType,data.constructor.name,n,data[0],data[Math.floor(n/3)],data[Math.floor(n*2/3)],data[n-1]].join(':');}).join('|');
+ const hit=_sigCache229.get(g);
+ if(hit){
+  if(hit.index!==g.index||hit.indexVersion!==(g.index?g.index.version:0))return signatureFresh229(g);
+  let n=0;for(const k in g.attributes){n++;const e=hit.byName[k];
+   if(!e||e.attr!==g.attributes[k]||e.version!==g.attributes[k].version)return signatureFresh229(g);}
+  if(n!==hit.count)return signatureFresh229(g);
+  return hit.sig;
+ }
+ return signatureFresh229(g);
+}
+function signatureFresh229(g){
+ const a=streams(g);
+ const sig=!a?'identity:'+g.uuid:a.map(([name,v])=>{const data=v.array,n=data.length;return [name,v.itemSize,v.normalized,v.gpuType,data.constructor.name,n,data[0],data[Math.floor(n/3)],data[Math.floor(n*2/3)],data[n-1]].join(':');}).join('|');
+ const byName={};let count=0;
+ for(const k in g.attributes){byName[k]={attr:g.attributes[k],version:g.attributes[k].version};count++;}
+ _sigCache229.set(g,{index:g.index,indexVersion:g.index?g.index.version:0,byName,count,sig});
+ return sig;
 }
 function exactGeometry(a,b){
  if(a===b)return true;
@@ -344,10 +370,27 @@ function hardwareFamily(o){
  familyCache.set(o.material,{raw:family,parsed});
  return parsed;
 }
-function candidate(o){
+const _excludedName229=/exhaust|flame|plume|smoke|water|deluge|cutaway|section|cabin|seat|console|window|hatch/i;
+function candidate(o,chainCache229){
  if(!root.LunxModel?.batchEligible(o)||o.isInstancedMesh||o.material.wireframe||o.material.vertexColors&&o.geometry.attributes.color?.itemSize===4)return false;
  // Any special visual ownership stays on the original draw path.
- let p=o,_pd=0;while(p&&_pd++<512){if(/exhaust|flame|plume|smoke|water|deluge|cutaway|section|cabin|seat|console|window|hatch/i.test(p.name||''))return false;p=p.parent;} /* deep-local-98 parent cycle */
+ // perf229: scan passes a per-scan memo — siblings share the whole
+ // ancestor chain, so the regex walk runs once per unique ancestor
+ // instead of once per candidate mesh. Scan-local only: a rename/
+ // reparent after scan is rechecked by prepare()'s dynamic rules.
+ if(chainCache229){
+  const chain=[];let p=o,_pd=0,result=false;
+  while(p&&_pd++<512){
+   const hit=chainCache229.get(p);
+   if(hit!==undefined){result=hit;break;}
+   chain.push(p);
+   if(_excludedName229.test(p.name||'')){result=true;break;}
+   p=p.parent;
+  }
+  for(const n of chain)chainCache229.set(n,result);
+  return !result;
+ }
+ let p=o,_pd=0;while(p&&_pd++<512){if(_excludedName229.test(p.name||''))return false;p=p.parent;} /* deep-local-98 parent cycle */
  return true;
 }
 // Each variant shares the authored vertex streams. A compact fourth
@@ -387,6 +430,14 @@ function create(T,scene,model,extraRoots){
   * booster's geometry/materials, batched with it so three cores do
   * not triple the draw calls. Identical parts group across cores. */
  const groups=[],hidden=[],matrix=new T.Matrix4(),inverse=new T.Matrix4();
+ /* perf229: prepare() re-propagated the WHOLE model+extraRoots
+  * matrix tree every frame (updateWorldMatrix98(model,true,true))
+  * although batching reads only group items' matrixWorld. The
+  * unique ancestor+item nodes are collected at scan, depth-sorted
+  * parent-before-child, and only those update per frame. A
+  * reparented item (separation) is detected by parent identity
+  * and falls back to the full propagation + rebuild that frame. */
+ let matrixNodes229=[],itemParents229=new Map();
  let stats={groups:0,eligible:0,active:0,instances:0,savedDraws:0,candidates:0,exactDuplicateGeometries:0,assemblyRoots:0},prepared=false;
  const ids=new WeakMap();let serial=0;
  function token(a){if(!ids.has(a))ids.set(a,++serial);return ids.get(a);}
@@ -425,9 +476,10 @@ function create(T,scene,model,extraRoots){
    if(part){stats.assemblyRoots++;roots.push(part);}
   }
   for(const part of extraRoots||[])if(part){stats.assemblyRoots++;roots.push(part);}
+  const chainCache229=new Map();
   for(const part of roots){
    walk98(part,o=>{
-    if(!candidate(o))return;stats.candidates++;
+    if(!candidate(o,chainCache229))return;stats.candidates++;
     const family=hardwareFamily(o);
     const k=[signature(o.geometry),family||o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
     if(!map.has(k))map.set(k,[]);
@@ -452,6 +504,22 @@ function create(T,scene,model,extraRoots){
    groups.push({items,mesh,proxy,family,source:o.geometry,used:[],sourceRevision:revision(o.geometry),pairs:new Map()});capacity+=items.length;
   }
   stats.groups=groups.length;stats.eligible=capacity;
+  rebuildMatrixNodes229();
+ }
+ function rebuildMatrixNodes229(){
+  const depth=new Map(),nodes=new Set();itemParents229=new Map();
+  const depthOf=n=>{let d=depth.get(n);if(d!==undefined)return d;
+   const chain=[];let p=n,_pd=0;
+   while(p&&_pd++<512&&depth.get(p)===undefined){chain.push(p);p=p.parent;}
+   let base=p?depth.get(p)+1:0;
+   for(let i=chain.length-1;i>=0;i--)depth.set(chain[i],base++);
+   return depth.get(n);};
+  for(const g of groups)for(const o of g.items){
+   itemParents229.set(o,o.parent||null);
+   let p=o,_pd=0;while(p&&_pd++<512){if(nodes.has(p))break;nodes.add(p);p=p.parent;}
+  }
+  matrixNodes229=[...nodes].sort((a,b)=>depthOf(a)-depthOf(b));
+  stats.matrixNodes=matrixNodes229.length;
  }
  function restore(){
   for(const o of hidden)o.visible=true;hidden.length=0;
@@ -465,9 +533,27 @@ function create(T,scene,model,extraRoots){
   try{
    // The application already updates live vehicle poses. Propagate
    // matrices once before gathering the current instance transforms.
-   updateWorldMatrix98(model,true,true);for(const r of extraRoots||[])updateWorldMatrix98(r,true,true);updateWorldMatrix98(scene,true,false);
+   let reparented229=false;
+   for(const g of groups){for(const o of g.items)if(itemParents229.get(o)!==(o.parent||null)){reparented229=true;break;}if(reparented229)break;}
+   if(reparented229){updateWorldMatrix98(model,true,true);for(const r of extraRoots||[])updateWorldMatrix98(r,true,true);rebuildMatrixNodes229();}
+   else for(const n of matrixNodes229)_worldMatrixNode98(n);
+   updateWorldMatrix98(scene,true,false);
    updateMatrixWorld98(camera);
    inverse.copy(scene.matrixWorld).invert();
+   const ie=inverse.elements;
+   const inverseIdentity229=ie[0]===1&&ie[5]===1&&ie[10]===1&&ie[15]===1&&ie[1]===0&&ie[2]===0&&ie[3]===0&&ie[4]===0&&ie[6]===0&&ie[7]===0&&ie[8]===0&&ie[9]===0&&ie[11]===0&&ie[12]===0&&ie[13]===0&&ie[14]===0;
+   /* perf229: ancestor visibility memoised per prepare — items
+    * share parents, the old visible() walked the full chain with
+    * a callback per item per frame. */
+   const visCache229=new Map(),matElig229=new Map(),geoElig229=new Map();
+   const visible229=o=>{
+    if(o.visible===false)return false;
+    const par=o.parent;if(!par)return true;
+    const hit=visCache229.get(par);if(hit!==undefined)return hit;
+    const chain=[];let p=par,_pd=0,result=true;
+    while(p&&_pd++<512){const h=visCache229.get(p);if(h!==undefined){result=h;break;}
+     chain.push(p);if(p.visible===false){result=false;break;}p=p.parent;}
+    for(const n of chain)visCache229.set(n,result);return result;};
    if(!shadows&&!frustumScratch){frustumScratch=new T.Frustum();projScratch=new T.Matrix4();}
    const frustum=!shadows?frustumScratch.setFromProjectionMatrix(projScratch.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
    for(const group of groups){
@@ -482,7 +568,7 @@ function create(T,scene,model,extraRoots){
     const reject=stats.rejected;
     let count=0;used.length=0;
     for(const o of items){
-     if(!visible(o)){reject.hidden++;continue;}
+     if(!visible229(o)){reject.hidden++;continue;}
      if(!o.layers.test(camera.layers)){reject.layer++;continue;}
      if(proxy?hardwareFamily(o)!==family:o.material!==mesh.material){reject.material++;continue;}
      if(!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!mesh.geometry.attributes.position?.array||mesh.geometry.index&&!mesh.geometry.index.array){reject.unavailable++;continue;}
@@ -496,7 +582,15 @@ function create(T,scene,model,extraRoots){
         swap to a partial draw range / multi-group layout (the
         exact-geometry proof below covers byte changes). */
      const om=o.material,og=o.geometry;
-     if(!om||Array.isArray(om)||om.transparent||om.transmission>0||om.alphaTest>0||om.isShaderMaterial||om.isRawShaderMaterial||om.wireframe||o.children?.length||o.morphTargetInfluences||o.customDepthMaterial||o.customDistanceMaterial||og.groups?.length>1||og.drawRange&&(og.drawRange.start!==0||og.drawRange.count<(og.index?.count??og.attributes.position?.count??0))){reject.ineligible++;continue;}
+     /* perf229: material/geometry eligibility memoised per prepare
+      * (shared across the group's items; rechecked next frame, so
+      * a governor transparency flip still lands within one frame).
+      * Object-local terms stay per item. */
+     let matOk229=om?matElig229.get(om):false;
+     if(matOk229===undefined){matOk229=!Array.isArray(om)&&!om.transparent&&!(om.transmission>0)&&!(om.alphaTest>0)&&!om.isShaderMaterial&&!om.isRawShaderMaterial&&!om.wireframe;matElig229.set(om,matOk229);}
+     let geoOk229=geoElig229.get(og);
+     if(geoOk229===undefined){geoOk229=!(og.groups?.length>1)&&!(og.drawRange&&(og.drawRange.start!==0||og.drawRange.count<(og.index?.count??og.attributes.position?.count??0)));geoElig229.set(og,geoOk229);}
+     if(!matOk229||!geoOk229||o.children?.length||o.morphTargetInfluences||o.customDepthMaterial||o.customDistanceMaterial){reject.ineligible++;continue;}
      if(o.geometry!==source){
       const current=revision(o.geometry);
       if(!sourceRevision||!current){reject.changed++;continue;}
@@ -510,13 +604,25 @@ function create(T,scene,model,extraRoots){
      }
      if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask){reject.flags++;continue;}
      if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o)){reject.frustum++;continue;}
-     matrix.copy(inverse).multiply(o.matrixWorld);
-     let finite=true;for(let ei=0;ei<16;ei++)if(!Number.isFinite(matrix.elements[ei])){finite=false;break;}
-     if(!(matrix.determinant()>0)||!finite){reject.transform++;continue;}
+     if(inverseIdentity229)matrix.copy(o.matrixWorld);else matrix.copy(inverse).multiply(o.matrixWorld);
+     const e=matrix.elements;
+     /* perf229: one sum replaces 16 Number.isFinite calls (the
+      * profiled prepare hot spot): any NaN/Inf element makes the
+      * sum non-finite; finite elements large enough to overflow
+      * the sum reject to the original path, never a wrong draw. */
+     const finite=Number.isFinite(e[0]+e[1]+e[2]+e[3]+e[4]+e[5]+e[6]+e[7]+e[8]+e[9]+e[10]+e[11]+e[12]+e[13]+e[14]+e[15]);
+     /* perf229: sign of determinant via column triple product
+      * (reuses the basis vectors the shear check needs) instead of
+      * Matrix4.determinant()'s full expansion, and sqrt-of-squares
+      * instead of Math.hypot's overflow-safe slow path. A basis
+      * large enough to overflow the squares is non-finite here and
+      * rejects to the original draw path, never a wrong instance. */
+     const det229=e[0]*(e[5]*e[10]-e[6]*e[9])-e[1]*(e[4]*e[10]-e[6]*e[8])+e[2]*(e[4]*e[9]-e[5]*e[8]);
+     if(!(det229>0)||!finite){reject.transform++;continue;}
      // Three's instanced normal transform assumes orthogonal basis vectors.
      // Nested nonuniform scales and rotations can introduce shear, which
      // requires the original mesh's inverse-transpose normal matrix.
-     const e=matrix.elements,x=Math.hypot(e[0],e[1],e[2]),y=Math.hypot(e[4],e[5],e[6]),z=Math.hypot(e[8],e[9],e[10]);
+     const x=Math.sqrt(e[0]*e[0]+e[1]*e[1]+e[2]*e[2]),y=Math.sqrt(e[4]*e[4]+e[5]*e[5]+e[6]*e[6]),z=Math.sqrt(e[8]*e[8]+e[9]*e[9]+e[10]*e[10]);
      if(!(x>0&&y>0&&z>0)||Math.abs(e[0]*e[4]+e[1]*e[5]+e[2]*e[6])>1e-6*x*y||Math.abs(e[0]*e[8]+e[1]*e[9]+e[2]*e[10])>1e-6*x*z||Math.abs(e[4]*e[8]+e[5]*e[9]+e[6]*e[10])>1e-6*y*z){reject.shear++;continue;}
      if(proxy){
       const m=o.material;

@@ -165,6 +165,30 @@ function stepComponentAssemblies(s,dt,points){
  const contact=!!(rv?.surfaceContact||(air&&air.id==='earth'&&air.h<=0&&air.speed<=15));
  const capsuleOrientation=rv?.phase==='drogue'||rv?.phase==='main'?'axial':
   air&&air.speed>500&&descending?'shield':'axial';
+ /* integrate229 daylight/AoA producer (visual229c gap): the
+  * return visual's earthshine fill stayed at night level in
+  * daylight because no snapshot carried daylight01/sunDotUp,
+  * and AoA/orientation were hardcoded shield/12 downstream.
+  * Sun direction from the gravity points when present (sun and
+  * earth centres), else heliocentric state (Sun ~origin);
+  * up is the air radial. Pure function of live state. */
+ if(rv){
+  rv.orientation=contact?'axial':capsuleOrientation;
+  rv.aoaDeg=contact?0:capsuleOrientation==='shield'?12:8;
+  let _sunDir=null;
+  if(Array.isArray(points)){
+   const _sp=points.find(b=>b?.id==='sun'&&b.p),_ep=points.find(b=>b?.id==='earth'&&b.p);
+   if(_sp&&_ep)_sunDir=[_sp.p[0]-_ep.p[0],_sp.p[1]-_ep.p[1],_sp.p[2]-_ep.p[2]];
+  }
+  if(!_sunDir&&Array.isArray(s.p)&&Math.hypot(s.p[0],s.p[1],s.p[2])>1e10)
+   _sunDir=[-s.p[0],-s.p[1],-s.p[2]];
+  if(_sunDir&&air?.up){
+   const _sl=Math.hypot(_sunDir[0],_sunDir[1],_sunDir[2])||1;
+   rv.sunDotUp=Math.max(-1,Math.min(1,
+    (_sunDir[0]*air.up[0]+_sunDir[1]*air.up[1]+_sunDir[2]*air.up[2])/_sl));
+   rv.daylight01=Math.max(0,Math.min(1,(rv.sunDotUp+.12)/.35));
+  }
+ }
  Components.stepAssembly(box.capsule,
   _envFromAir(s,air,capsuleOrientation,
    capsuleOrientation==='shield'?12:8,contact),dt);
@@ -1958,8 +1982,15 @@ function predictEarthReturnInto(s,earth,moon,dv,opts,out,sharedPred){
    * round-trip proofs, search ~3x cheaper. */
   const dt=r<3e7?20:stage==='burn'&&rM<2e7?10:rM<2e7?20:rM<8e7?90:180;
   thrustMag=0;
-  if(stage==='burn'&&fuel>0&&burned<Math.abs(dv)){
-   const full=effectiveThrustN(prop)/(prop.dryKg+fuel); /* moon213 */
+  /* moon229 priceBurn: pricing a needed correction must not
+   * collapse when the tank cannot afford it (dry needed read
+   * 1.06 vs 23.64 m/s at 60 kg; dry shallow trim read
+   * needed 0 / affordable=true outside the corridor).
+   * Price the finite burn at current mass; affordability is
+   * compared against avail afterwards. Flown predictions
+   * (no priceBurn) keep the real fuel gate exactly. */
+  if(stage==='burn'&&(fuel>0||(opts&&opts.priceBurn))&&burned<Math.abs(dv)){
+   const full=effectiveThrustN(prop)/((Number.isFinite(prop.dryKg)&&prop.dryKg>0?prop.dryKg:10487)+Math.max(0,Number.isFinite(fuel)?fuel:0)); /* moon213/229 */
    const use=Math.min(dt,(Math.abs(dv)-burned)/full);
    thrustMag=full*use/dt; /* partial final step, exact dv */
    burned+=full*use;fuel=Math.max(0,fuel-mdot*use);
@@ -2002,11 +2033,12 @@ function predictEarthReturn(s,earth,moon,dv,opts){
 const _retPlanScr=_makeReturnPred(),_retPlanScr2=_makeReturnPred();
 function returnCorrectionPlan(s,earth,moon,moonPred){
  const prop=s.propulsion;
- const avail=(Number.isFinite(prop.ispS)&&prop.ispS>0?prop.ispS:300)*G0*
-  Math.log((prop.dryKg+Math.max(0,prop.fuelKg))/prop.dryKg);
+ /* moon229: availDvMps sanitises dry/fuel (NaN fuel read
+  * avail/dv NaN, G6); needed is priced priceBurn below. */
+ const avail=availDvMps(prop,prop.fuelKg);
  const predOf=(vec,scr)=>{
   const dv=Math.hypot(vec[0],vec[1],vec[2]);
-  const opts={horizonS:18*86400};
+  const opts={horizonS:18*86400,priceBurn:true}; /* moon229 needed-price, see predictor */
   if(dv>1e-9)opts.burnVec=[vec[0]/dv,vec[1]/dv,vec[2]/dv];
   const p=predictEarthReturnInto(s,earth,moon,dv,opts,scr,moonPred);
   return {moonImpact:!!p.moonImpact,perigeeAltM:p.perigeeAltM,
@@ -2045,9 +2077,14 @@ function returnCorrectionPlan(s,earth,moon,moonPred){
    if(g<-6.3)lo=dv;else hi=dv;
    if(p.gammaDeg!==null&&Math.abs(p.gammaDeg+6.3)<bestErr){
     bestErr=Math.abs(p.gammaDeg+6.3);bestDv=dv;}}
-  const pred=gammaOf(bestDv);
-  plan.vec=vHat.map(x=>x*bestDv);
-  plan.dvMps=Math.abs(bestDv);plan.neededMps=plan.dvMps;
+  /* moon229: needed priced priceBurn; flown dv scales to
+   * what is aboard (reserve withheld), like Newton branch. */
+  plan.neededMps=Math.abs(bestDv);
+  const _useDv=plan.neededMps<=Math.max(0,avail-5)?bestDv:
+   Math.sign(bestDv)*Math.max(0,avail-5);
+  const pred=gammaOf(_useDv);
+  plan.vec=vHat.map(x=>x*_useDv);
+  plan.dvMps=Math.abs(_useDv);
   plan.perigeeKm=pred.perigeeAltM/1000;
   plan.gammaDeg=pred.gammaDeg;plan.etaS=pred.t;
   plan.affordable=plan.neededMps<=Math.max(0,avail-5);
@@ -3651,11 +3688,29 @@ function upperStageTliCmd(s,earth,moon){
   return _cmdUnitScaled(vVec,1e6); /* prograde, physics caps at MVac */
  }
  prop.guidancePhase='upper-stage-tli-wait';prop._tliBurning=false;
+ /* moon229 daylight/duration diagnostic: a daylight launch
+  * at plane 53.5deg waited ~10 d in parking for plane<=35,
+  * then phasing stalled (moon220) — that wait/stall was
+  * silent in guidance. Price it: plane-wait est at the
+  * solver's 1.8 deg/day, phasing align dv at apoapsis
+  * speed ~530 m/s. No burn/gate change; warn-and-allow. */
+ if(planeDeg>5){
+  const _waitD=planeDeg>35?(planeDeg-35)/1.8:0;
+  const _alignDv=2*530*Math.sin(Math.min(planeDeg,35)*Math.PI/360);
+  prop._tliWaitWarning='Moon plane '+planeDeg.toFixed(1)+'° > 5° feasible — '+
+   (_waitD>0?'TLI waits ~'+_waitD.toFixed(0)+' d in parking for plane ≤35° (est), then ':'')+
+   'phasing alignment ~'+Math.round(_alignDv)+' m/s may stall at the apoapsis '+
+   'off-plane floor; no proven capture from this plane (daylight does not '+
+   'make it feasible; physics decides)';
+  us.waitWarning=prop._tliWaitWarning;us.tliWaitDaysEst=_waitD;
+ }else{prop._tliWaitWarning=null;us.waitWarning=null;us.tliWaitDaysEst=0;}
  const perigeeSide=e<0.1||dot(rVec,eVec)>0;
  const vr=dot(rVec,vVec)/r;
  if(planeDeg<=35&&nodeArc&&perigeeSide&&Math.abs(vr)<600&&
     rPeri>bodies.earth[0]+100000&&us.fuelKg>0.5){
   prop.guidancePhase='upper-stage-tli';us.ignitionAtS=s.elapsed;
+  /* moon229: keep _tliWaitWarning latched through phasing —
+   * ignition at plane<=35 does not make capture proven. */
   us.ignitionPlaneDeg=planeDeg;prop._tliBurning=true;
   return _cmdUnitScaled(vVec,1e6);
  }
@@ -3866,7 +3921,17 @@ function finitePropulsionCmd(s,target,points){
       return startReturnCorrection(s,plan);}
     if(shipMoonDist>5e7)return _cmdZero();
     return _cmdUnitScaled(vVec,-1e6);}
-   if(periAlt<40000){prop.guidancePhase='return-coast';return _cmdZero();} /* deep-local-45 steeper deorbit: shallow gamma heat-soaked shield to 90% capacity */
+   if(periAlt<40000){prop._returnWarning=null;prop.guidancePhase='return-coast';return _cmdZero();} /* deep-local-45 steeper deorbit: shallow gamma heat-soaked shield to 90% capacity */
+   /* moon229 G5: deorbit short-fuel was silent. Price the
+    * apoapsis perigee-drop (vis-viva, target perigee 40 km
+    * alt) against avail; warn-and-allow, burn unchanged. */
+   {const _ra=Math.max(r,rApo),_rpT=bodies.earth[0]+40000,
+     _vApo=Math.sqrt(Math.max(0,mu*(2/_ra-1/Math.max(1,a)))),
+     _vTgt=Math.sqrt(Math.max(0,mu*(2/_ra-2/(_ra+_rpT)))),
+     _need=Math.max(0,_vApo-_vTgt),_avail=availDvMps(prop,prop.fuelKg);
+    prop._returnWarning=_need>_avail?
+     'Return deorbit needs ~'+Math.round(_need)+' m/s at apoapsis, available '+
+     Math.round(_avail)+' m/s — burning what is aboard; physics decides.':null;}
    if(vr<200)return _cmdUnitScaled(vVec,-1e6);
    return _cmdZero();
   }
