@@ -582,7 +582,17 @@ void main(){
     speedMps:snapshot.speedRel,heatWm2:snapshot.heatWm2,qPa:snapshot.qPa,
     altitudeM:snapshot.altitude,aoaDeg:12,orientation:'shield',
     shieldRemaining:snapshot.shieldRemaining}):null);
-  u.glow.value=_ea?clamp(_ea.shockGlow):clamp(snapshot?.glow||0);
+  /* Return continuity: rendered glow slews in real time toward the
+   * flux/speed target (EntryAero.glowSlew). Solver catch-up bursts
+   * and warp jumps move tens of sim-seconds between painted frames;
+   * assigning the target directly popped the fire on at full
+   * strength after a stuck frame (owner 201). Inactive/reset clears
+   * instantly so no fire can ride back to the pad. */
+  const _now=(typeof performance!=='undefined'?performance.now():Date.now());const _dt=Math.min(.05,Math.max(0,(_now-(set._lastMs??_now))/1000));set._lastMs=_now;
+  const _glowTarget=_ea?clamp(_ea.shockGlow):clamp(snapshot?.glow||0);
+  u.glow.value=!active?0:root.UniverseEntryAero?.glowSlew?
+   root.UniverseEntryAero.glowSlew(u.glow.value,_glowTarget,_dt):_glowTarget;
+  set._glowTarget=_glowTarget;
   u.enthalpy.value=clamp(_ea?_ea.enthalpy:((snapshot?.speedRel||0)-7000)/4500);
   set._entryAero=_ea;
   // The source shield is replaced by geometric segments at failure.
@@ -590,7 +600,7 @@ void main(){
   u.loss.value=broken?0:loss;u.mode.value=active?1:0;
   if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.30));plasmaMat.opacity=1-Math.exp(-u.glow.value*u.glow.value*1.6);}
   /* batch130 flow clock integrates real dt (sim t strobes at warp); constrained ceiling 24 steps */
-  const _now=(typeof performance!=='undefined'?performance.now():Date.now());const _dt=Math.min(.05,Math.max(0,(_now-(set._lastMs??_now))/1000));set._lastMs=_now;if(active&&u.glow.value>.01)clock.value+=_dt*(2+6*u.glow.value);
+  if(active&&u.glow.value>.01)clock.value+=_dt*(2+6*u.glow.value);
   const quality=root.UniverseRuntime?.quality()?.name;volumeQuality.value=Math.min(quality==='low'?20:quality==='balanced'?32:48,root.UniverseRuntime?.constrained?24:48);
   const phys=snapshot?.debris?.fragments||null;let fragHeat=0;
   if(broken&&phys)for(const pf of phys)fragHeat=Math.max(fragHeat,pf.phase==='falling'?clamp(pf.glow||0):wakeStrength(clamp(pf.glow||0),age,1));
@@ -680,7 +690,7 @@ void main(){
  /* deep-local-159 pad-settle warmup set: plasma volume/shell, wakes,
   * fine debris and every return-weathering clone mesh. */
  const precompileObjects=[plasma,fire198.halo,wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o)]; /*161*/
- return {set,report,section,body,draco,capsuleCenter,precompileObjects,reset:()=>set(null)};
+ return {set,report,section,body,draco,capsuleCenter,precompileObjects,glowValue:()=>u.glow.value,reset:()=>set(null)};
 }
 /*198fire selective emissive bloom: ONE additive halo sprite (128px
  * canvas, 64KiB GPU) centred on the shield. depthTest on: capsule

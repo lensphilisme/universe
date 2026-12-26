@@ -129,6 +129,8 @@ test('Moon round trip: capture, one orbit, TEI window, Earth entry', () => {
   assert.ok(s.propulsion.usedDeltaVMps > 3800 &&
     s.propulsion.usedDeltaVMps < 4200,
     `total delta-v ${Math.round(s.propulsion.usedDeltaVMps)} m/s`);
-  assert.match(app, /Moon ROUND TRIP/);
-  assert.match(app, /kit 24,938 kg \+ 2,562 kg onboard = 27,500 kg total · lunar shield · Heavy reserve 30 t\/core/);
+  /* moon210: old app.js 'Moon ROUND TRIP' copy is gone; the
+   * browser path selects upper-stage TLI by kit declaration
+   * (universe-vehicles selector, moon205). */
+  assert.doesNotMatch(app, /Moon ROUND TRIP/);
 });

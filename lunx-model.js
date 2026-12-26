@@ -1426,7 +1426,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  function pose(state){
   lightBudget.assert(); /* moon205: count never changes mid-flight */
   const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
-  const fraction=clipFractions({returnSnap:snapshot})[clip.name],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
+  const fraction=clipFractions({returnSnap:snapshot})[clip.name],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0&&!(visual.glowValue?.()>.01); /* return continuity: slewed glow must decay through set(), cold cache must not freeze it on */
   // The same cold capsule geometry is reused across all vacuum frames.
   // Do not repeatedly evaluate thermal shaders, clips and transforms.
   if(clean&&poseKey==='cold')return {...visual.report(),variant,clip:clip.name,clipFraction:0,drogueFraction:0,mainFraction:0};
@@ -2871,7 +2871,7 @@ function flownPose(state){
  upper.quaternion.copy(authoredUpperQ);upper.scale.copy(authoredUpperS);
  for(const [n,a] of Object.entries(actions))if(a&&a!==flownClip&&a!==flownNoseClip&&a!==flownHatchClip)a.enabled=false;
  const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
- const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
+ const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0&&!(returnVisual.glowValue?.()>.01); /* return continuity: slewed glow decay, see loadPhysicalReturn */
  if(!flownNoseReset||['entry','drogue','main','impact','sea-level-contact'].includes(snapshot.phase)){flownNoseReset=true;for(const c of [flownNoseClip,flownHatchClip])if(c){c.enabled=true;c.play();c.paused=true;c.time=0;}mixer.update(0);}
  if(clean&&flownPoseKey==='cold')return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
  flownPoseKey=clean?'cold':null;

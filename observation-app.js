@@ -6569,18 +6569,29 @@ function surfSkyCompute(cfg,ms){
      var _up=new THREE.Vector3(Math.cos(_la)*Math.cos(_lo),Math.sin(_la),-Math.cos(_la)*Math.sin(_lo)).applyQuaternion(_q);
      eclipseF=shadowFactorAtKm(_centre.map((v,i)=>v+_up.getComponent(i)*_rad),cfg.id);}}catch(e){}
    sky.eclipseFactor=eclipseF;rep.sun.eclipseFactor=+eclipseF.toFixed(4);
+
+
+
+
+
+
+
+
+
+   var eclipseGate=1-(1-eclipseF)*s01((aa.altDeg+2)/4);
+   sky.eclipseGate=eclipseGate;rep.sun.eclipseGate=+eclipseGate.toFixed(4);
    if(sky.sunLight)sky.sunLight.color.set(cfg.sunCol||0xfff3d6);
    if(sky.sunLight&&!S.flight.launchActive){
     sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
     sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3)*eclipseF;
 
 
-    const bounce=(airless?(aa.altDeg>0?.035:.0006):(.002+.998*s01((aa.altDeg+16)/24)))*(.05+.95*eclipseF);
+    const bounce=(airless?(aa.altDeg>0?.035:.0006):(.002+.998*s01((aa.altDeg+16)/24)))*(.05+.95*eclipseGate);
     sky.hemiLight.intensity=sky.hemiBase*bounce;sky.ambientLight.intensity=sky.ambBase*bounce;
    }else if(sky.sunLight){
     sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
     sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3)*eclipseF;
-    const bounce=(.16+.84*s01((aa.altDeg+12)/20))  *(.05+.95*eclipseF);
+    const bounce=(.16+.84*s01((aa.altDeg+12)/20))  *(.05+.95*eclipseGate);
     sky.hemiLight.intensity=sky.hemiBase*bounce;sky.ambientLight.intensity=sky.ambBase*bounce;
    }
    if(g.userData.launch&&g.userData.launch.lunxSky)g.userData.launch.lunxSky.material.uniforms.sun.value.copy(sd);
@@ -6589,7 +6600,7 @@ function surfSkyCompute(cfg,ms){
 
 
 
-   if(sky.dome){sky.dome.material.uniforms.uSunDir.value.copy(sd);sky.dome.material.uniforms.uHalo.value=(sky.haloBase||0)*dayF*eclipseF;if(!S.flight.launchActive)sky.dome.material.uniforms.uDarken.value=(1-eclipseF)*0.92;
+   if(sky.dome){sky.dome.material.uniforms.uSunDir.value.copy(sd);sky.dome.material.uniforms.uHalo.value=(sky.haloBase||0)*dayF*eclipseGate;if(!S.flight.launchActive)sky.dome.material.uniforms.uDarken.value=(1-eclipseGate)*0.92;
 
 
 
@@ -6603,7 +6614,7 @@ function surfSkyCompute(cfg,ms){
      if(sky.sunHalo)sky.sunHalo.material.color.setRGB(tint.sun[0],tint.sun[1],tint.sun[2]);
     }else sunMat.color.setRGB(1,1,1);
    }
-   if(sky.sunHalo){sky.sunHalo.position.copy(sd.clone().multiplyScalar(9600)).add(worldCamera.position);var _hs=sc*2.5;sky.sunHalo.scale.set(_hs,_hs,1);sky.sunHalo.visible=sunVis;sky.sunHalo.material.opacity=(sky.haloBase||0)*0.4*dayF*eclipseF*(cfg.id==='mars'?1-0.95*s01((12-aa.altDeg)/12):1);}
+   if(sky.sunHalo){sky.sunHalo.position.copy(sd.clone().multiplyScalar(9600)).add(worldCamera.position);var _hs=sc*2.5;sky.sunHalo.scale.set(_hs,_hs,1);sky.sunHalo.visible=sunVis;sky.sunHalo.material.opacity=(sky.haloBase||0)*0.4*dayF*eclipseGate*(cfg.id==='mars'?1-0.95*s01((12-aa.altDeg)/12):1);}
 
 
 
@@ -8158,7 +8169,7 @@ var destinationCabinCamera=function(){return false};
 function renderDestinationFrame(){
  if(!S.view.destinationView)return false;
  selectWorldKind('destination');
- if(typeof lcCueTick==='function'&&S.flight.physicalTransfer?.state?.returnVehicle)lcCueTick(null,null);
+ if(typeof lcCueTick==='function'&&(S.flight.physicalTransfer||S.flight.simOrbit))lcCueTick(null,null);
  _ensureDestScratch();
  ensureWorldScene();
 
@@ -10184,11 +10195,53 @@ window.UniverseSceneCensus=function(){
     geometries:info.memory?info.memory.geometries:null,textures:info.memory?info.memory.textures:null};
 };
  if(!isSimulationEntry())updatePositions();   setSpeed(S.clock.speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); frameRequest=requestAnimationFrame(animate);
-var _resizeKey='',_resizeQueued=false;function scheduleResize(){if(_resizeQueued)return;_resizeQueued=true;setTimeout(()=>{_resizeQueued=false;resizeViewport();},16);}
-function resizeViewport(){if(qaFrozen)return;var _rk=innerWidth+'x'+innerHeight+'@'+(window.devicePixelRatio||1);if(_rk===_resizeKey)return;_resizeKey=_rk;
+
+
+
+
+
+
+
+
+
+
+var _resizeKey='',_resizeQueued=false,_resizeTrailing=false,_resizeRepainting=false;
+function scheduleResize(){
+ if(_resizeQueued){_resizeTrailing=true;return;}
+ _resizeQueued=true;
+ try{resizeViewport();}catch(e){ }
+ requestAnimationFrame(()=>{_resizeQueued=false;
+  if(_resizeTrailing){_resizeTrailing=false;scheduleResize();}});
+}
+function resizeRepaint213(){
+ if(_resizeRepainting||qaFrozen||document.hidden)return 'skip';
+ if(!window.UniverseEntry?.chosen||!(renderedFrames>0))return 'skip';
+ _resizeRepainting=true;
+ try{
+  var sim=typeof isSimulationEntry==='function'&&isSimulationEntry();
+  var route;
+  if(S.view.destinationView&&(S.flight.physicalTransfer||S.flight.simOrbit||S.flight.travelAnim||sim)){
+   renderDestinationFrame();route='destination';
+  }else if(S.view.surfaceActive){
+   renderSurfaceFrame();route='surface';
+  }else if(sim||S.flight.launchActive){
+   route='sim-hold';
+  }else{
+   renderer.render(scene,camera);route='observatory';
+  }
+  window.__resizeRepaint213={route:route,w:innerWidth,h:innerHeight,at:performance.now()};
+  return route;
+ }catch(e){
+  window.__resizeRepaint213={route:'error',message:String(e&&e.message||e).slice(0,200)};
+  return 'error';
+ }finally{_resizeRepainting=false;}
+}
+function resizeViewport(){if(qaFrozen)return;var _rk=innerWidth+'x'+innerHeight+'@'+(window.devicePixelRatio||1);if(_rk===_resizeKey)return;
+
 
  if(interruptionGuard&&(interruptionGuard.has('context-lost')||interruptionGuard.has('webgpu-lost'))){window.__resizeDeferred=true;return;}
- syncDisplayScale();camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();worldCamera.aspect=innerWidth/innerHeight;worldCamera.updateProjectionMatrix();  renderer.setSize(innerWidth,innerHeight);measureLabelClear()}
+ _resizeKey=_rk;
+ syncDisplayScale();camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();worldCamera.aspect=innerWidth/innerHeight;worldCamera.updateProjectionMatrix();  renderer.setSize(innerWidth,innerHeight);measureLabelClear();resizeRepaint213()}
 addEventListener('resize',scheduleResize);
 addEventListener('orientationchange',scheduleResize);
 window.visualViewport?.addEventListener('resize',scheduleResize);

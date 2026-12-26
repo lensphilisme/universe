@@ -136,7 +136,7 @@ function controlled(s,dt,points,thrust=_ZERO_THRUST,beta=350){
   const lx=thrust[0]+_ctlImpulse[0]*k,ly=thrust[1]+_ctlImpulse[1]*k,
    lz=thrust[2]+_ctlImpulse[2]*k;
   s.load=Math.sqrt(lx*lx+ly*ly+lz*lz)/G0;}
- s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(_hooks.controlledPost)_hooks.controlledPost(s,dt,rv);
+ s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(_hooks.controlledPost)_hooks.controlledPost(s,dt,rv,advanced); /* moon210: advanced body points so guidance surface contact can project onto the actual Earth centre */
  s.arrived=false;return s;
 }
 
@@ -450,15 +450,28 @@ function step(s,dt,target,points,limit,cruise,_depth=0){ /* deep-local-75 _depth
   Number.isFinite(prop.ispS)&&prop.ispS>0&&
   Number.isFinite(prop.thrustN)&&prop.thrustN>=0;
  if(prop&&!propValid)cap=0;
+ /* moon204 upper-stage TLI: while guidance burns the retained
+  * S2, the engine is MVac — its thrust/Isp, S2 fuel, and stack
+  * mass (Dragon wet + S2 dry + S2 fuel). Dragon fuel and its
+  * used-dv ledger are not touched. */
+ const _us=propValid&&prop.upperStage?.attached&&prop._tliBurning&&
+  Number.isFinite(prop.upperStage.fuelKg)&&prop.upperStage.fuelKg>0&&
+  Number.isFinite(prop.upperStage.thrustN)&&prop.upperStage.thrustN>0&&
+  Number.isFinite(prop.upperStage.ispS)&&prop.upperStage.ispS>0?
+  prop.upperStage:null;
  if(propValid){
-  const mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*G0;
+  const mass=_us?prop.dryKg+prop.fuelKg+(_us.dryKg||3900)+_us.fuelKg:
+   prop.dryKg+prop.fuelKg;
+  const ve=(_us?_us.ispS:prop.ispS)*G0;
   // Constant force during a substep gives mdot=F/ve. Integrate
   // the exact rocket-equation impulse with changing mass rather
   // than treating starting mass as constant or granting free thrust.
-  const availableThrustN=Number.isFinite(prop.availableThrustN)?Math.max(0,Math.min(prop.thrustN,prop.availableThrustN)):prop.thrustN; /*153 damaged ports/engine honestly cap trajectory thrust*/
-  const maxBurn=Math.min(prop.fuelKg,availableThrustN*dt/ve);
+  const availableThrustN=_us?_us.thrustN:
+   Number.isFinite(prop.availableThrustN)?Math.max(0,Math.min(prop.thrustN,prop.availableThrustN)):prop.thrustN; /*153 damaged ports/engine honestly cap trajectory thrust*/
+  const maxBurn=Math.min(_us?_us.fuelKg:prop.fuelKg,availableThrustN*dt/ve);
   const maxDv=ve*Math.log1p(maxBurn/(mass-maxBurn));
   cap=Math.max(0,Math.min(cap,maxDv/dt));
+  if(_us)cap=maxDv/dt; /* moon204: MVac accel 22-52 m/s2 is the real engine; the 1 g autopilot limit is a Dragon-era cap */
   /* Exact-dv burns shut down mid-substep: guidance only
    * re-checks burned dv at the next call, so a 5 s return
    * substep overshot an 8 m/s correction by 0.8 m/s —
@@ -472,14 +485,29 @@ function step(s,dt,target,points,limit,cruise,_depth=0){ /* deep-local-75 _depth
  {const cn=norm(cmd),tk=Number.isFinite(cn)&&cn>0?Math.min(1,cap/cn):0; /* deep-local-101: NaN cmd (cruise/target) NaN'd thrust */
   thrust[0]=Number.isFinite(cmd[0])?cmd[0]*tk:0;thrust[1]=Number.isFinite(cmd[1])?cmd[1]*tk:0;thrust[2]=Number.isFinite(cmd[2])?cmd[2]*tk:0;}
  if(propValid){
-  const dv=norm(thrust)*dt,mass=prop.dryKg+prop.fuelKg;
-  const burned=Math.min(prop.fuelKg,mass*(-Math.expm1(-dv/(prop.ispS*G0))));
-  prop.fuelKg=Math.max(0,prop.fuelKg-burned);
-  prop.massKg=prop.dryKg+prop.fuelKg;
-  prop.massFlowKgS=burned/dt;
-  prop.actualThrustN=prop.massFlowKgS*prop.ispS*G0;
-  if(_hooks.propulsionSync)_hooks.propulsionSync(s,prop,thrust,dv,points,dt);
-  prop.usedDeltaVMps=(Number.isFinite(prop.usedDeltaVMps)?prop.usedDeltaVMps:0)+dv;
+  const dv=norm(thrust)*dt;
+  if(_us){ /* moon204 MVac debit: S2 fuel only, stack mass */
+   const mass=prop.dryKg+prop.fuelKg+(_us.dryKg||3900)+_us.fuelKg;
+   const burned=Math.min(_us.fuelKg,
+    mass*(-Math.expm1(-dv/(_us.ispS*G0))));
+   _us.fuelKg=Math.max(0,_us.fuelKg-burned);
+   _us.usedDvMps=(Number.isFinite(_us.usedDvMps)?_us.usedDvMps:0)+dv;
+   _us.burnedKg=(Number.isFinite(_us.burnedKg)?_us.burnedKg:0)+burned;
+   prop.massKg=mass-burned;
+   prop.massFlowKgS=burned/dt;
+   prop.actualThrustN=prop.massFlowKgS*_us.ispS*G0;
+   prop.thrustUnit=dv>0?unit(thrust):null;prop.jetMode='aft';
+   prop.dracoAllocation=null; /* MVac burning, Draco idle */
+  }else{
+   const mass=prop.dryKg+prop.fuelKg;
+   const burned=Math.min(prop.fuelKg,mass*(-Math.expm1(-dv/(prop.ispS*G0))));
+   prop.fuelKg=Math.max(0,prop.fuelKg-burned);
+   prop.massKg=prop.dryKg+prop.fuelKg;
+   prop.massFlowKgS=burned/dt;
+   prop.actualThrustN=prop.massFlowKgS*prop.ispS*G0;
+   if(_hooks.propulsionSync)_hooks.propulsionSync(s,prop,thrust,dv,points,dt);
+   prop.usedDeltaVMps=(Number.isFinite(prop.usedDeltaVMps)?prop.usedDeltaVMps:0)+dv;
+  }
  }else if(prop){prop.actualThrustN=0;prop.massFlowKgS=0;} /* deep-local-101 */
  if(useControlled)controlled(s,dt,points,thrust);else{
   if(_hooks.advanceAux)_hooks.advanceAux(s,dt,points);

@@ -29,6 +29,41 @@ function shockGlowFor(flux,speed,exposure,componentGlow){
  return clamp01(fg*clamp01((Math.abs(fin(speed,0))-900)/3600)*
   (0.35+0.65*clamp01(fin(exposure,1)))+clamp01(fin(componentGlow,0))*fg*.35);
 }
+/* Return continuity (owner 201: capsule stuck, then teleport, fire
+ * popping on backwards): the glow TARGET above is a pure function of
+ * flux/speed, but the rendered glow slews toward it in real time.
+ * A guidance slice/catch-up burst or a warp jump can move the solver
+ * tens of sim-seconds between two painted frames; without the slew
+ * the fire appears in one frame at full strength. dt is clamped so
+ * a long stuck frame cannot itself pop the fire on the catch-up
+ * frame. Rise tau .45 s, fall tau .9 s (plasma dies slower than it
+ * lights, matching wake cooling). */
+function glowSlew(prev,target,dtRealS){
+ const p=clamp01(fin(prev,0)),t=clamp01(fin(target,0));
+ const dt=clamp(fin(dtRealS,0),0,.1);
+ if(dt<=0)return p;
+ const tau=t>p?.45:.9;
+ const next=p+(t-p)*(1-Math.exp(-dt/tau));
+ return Math.abs(t-next)<.002?t:next;
+}
+/* Shield-forward blend for the pre-entry reorientation: 0 = nose
+ * prograde (orbital attitude), 1 = nose anti-velocity / heat shield
+ * facing the flow. A failed orbit (owner peri 60 km, apo 2,096 km,
+ * SECO false) has no returnVehicle until armEntry at 130 km, so the
+ * old pose stayed nose-forward until that instant and then flipped
+ * 180 degrees in one frame with the fire on the shield side the
+ * owner had been watching as the back. Blend by altitude on a
+ * genuinely descending, hypersonic trajectory: complete by 200 km,
+ * above the 130 km interface and above visible glow (~115 km), so
+ * the shield is already forward before any fire. Circular parking
+ * (radial speed ~0) never blends. */
+function shieldForwardBlend(altitudeM,radialSpeedMps,speedMps){
+ const alt=fin(altitudeM),vr=fin(radialSpeedMps,0),v=Math.abs(fin(speedMps,0));
+ if(alt==null||v<2500)return 0;
+ if(alt<=160000)return 1; /* in the atmosphere: shield forward */
+ if(vr>-150)return 0; /* not committed to entry */
+ return smooth((450000-alt)/250000)*smooth((-vr-150)/350);
+}
 function soundMps(altM){const h=clamp(fin(altM,0),0,32000);
  const t=h<11000?288.15-.0065*h:h<20000?216.65:216.65+.001*(h-20000);
  return Math.sqrt(1.4*287.05*Math.max(180,t));}
@@ -280,7 +315,7 @@ function finishRig(rig,count,time){
  if(rig.mesh.instanceMatrix)rig.mesh.instanceMatrix.needsUpdate=true;
  rig.aeroAttr.needsUpdate=true;
 }
-const api={suttonGravesFluxWm2,shockGlowFor,entryState,assemblyEntryStates,
+const api={suttonGravesFluxWm2,shockGlowFor,glowSlew,shieldForwardBlend,entryState,assemblyEntryStates,
  vapourConeState,vortexState,canopyState,splashState,groundImpactState,
  lodForAngularSize,budgetReport,KIND,VERT,FRAG,createInstancedRig,
  packInstance,finishRig};

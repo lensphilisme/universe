@@ -345,6 +345,92 @@ function micro(T,kind){
  const make=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;const scale=liner?1:insert?2:fabrics?3:floor?5:metal?2:3;t.repeat.set(scale,scale);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
  const set192={normalMap:make(normal),roughnessMap:make(rough),map:make(albedo,true)};return window.LunxAssets?.proceduralSet192?.(set192,'cabin-'+kind,512)||set192; /*192 baked KTX2 twin, generator fallback*/
 }
+/*212 skip micro() when the baked KTX2 twin replaces it: on the
+ * desktop tier every cabin kind has a 512 proc192 twin (same pixels
+ * micro() would generate), so generating 13 sets of 512x512x3 maps
+ * only to swap them async was seconds of cabin apply. Assign a 4x4
+ * neutral placeholder set (same repeat/wrap/filter/anisotropy and
+ * near-final mean values, so material colour carries the look while
+ * loading), load the twins directly (bounded concurrency, same
+ * transform copy + staged upload/CPU release as proc192), and swap
+ * only material slots still referencing the exact placeholder or a
+ * registered panel-variant clone of it. Any twin failure generates
+ * micro() late for that kind and swaps that in instead — the
+ * generator remains the fallback, just no longer the default.
+ * Phone tier (128 generator, no matching twin) is unchanged. */
+const TWIN212=new Set(['fabric','fabricInsert','webbing','metal','floor','liner','panel','utility','windowFrame','seal','fascia','bezel','trim']);
+const texInfo212=new WeakMap(); /* placeholder/variant tex -> {ctx,kind,slot,variant} */
+let twinActive212=0;const twinQueue212=[];
+function twinPump212(){while(twinActive212<3&&twinQueue212.length){const job=twinQueue212.shift();twinActive212++;job().catch(()=>{}).finally(()=>{twinActive212--;twinPump212();});}}
+function copyTransform212(dst,src){
+ dst.wrapS=src.wrapS;dst.wrapT=src.wrapT;dst.anisotropy=src.anisotropy;
+ dst.magFilter=src.magFilter;dst.minFilter=src.minFilter;
+ dst.flipY=false;dst.generateMipmaps=false;
+ if(dst.repeat&&src.repeat)dst.repeat.copy(src.repeat);
+ if(dst.offset&&src.offset)dst.offset.copy(src.offset);
+ if(dst.center&&src.center)dst.center.copy(src.center);
+ dst.rotation=src.rotation||0;dst.channel=src.channel||0;
+}
+function swapSlot212(ctx,kind,slot,replacementFor){
+ let swapped=0;const seen=new Set(),replaced=new Set();
+ walk98(ctx.upper,o=>{
+  for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
+   if(!m||seen.has(m))continue;seen.add(m);
+   const tex=m[slot],info=tex&&texInfo212.get(tex);
+   if(!info||info.ctx!==ctx||info.kind!==kind||info.slot!==slot)continue; /* identity: never clobber a later edit */
+   const rep=replacementFor(tex,info);
+   if(rep&&rep!==tex){m[slot]=rep;swapped++;replaced.add(tex);}
+  }
+ });
+ for(const tex of replaced)try{tex.dispose?.();}catch(e){}
+ return swapped;
+}
+async function loadTwin212(T,ctx,kind,set){
+ const report=ctx.report;let generated=null;
+ for(const slot of ['map','normalMap','roughnessMap']){
+  const url=`assets/tex/proc192/cabin-${kind}-${slot}.ktx2`;let ktx2=null;
+  try{ktx2=await window.LunxAssets.loadKTX2Texture(url,true,{configure:t=>{copyTransform212(t,set[slot]);t.name=`proc192:cabin-${kind}:${slot}`;}});}catch(e){ktx2=null;}
+  if(ktx2?.isCompressedTexture){
+   const clones=new Map();
+   report.bindings+=swapSlot212(ctx,kind,slot,(tex,info)=>{
+    if(!info.variant)return ktx2;
+    let rep=clones.get(tex);
+    if(!rep){rep=ktx2.clone();copyTransform212(rep,tex);rep.name=ktx2.name;clones.set(tex,rep);}
+    return rep;
+   });
+   report.swapped++;
+   /*212 staged upload + CPU mip release with URL restore address,
+    * variant clones included while mips are still resident. */
+   try{await window.LunxAssets.stageUpload191?.([ktx2,...clones.values()],()=>({url}));}catch(e){}
+  }else{
+   report.failed++;
+   if(!generated)generated=micro(T,kind); /*212 late generator fallback*/
+   const gen=generated[slot],variantClones=new Map();
+   report.bindings+=swapSlot212(ctx,kind,slot,(tex,info)=>{
+    if(!info.variant)return gen;
+    let rep=variantClones.get(tex);
+    if(!rep){rep=gen.clone();copyTransform212(rep,tex);rep.flipY=gen.flipY;rep.generateMipmaps=true;rep.needsUpdate=true;rep=window.LunxAssets?.registerProceduralClone192?.(rep,gen)||rep;variantClones.set(tex,rep);}
+    return rep;
+   });
+   report.fallback++;
+  }
+ }
+ report.pending--;
+}
+function cabinTextureSet212(T,kind,ctx){
+ const phone=typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.deviceMemory>0&&navigator.deviceMemory<=4));
+ if(!ctx||phone||!TWIN212.has(kind)||typeof window==='undefined'||!window.LunxAssets?.loadKTX2Texture)return micro(T,kind);
+ const fabrics=kind==='fabric'||kind==='fabricInsert'||kind==='webbing',insert=kind==='fabricInsert',metal=kind==='metal',floor=kind==='floor',liner=kind==='liner'||kind==='panel'||kind==='utility'||kind==='windowFrame';
+ const scale=liner?1:insert?2:fabrics?3:floor?5:metal?2:3;
+ const baseR={fabric:239,fabricInsert:235,webbing:245,metal:144,floor:204,liner:192,panel:196,utility:184,windowFrame:169,seal:239,fascia:177,bezel:153,trim:207}[kind]??210;
+ const make=(rgba,color=false)=>{const data=new Uint8Array(4*4*4);for(let i=0;i<16;i++)data.set(rgba,4*i);const t=new T.DataTexture(data,4,4,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(scale,scale);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
+ const set={normalMap:make([128,128,255,255]),roughnessMap:make([baseR,baseR,baseR,255]),map:make([244,244,244,255],true)};
+ set._skip212={ctx,kind};
+ for(const slot of ['map','normalMap','roughnessMap']){set[slot].name=`cabin212-placeholder:${kind}:${slot}`;texInfo212.set(set[slot],{ctx,kind,slot,variant:false});}
+ ctx.report.kinds.push(kind);ctx.report.pending++;
+ twinQueue212.push(()=>loadTwin212(T,ctx,kind,set));twinPump212();
+ return set;
+}
 // Fit the optical normal to the actual pane's thinnest principal direction.
 // Preserve every vertex and the original window rim. The central surface
 // represents low-optical-power laminated glass, not a curved funhouse mirror.
@@ -436,6 +522,33 @@ function fitGap(pts,plan,profile,required){
  }return g;
 }
 function cacheRadius(pts,profile){for(const p of pts)p[3]=profile.radius(p[1]);}
+/*212 fitGap search subsample: the console carries far more vertices
+ * than the placement search needs (fitGap self ~10-16s of cabin
+ * apply). Search on a deterministic stride sample plus the points
+ * that can bind the wall gap (per-height-band max radius / max |x|,
+ * global x/z extremes); every candidate that would become the best
+ * plan is then audited on ALL console vertices before acceptance,
+ * so plannedWallGap and the chosen plan keep full-vertex truth.
+ * Seat pairs use the same subsample filter with a full-vertex audit
+ * of the pair that would be chosen (a full pass always passes the
+ * subset, so the chosen pair is identical to the full search). */
+function consoleSearchPoints212(pts,b){
+ const CAP=4096;if(pts.length<=CAP)return pts;
+ const keep=new Set(),stride=Math.ceil(pts.length/CAP);
+ for(let i=0;i<pts.length;i+=stride)keep.add(pts[i]);
+ const bands=96,dy=(b.max.y-b.min.y)/bands||1,bandR=new Array(bands),bandX=new Array(bands);
+ let minX=pts[0],maxX=pts[0],minZ=pts[0],maxZ=pts[0];
+ for(const p of pts){
+  if(p[0]<minX[0])minX=p;if(p[0]>maxX[0])maxX=p;if(p[2]<minZ[2])minZ=p;if(p[2]>maxZ[2])maxZ=p;
+  const k=Math.max(0,Math.min(bands-1,Math.floor((p[1]-b.min.y)/dy))),r=Math.hypot(p[0],p[2]);
+  if(!bandR[k]||r>bandR[k].r)bandR[k]={p,r};
+  if(!bandX[k]||Math.abs(p[0])>Math.abs(bandX[k][0]))bandX[k]=p;
+ }
+ for(const e of bandR)if(e)keep.add(e.p);
+ for(const p of bandX)if(p)keep.add(p);
+ keep.add(minX);keep.add(maxX);keep.add(minZ);keep.add(maxZ);
+ return [...keep];
+}
 
 function measureLayout(T,cabin){
  const f=furniture(T,cabin),local=cabin.userData.heroLayoutFrame;if(!local)return {error:'No stable cabin reference frame'};
@@ -474,41 +587,66 @@ function reflow(T,cabin){
  }).sort((a,b)=>a.c.z-b.c.z);
  const cp=framePoints(T,f.consoleNode,inv),cb=pointBounds(T,cp),cc=cb.getCenter(new T.Vector3()),cs=cb.getSize(new T.Vector3());
  cacheRadius(cp,profile);items.forEach(i=>{for(const p of i.pts)p[3]=profile.radius(p[1]+i.dy);});
+ const cpSearch=consoleSearchPoints212(cp,cb); /*212 subsample for search, full cp for audit*/
+ items.forEach(i=>{i.searchPts=consoleSearchPoints212(i.pts,i.b);}); /*212 seat search subsample; chosen pair full-audited below (console-only left seat fitGap as the remaining ~12s)*/
  const rows=[items.slice(0,2),items.slice(2)],before=measureLayout(T,cabin);
  const rowDepth=rows.map(r=>Math.max(...r.map(i=>i.s.z)));
  const gap=.14,frontGap=.22,minAisle=.30,wallGap=.055;
  // Start near the existing display bank. Search for compact, collision-free
  // placement in the actual liner; keep seat proportions as far as possible.
- let best=null;const diagnostic={longitudinal:0,consoleFits:0,seatFits:0};
+ /*212 search on subsampled console+seat points, collect every
+  * candidate, then full-vertex audit in score order: the first
+  * candidate passing ALL console and seat vertices is the plan
+  * (plannedWallGap is that full audit). Auditing every candidate
+  * inline cost as much as the old full search. If no subsample
+  * candidate survives the full audit, rerun the exact full-vertex
+  * search (old behaviour) rather than fail. */
  const rearLimit=Math.max(deck.min.z+.045,profile.b.min.z+.10);
- for(const cDepthScale of [.85,.78,.68,.58,.50,.44,.38])for(const seatDepthScale of [1,.95,.90,.85,.80,.75,.70,.66]){
-  const cd=cs.z*cDepthScale,d0=rowDepth[0]*seatDepthScale,d1=rowDepth[1]*seatDepthScale;
-  const earliest=rearLimit+d0+gap+d1+frontGap+cd/2;
-  const latest=Math.min(deck.max.z+.04,profile.b.max.z-.08)-cd/2;
-  if(earliest>latest)continue;diagnostic.longitudinal++;
-  const start=Math.min(latest,Math.max(earliest,cc.z+.08)),zs=[start,earliest];for(let z=start-.035;z>earliest;z-=.035)zs.push(z);
-  for(const z of zs){
-   for(const sx of [.94,.88,.82,.76,.70,.64,.58,.52,.46,.40]){
-    const plan={cx:cc.x,cz:cc.z,x:0,z,sx,sz:cDepthScale};
-    const cg=fitGap(cp,plan,profile,wallGap);if(cg<wallGap)continue;diagnostic.consoleFits++;
-    const frontZ=z-cd/2-frontGap-d1/2,rearZ=frontZ-d1/2-gap-d0/2;
-    const plans=[];let valid=true,seatQuality=0;
-    for(let j=0;j<2;j++){
-     const rr=rows[j].slice().sort((a,b)=>a.c.x-b.c.x),rz=j?frontZ:rearZ;let fit=null;
-     for(const width of [1,.95,.90,.85,.80,.75,.70]){
-      for(const extra of [.008,.025,.07,.12]){
-       const pair=rr.map((a,k)=>({a,plan:{cx:a.c.x,cz:a.c.z,x:(k?1:-1)*(minAisle/2+a.s.x*width/2+extra),z:rz,sx:width,sz:seatDepthScale,dy:a.dy}}));
-       if(pair.every(v=>fitGap(v.a.pts,v.plan,profile,.025)>=.025)){fit=pair;break;}
-      }if(fit)break;
+ function search212(consolePts,useFullSeats){
+  const candidates=[],diagnostic={longitudinal:0,consoleFits:0,seatFits:0};
+  for(const cDepthScale of [.85,.78,.68,.58,.50,.44,.38])for(const seatDepthScale of [1,.95,.90,.85,.80,.75,.70,.66]){
+   const cd=cs.z*cDepthScale,d0=rowDepth[0]*seatDepthScale,d1=rowDepth[1]*seatDepthScale;
+   const earliest=rearLimit+d0+gap+d1+frontGap+cd/2;
+   const latest=Math.min(deck.max.z+.04,profile.b.max.z-.08)-cd/2;
+   if(earliest>latest)continue;diagnostic.longitudinal++;
+   const start=Math.min(latest,Math.max(earliest,cc.z+.08)),zs=[start,earliest];for(let z=start-.035;z>earliest;z-=.035)zs.push(z);
+   for(const z of zs){
+    for(const sx of [.94,.88,.82,.76,.70,.64,.58,.52,.46,.40]){
+     const plan={cx:cc.x,cz:cc.z,x:0,z,sx,sz:cDepthScale};
+     if(fitGap(consolePts,plan,profile,wallGap)<wallGap)continue;diagnostic.consoleFits++;
+     const frontZ=z-cd/2-frontGap-d1/2,rearZ=frontZ-d1/2-gap-d0/2;
+     const plans=[];let valid=true,seatQuality=0;
+     for(let j=0;j<2;j++){
+      const rr=rows[j].slice().sort((a,b)=>a.c.x-b.c.x),rz=j?frontZ:rearZ;let fit=null;
+      for(const width of [1,.95,.90,.85,.80,.75,.70]){
+       for(const extra of [.008,.025,.07,.12]){
+        const pair=rr.map((a,k)=>({a,plan:{cx:a.c.x,cz:a.c.z,x:(k?1:-1)*(minAisle/2+a.s.x*width/2+extra),z:rz,sx:width,sz:seatDepthScale,dy:a.dy}}));
+        if(pair.every(v=>fitGap(useFullSeats?v.a.pts:v.a.searchPts,v.plan,profile,.025)>=.025)){fit=pair;break;}
+       }if(fit)break;
+      }
+      if(!fit){valid=false;break;}plans.push(...fit);seatQuality+=fit[0].plan.sx;
      }
-     if(!fit){valid=false;break;}plans.push(...fit);seatQuality+=fit[0].plan.sx;
+     if(!valid)continue;diagnostic.seatFits++;
+     const score=seatDepthScale*5+seatQuality*2+sx*2+cDepthScale-Math.abs(z-cc.z)*.25;
+     candidates.push({score,plan,plans});
+     break;
     }
-    if(!valid)continue;diagnostic.seatFits++;
-    const score=seatDepthScale*5+seatQuality*2+sx*2+cDepthScale-Math.abs(z-cc.z)*.25;
-    if(!best||score>best.score)best={score,plan,plans,cg};
-    break;
    }
   }
+  candidates.sort((a,b)=>b.score-a.score);
+  return {candidates,diagnostic};
+ }
+ let {candidates,diagnostic}=search212(cpSearch,false),best=null,audited212=0;
+ for(const cand of candidates){
+  audited212++;
+  const cg=fitGap(cp,cand.plan,profile,wallGap); /*212 full-vertex final audit*/
+  if(cg<wallGap)continue;
+  if(!cand.plans.every(v=>fitGap(v.a.pts,v.plan,profile,.025)>=.025))continue;
+  best={...cand,cg};break;
+ }
+ if(!best&&candidates.length){
+  const full=search212(cp,true);diagnostic=full.diagnostic;
+  if(full.candidates.length){const cand=full.candidates[0];best={...cand,cg:fitGap(cp,cand.plan,profile,wallGap)};}
  }
  if(!best)return {error:'No furniture arrangement fits sampled liner with required clearances',before,diagnostic,deck:deck.min.toArray().concat(deck.max.toArray()),liner:[profile.b.min.toArray(),profile.b.max.toArray()],seatMountCorrections:items.map(i=>i.dy)};
  // Store real TRS on wrappers, not a manually frozen matrix. Preserve all
@@ -526,7 +664,7 @@ function reflow(T,cabin){
  updateWorldMatrix98(cabin,true,true);
  const supportCount=consoleSupports(T,cabin,f,frame);
  const after=measureLayout(T,cabin);
- return {...after,before,diagnostic,supportCount,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg};
+ return {...after,before,diagnostic,supportCount,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg,consoleSearchPts:cpSearch.length,consoleFullPts:cp.length,seatSearchPts:items.map(i=>i.searchPts.length),seatFullPts:items.map(i=>i.pts.length),candidatesAudited212:audited212};
 }
 // Cosmetic support geometry uses existing console and deck anchors. Every
 // added support is inside the fitted console envelope and sampled liner.
@@ -705,7 +843,119 @@ function balanceCabinLighting(T,cabin){
 // Bake once, into a spare UV channel; no per-frame ray tracing or postprocess.
 // A bounded set of short hemisphere rays provides local contact shading,
 // not a claim of full light transport or path-traced global illumination.
+// Exact BVH over the same cabin-local occluder triangles the bake used to
+// brute-force through Mesh.raycast (every nearby mesh, every triangle, per
+// ray — the ~90 s gate block in moon208). Same rays, same material-side
+// culling, same near/far and closest-hit rule, so visibility values are
+// unchanged; only the triangle search is accelerated. Morph-target
+// occluders (none expected in the cabin) stay on the legacy raycast path.
+function buildOcclusionBVH(T,occluders,regions){
+ const relevant=occluders.filter(q=>!q.legacy&&regions.some(r=>q.bounds.intersectsBox(r)));
+ let triCount=0;const spans=[];
+ for(const q of relevant){
+  const g=q.source.geometry,pos=g.attributes.position,idx=g.index;
+  const total=idx?idx.count:pos.count,dr=g.drawRange||{start:0,count:Infinity};
+  const start=Math.max(0,dr.start||0),end=Math.min(total,start+(dr.count??Infinity));
+  const tris=Math.max(0,Math.floor((end-start)/3));spans.push({q,start,tris});triCount+=tris;
+ }
+ if(!triCount)return null;
+ const verts=new Float32Array(triCount*9),cent=new Float32Array(triCount*3);
+ const triSource=new Int32Array(triCount),triSide=new Uint8Array(triCount);
+ let w=0;
+ for(const {q,start,tris} of spans){
+  const g=q.source.geometry,pos=g.attributes.position,idx=g.index,e=q.matrix.elements;
+  const tv=new Float32Array(pos.count*3);
+  for(let i=0;i<pos.count;i++){
+   const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+   tv[3*i]=e[0]*x+e[4]*y+e[8]*z+e[12];tv[3*i+1]=e[1]*x+e[5]*y+e[9]*z+e[13];tv[3*i+2]=e[2]*x+e[6]*y+e[10]*z+e[14];
+  }
+  // Mirrored transforms flip winding: three culls in local space, so a
+  // negative determinant swaps front/back in cabin space.
+  let side=q.side===T.BackSide?1:q.side===T.DoubleSide?2:0;
+  if(side!==2&&q.matrix.determinant()<0)side=side?0:1;
+  for(let t=0;t<tris;t++){
+   const o=w*9;let cx=0,cy=0,cz=0;
+   for(let v=0;v<3;v++){
+    const vi=idx?idx.getX(start+3*t+v):start+3*t+v;
+    verts[o+3*v]=tv[3*vi];verts[o+3*v+1]=tv[3*vi+1];verts[o+3*v+2]=tv[3*vi+2];
+    cx+=tv[3*vi];cy+=tv[3*vi+1];cz+=tv[3*vi+2];
+   }
+   cent[3*w]=cx/3;cent[3*w+1]=cy/3;cent[3*w+2]=cz/3;
+   triSource[w]=q.index;triSide[w]=side;w++;
+  }
+ }
+ const order=new Uint32Array(triCount);for(let i=0;i<triCount;i++)order[i]=i;
+ const nb=[],nl=[],nr=[],ns=[],nc=[]; // node bounds(6), left, right, start, count
+ const build=(start,count)=>{
+  const node=nb.length/6;nb.push(0,0,0,0,0,0);nl.push(-1);nr.push(-1);ns.push(start);nc.push(count);
+  let mnx=Infinity,mny=Infinity,mnz=Infinity,mxx=-Infinity,mxy=-Infinity,mxz=-Infinity;
+  let cnx=Infinity,cny=Infinity,cnz=Infinity,cxx=-Infinity,cxy=-Infinity,cxz=-Infinity;
+  for(let i=start;i<start+count;i++){
+   const t=order[i],o=t*9;
+   for(let v=0;v<3;v++){
+    const x=verts[o+3*v],y=verts[o+3*v+1],z=verts[o+3*v+2];
+    if(x<mnx)mnx=x;if(y<mny)mny=y;if(z<mnz)mnz=z;if(x>mxx)mxx=x;if(y>mxy)mxy=y;if(z>mxz)mxz=z;
+   }
+   const cx=cent[3*t],cy=cent[3*t+1],cz=cent[3*t+2];
+   if(cx<cnx)cnx=cx;if(cy<cny)cny=cy;if(cz<cnz)cnz=cz;if(cx>cxx)cxx=cx;if(cy>cxy)cxy=cy;if(cz>cxz)cxz=cz;
+  }
+  nb[node*6]=mnx;nb[node*6+1]=mny;nb[node*6+2]=mnz;nb[node*6+3]=mxx;nb[node*6+4]=mxy;nb[node*6+5]=mxz;
+  const ex=cxx-cnx,ey=cxy-cny,ez=cxz-cnz;
+  if(count<=16||(ex<=0&&ey<=0&&ez<=0))return node;
+  const axis=ex>=ey&&ex>=ez?0:ey>=ez?1:2,mid=start+(count>>1);
+  // Quickselect partition of order[start..start+count) at mid by centroid.
+  let lo=start,hi=start+count-1;
+  while(lo<hi){
+   const pivot=cent[3*order[(lo+hi)>>1]+axis];let i=lo,j=hi;
+   while(i<=j){
+    while(cent[3*order[i]+axis]<pivot)i++;
+    while(cent[3*order[j]+axis]>pivot)j--;
+    if(i<=j){const tmp=order[i];order[i]=order[j];order[j]=tmp;i++;j--;}
+   }
+   if(mid<=j)hi=j;else if(mid>=i)lo=i;else break;
+  }
+  nl[node]=build(start,mid-start);nr[node]=build(mid,start+count-mid);nc[node]=0;
+  return node;
+ };
+ build(0,triCount);
+ return {verts,order,triSource,triSide,nb,nl,nr,ns,nc,triangles:triCount,nodes:nl.length};
+}
+function occlusionClosest(bvh,ox,oy,oz,dx,dy,dz,near,far,excludeIndex){
+ let closest=far;const {verts,order,triSource,triSide,nb,nl,nr,ns,nc}=bvh,stack=[0];
+ while(stack.length){
+  const node=stack.pop(),b=node*6;
+  let tmin=near,tmax=closest,miss=false;
+  const o=[ox,oy,oz],d=[dx,dy,dz];
+  for(let a=0;a<3;a++){
+   const mn=nb[b+a],mx=nb[b+3+a];
+   if(Math.abs(d[a])<1e-12){if(o[a]<mn||o[a]>mx){miss=true;break;}continue;}
+   let t1=(mn-o[a])/d[a],t2=(mx-o[a])/d[a];if(t1>t2){const tmp=t1;t1=t2;t2=tmp;}
+   if(t1>tmin)tmin=t1;if(t2<tmax)tmax=t2;if(tmin>tmax){miss=true;break;}
+  }
+  if(miss)continue;
+  if(nl[node]>=0){stack.push(nl[node],nr[node]);continue;}
+  for(let i=ns[node];i<ns[node]+nc[node];i++){
+   const t=order[i];if(triSource[t]===excludeIndex)continue;
+   const v=t*9,ax=verts[v],ay=verts[v+1],az=verts[v+2];
+   const e1x=verts[v+3]-ax,e1y=verts[v+4]-ay,e1z=verts[v+5]-az;
+   const e2x=verts[v+6]-ax,e2y=verts[v+7]-ay,e2z=verts[v+8]-az;
+   const px=dy*e2z-dz*e2y,py=dz*e2x-dx*e2z,pz=dx*e2y-dy*e2x;
+   const det=e1x*px+e1y*py+e1z*pz;
+   // FrontSide: hit only when dir·normal<0, i.e. det>0. BackSide is the
+   // mirror (three swaps winding and still culls): det<0. DoubleSide: both.
+   if(triSide[t]===0?!(det>0):triSide[t]===1?!(det<0):det===0)continue;
+   const inv=1/det,tx=ox-ax,ty=oy-ay,tz=oz-az;
+   const u=(tx*px+ty*py+tz*pz)*inv;if(u<0||u>1)continue;
+   const qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x;
+   const vv=(dx*qx+dy*qy+dz*qz)*inv;if(vv<0||u+vv>1)continue;
+   const dist=(e2x*qx+e2y*qy+e2z*qz)*inv;
+   if(dist>=near&&dist<closest)closest=dist;
+  }
+ }
+ return closest;
+}
 function bakeCabinOcclusion(T,cabin,options={}){
+ const bakeT0=performance.now();
  const budget=options.vertexBudget??85000,maxSamples=options.sampleBudget??720,radius=options.radius??.34;
  const report={method:'short-range hemisphere geometry AO',receivers:0,occluders:0,vertices:0,samples:0,rays:0,bytes:0,minVisibility:1,meanVisibility:1,skippedExistingAO:0};
  if(!T.BufferGeometry||!T.DataTexture||!T.Raycaster||!cabin?.updateWorldMatrix)return report;
@@ -725,7 +975,7 @@ function bakeCabinOcclusion(T,cabin,options={}){
   const bounds=o.geometry.boundingBox.clone().applyMatrix4(matrix);
   if(bounds.isEmpty())return;
   const proxy=new T.Mesh(o.geometry,mat);proxy.matrixAutoUpdate=false;proxy.matrixWorld.copy(matrix);
-  occluders.push({source:o,proxy,bounds});
+  occluders.push({source:o,proxy,bounds,matrix,side:mat.side,index:occluders.length,legacy:!!o.geometry.morphAttributes?.position?.length});
   if(!['floor','liner','panel','fascia','utility','fabric','trim','bezel','windowFrame'].includes(k)||!o.geometry.attributes.normal)return;
   if(mat.aoMap||o.geometry.attributes.uv3){report.skippedExistingAO++;return;}
   if(o.geometry.attributes.position.count>budget||seen.has(o))return;
@@ -734,6 +984,9 @@ function bakeCabinOcclusion(T,cabin,options={}){
  });
  report.occluders=occluders.length;
  receivers.sort((a,b)=>b.priority-a.priority||b.area-a.area||a.o.name.localeCompare(b.o.name));
+ const occluderIndex=new Map(occluders.map(q=>[q.source,q.index]));
+ const bvh=buildOcclusionBVH(T,occluders,receivers.map(r=>r.bounds.clone().expandByScalar(radius)));
+ report.bvhTriangles=bvh?bvh.triangles:0;report.bvhNodes=bvh?bvh.nodes:0;
  const data=new Uint8Array(256*4);for(let i=0;i<256;i++)data.set([i,i,i,255],i*4);
  const atlas=new T.DataTexture(data,256,1,T.RGBAFormat);atlas.name='LUNX cabin indirect visibility';atlas.colorSpace=T.NoColorSpace;atlas.channel=3;atlas.minFilter=T.LinearFilter;atlas.magFilter=T.LinearFilter;atlas.generateMipmaps=false;atlas.needsUpdate=true;
  const ray=new T.Raycaster(),p=new T.Vector3(),n=new T.Vector3(),tangent=new T.Vector3(),bitangent=new T.Vector3(),dir=new T.Vector3(),origin=new T.Vector3();
@@ -760,10 +1013,11 @@ function bakeCabinOcclusion(T,cabin,options={}){
     const u=(k+.5)/rays,phi=k*2.399963229728653,s=Math.sqrt(u);
     dir.copy(n).multiplyScalar(Math.sqrt(1-u)).addScaledVector(tangent,s*Math.cos(phi)).addScaledVector(bitangent,s*Math.sin(phi)).normalize();
     ray.set(origin,dir);ray.near=.004;ray.far=radius;
-    let closest=radius;
+    // BVH closest hit over the same triangles (own mesh excluded, as
+    // before); legacy morph occluders keep the original raycast path.
+    let closest=bvh?occlusionClosest(bvh,origin.x,origin.y,origin.z,dir.x,dir.y,dir.z,.004,radius,occluderIndex.get(o)):radius;
     for(const q of nearby){
-     // The raycaster's own geometry bounds plus this cabin-local AABB
-     // prevent scanning unrelated high-poly meshes.
+     if(!q.legacy)continue;
      if(!ray.ray.intersectsBox(q.bounds))continue;
      ray.far=closest;const hit=intersect98(ray,q.proxy,false)[0];if(hit)closest=Math.min(closest,hit.distance);
     }
@@ -791,6 +1045,7 @@ function bakeCabinOcclusion(T,cabin,options={}){
   report.receivers++;report.vertices+=N;report.bytes+=bytes;
  }
  if(!report.receivers)atlas.dispose();else report.meanVisibility=Math.min(1,sum/report.vertices);
+ report.bakeMs=Math.round((performance.now()-bakeT0)*10)/10;
  return report;
 }
 const PANEL_VARIANTS=16;
@@ -798,13 +1053,14 @@ function panelVariant(t,hashName){
  const cache=t._panelVariants||(t._panelVariants=new Map());
  const bucket=hashName%PANEL_VARIANTS;
  let variant=cache.get(bucket);
- if(!variant){variant={};for(const prop of ['map','normalMap','roughnessMap']){const tex=t[prop].clone();tex.offset.set(((bucket*613)%991)/991,(((bucket*389)+197)%983)/983);tex.rotation=(bucket%4)*Math.PI/2;tex.center.set(.5,.5);tex.needsUpdate=true;variant[prop]=window.LunxAssets?.registerProceduralClone192?.(tex,t[prop])||tex;} /*192 panel variant clone identity swap*/cache.set(bucket,variant);}
+ if(!variant){variant={};for(const prop of ['map','normalMap','roughnessMap']){const tex=t[prop].clone();tex.offset.set(((bucket*613)%991)/991,(((bucket*389)+197)%983)/983);tex.rotation=(bucket%4)*Math.PI/2;tex.center.set(.5,.5);tex.needsUpdate=true;variant[prop]=(typeof window!=='undefined'&&window.LunxAssets?.registerProceduralClone192?.(tex,t[prop]))||tex;const skip=t._skip212;if(skip)texInfo212.set(variant[prop],{ctx:skip.ctx,kind:skip.kind,slot:prop,variant:true});} /*192 panel variant clone identity swap; 212 placeholder variant registry*/cache.set(bucket,variant);}
  return variant;
 }
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=find98(upper,cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
  const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1,normalAdjustedPanes:0,normalAdjustedVertices:0,closedPaneFrontSide:0,framebufferBlendPanes:0,minOpticalThroughput:1},surfaceMaps:{},linerPalette:{},design:{theme:'Aurora / warm ivory, eucalyptus and midnight teal',panelFinishes:0,patternedInserts:0,seatTones:{},accentStitch:0}};const textures={},cache=new Map(),anchors=[];
+ const skipCtx212={upper,report:{kinds:[],pending:0,swapped:0,failed:0,fallback:0,bindings:0}};report.ktx2Skip212=skipCtx212.report; /*212 live-updated as twins land*/
  const bank={screens:new Map(),last:-Infinity,key:null,report:{bound:0,ids:[],meshes:[],updates:0,lastData:null,pages:null}};
  liveBanks.set(cabin,bank);bankByUpper.set(upper,bank);
  walk98(cabin,o=>{
@@ -824,7 +1080,7 @@ function apply(T,upper){
    n.roughness=preset[0];n.metalness=preset[1];n.envMapIntensity=preset[2];
    if(!['displayGlass','windowGlass','displaySurface','stitch'].includes(k)&&o.geometry?.attributes?.uv){
     const textureKind=insert?'fabricInsert':k;
-    const t=textures[textureKind]||(textures[textureKind]=micro(T,textureKind));
+    const t=textures[textureKind]||(textures[textureKind]=cabinTextureSet212(T,textureKind,skipCtx212));
     // Preserve authored albedo, emissive/display artwork and AO.
     const finish=['fabric','webbing','trim','panel','liner','floor','seal','windowFrame','fascia','utility','bezel','metal'];
     if(finish.includes(k)){n.normalMap=t.normalMap;n.roughnessMap=t.roughnessMap;n.roughness=1;}
