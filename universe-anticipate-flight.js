@@ -55,7 +55,8 @@
     var res = obj(s.residency), q = obj(s.queue || s.texturePromotions),
         tiles = obj(s.earthTiles || s.tiles), warm = obj(s.warmup),
         lod = obj(s.lod), restore = obj(s.restore), cap = obj(s.capsuleVisual),
-        frame = obj(s.frame), gpu = obj(s.gpuRelease);
+        frame = obj(s.frame), gpu = obj(s.gpuRelease),
+        progAudit = obj(s.programAudit); /* maxq228c first-use storm source */
     var phase = str(s.phase).slice(0, 128), mobile = !!s.mobile, /* deep-local-98: unbounded phase retained in events */
         handedOff = !!s.handedOff, separated = !!s.separated,
         warmFlat = s.warmComplete, warmNested = warm.complete,
@@ -65,8 +66,46 @@
         censusAgeMs = pick(s.censusAgeMs, res.censusAgeMs),
         tilesCapNested = optNum(tiles.cap),
         capsuleReady = s.capsuleReady, capsuleLoading = s.capsuleLoading,
-        evictionFlat = s.evictionPending;
+        evictionFlat = s.evictionPending,
+        /* log227c: warmup progress (compiled/total) forecasts the
+         * pad program burst BEFORE liftoff (owner: burst 7->213 at
+         * pad, warmup 20/69, F9 context lost T+45 programs 273);
+         * program delta / previous fps arrive flat, nested in
+         * programsBySource.lastJump, or from the watchdog's own
+         * previous sample (sample() enriches signals). */
+        warmCompiledRaw = pick(warm.compiled, s.warmCompiled),
+        warmTotalRaw = pick(warm.total, s.warmTotal),
+        progSrc = obj(s.programsBySource), progJump = obj(progSrc.lastJump),
+        programsDeltaRaw = pick(s.programsDelta, progJump.added),
+        fpsPrevRaw = optNum(s.fpsPrev);
     var tilesCapRaw = tilesCapNested != null && tilesCapNested >= 1 ? tilesCapNested : pick(s.tilesCap === Infinity ? null : s.tilesCap); /* deep-local-93: Infinity cap is unknown -> default 112, not a huge shed target */
+    /* log227c census validity, explicit: a zero/placeholder census
+     * (total 0 + texture 0 + no age, flags possibly clear) is
+     * MISSING residency, never a fresh empty system; partial/
+     * deferred/aged is last-complete-or-placeholder. Validity is
+     * reported (assess/admission/recorder) but scores nothing —
+     * the deep-local-73 anti-latch rule stands: census is deferred
+     * under pressure, so scoring staleness would hold pressure
+     * forever and the census could never refresh to clear it. */
+    var totalMiBv = mib(pick(s.totalMiB, res.residencyTotalMiBEstimate)),
+        textureMiBv = mib(pick(s.textureMiB, res.censusFlightTextureMiBEstimate, res.textureMiBEstimate)),
+        censusAgeV = censusAgeMs != null && censusAgeMs < 0 ? 0 : censusAgeMs,
+        censusPartialV = !!(s.censusPartial || res.censusPartial),
+        censusDeferredV = !!(s.censusDeferred || res.censusDeferred),
+        censusSeqV = pick(s.censusSeq, res.censusSeq194, res.censusSeq),
+        censusValidity = censusPartialV ? 'partial' :
+          censusDeferredV ? 'deferred' :
+          (censusAgeV != null && censusAgeV > 30000) ? 'stale' :
+          (totalMiBv === 0 && textureMiBv === 0 && censusAgeV == null) ? 'missing-zero' :
+          /* values present but no age/seq: a reading, not proven
+           * fresh — 'unaged', still usable for scoring (partial
+           * call-site states carry flat textureMiB with no census
+           * metadata and must keep scoring). */
+          censusAgeV == null && censusSeqV == null ? 'unaged' : 'fresh';
+    var warmCompiledV = warmCompiledRaw == null ? null : count(warmCompiledRaw),
+        warmTotalV = warmTotalRaw == null ? null : count(warmTotalRaw),
+        warmRemainingV = (warmCompiledV != null && warmTotalV != null && warmTotalV > warmCompiledV)
+          ? warmTotalV - warmCompiledV : 0;
     return {
       phase: phase,
       mobile: mobile,
@@ -84,9 +123,9 @@
        * present and let the logged total recalibrate later —
        * silently rescoring on an unmeasured scope could defer
        * the capsule preload out of its proven window. */
-      textureMiB: mib(pick(s.textureMiB, res.censusFlightTextureMiBEstimate, res.textureMiBEstimate)),
+      textureMiB: textureMiBv, /* log227c computed above for census validity */
       programs: count(s.programs),
-      totalMiB: mib(pick(s.totalMiB, res.residencyTotalMiBEstimate)), /* batch50: whole footprint scores, not flight texture alone */
+      totalMiB: totalMiBv, /* batch50: whole footprint scores, not flight texture alone */
       geometryMiB: mib(pick(s.geometryMiB, res.geometryMiBEstimate)),
       cpuMiB: mib(pick(s.cpuMiB, res.cpuImageMiBEstimate)),
       /* Flat fallbacks: partial call-site states carry
@@ -111,9 +150,27 @@
        * resident+loading could sit under the cap while builds
        * pushed the resident set over it. Count it everywhere. */
       tilesBuildQueued: count(pick(tiles.buildQueued, s.tilesBuildQueued)),
-      evictionPending: evictionFlat === Infinity ? count(evictionFlat) :
-        finite(evictionFlat) ? count(evictionFlat) :
+      /* maxq228c: flat evictionPending is the app sum (app queue +
+       * model dispose/evict) but a stale flat reading hid the nested
+       * queues entirely (owner Heavy 226: dispose queues 1244->700,
+       * evictionPending 364, gpuRelease disposeQueued 76/27MB).
+       * Take the MAX of flat vs nested sum — never sum both (flat
+       * already includes nested), never let either hide the other. */
+      evictionPending: Math.max(
+        evictionFlat === Infinity ? count(evictionFlat) : finite(evictionFlat) ? count(evictionFlat) : 0,
         count(gpu.disposeQueued) + count(restore.evictQueued),
+        count(pick(s.disposeQueued, s.disposeQueue))),
+      disposeQueued: Math.max(count(gpu.disposeQueued), count(pick(s.disposeQueued, s.disposeQueue))),
+      evictQueued: count(restore.evictQueued),
+      /* Queued-but-not-disposed bytes are resident GPU memory the
+       * count alone understates (76 jobs = 27MB owner). */
+      disposeMiB: Math.round((Math.min(1e12, Math.max(0, pick(s.disposeQueuedBytes, gpu.disposeQueuedBytes) || 0)) +
+        Math.min(1e12, Math.max(0, pick(restore.evictQueuedBytes) || 0))) / 104857.6) / 10, /* bytes, not MiB: mib() cap would crush them */
+      /* maxq228c first-use compiles after pad settle (owner 65):
+       * cumulative count + watchdog-tracked delta (sample enriches);
+       * null when audit absent — unknown, never zero. */
+      firstUse: (function () { var v = pick(s.firstUse, progAudit.firstUseAfterPadSettle, progAudit.firstUse); return v == null ? null : count(v); })(),
+      firstUseDelta: (function () { var v = pick(s.firstUseDelta); return v == null ? null : count(v); })(),
       pendingShow: count(pick(lod.pendingShow, s.pendingShow)),
       /* anticipate-3: after handoff, cold site/booster payload is
        * retired launch residency, not wanted work — it must not
@@ -128,13 +185,26 @@
       capsuleLoading: !!(capsuleLoading != null ? capsuleLoading : cap.loading),
       airborne: !!s.airborne,
       launchT: optNum(s.launchT),
+      /* maxq228c launch window: pad-drain (T<-30, drain heavy queues
+       * BEFORE ignition) vs ascent (T-30..T+120, MAXQ inside it,
+       * owner tab killed T+89 contextLost 0) vs other. Phase-only
+       * fallback when launchT absent: max-q/liftoff-ascent is ascent;
+       * bare 'terminal count' without launchT is NOT (anticipateState
+       * labels every pre-launch sample terminal count). Handed-off /
+       * separated ends the window — settle rules govern there. */
+      launchWindow: (function () {
+        if (handedOff || separated) return 'other';
+        var t = optNum(s.launchT);
+        if (t != null) return t < -30 ? 'pad-drain' : t <= 120 ? 'ascent' : 'other';
+        return /max-?q|liftoff-ascent/i.test(phase) ? 'ascent' : 'other';
+      })(),
       /* phase is normalised first: a non-string phase used to
        * throw here (s.phase.indexOf is not a function). */
       gateState: str(s.gateState) || (phase.indexOf('gate:') === 0 ? phase.slice(5) : ''),
       gateStalledMs: mib(s.gateStalledMs), /* deep-local-93: Infinity stall read as 0 */
       sinceResumeMs: sinceResumeMs != null && sinceResumeMs < 0 ? null : sinceResumeMs,
       viewSwitchesRecent: count(s.viewSwitchesRecent),
-      censusAgeMs: censusAgeMs != null && censusAgeMs < 0 ? 0 : censusAgeMs,
+      censusAgeMs: censusAgeV,
       /* deep-local-90: censusPartial/censusDeferred were dropped
        * here, so a partial/deferred census with NO complete
        * census behind it (zero placeholders, age null) scored as
@@ -143,15 +213,37 @@
        * residency is last-complete-or-placeholder, never current:
        * censusStale() below treats it exactly like an aged census
        * (scores nothing, no latch — deep-local-73 rule). */
-      censusPartial: !!(s.censusPartial || res.censusPartial),
-      censusDeferred: !!(s.censusDeferred || res.censusDeferred),
-      censusJobAgeMs: optNum(pick(s.censusJobAgeMs, res.censusJobAgeMs))
+      censusPartial: censusPartialV,
+      censusDeferred: censusDeferredV,
+      censusJobAgeMs: optNum(pick(s.censusJobAgeMs, res.censusJobAgeMs)),
+      /* log227c explicit validity + warmup/program-burst signals */
+      censusValidity: censusValidity,
+      censusUsable: censusValidity === 'fresh' || censusValidity === 'unaged',
+      censusSeq: censusSeqV,
+      warmCompiled: warmCompiledV,
+      warmTotal: warmTotalV,
+      warmRemaining: warmRemainingV,
+      programsDelta: programsDeltaRaw == null ? null : count(programsDeltaRaw),
+      fpsPrev: fpsPrevRaw != null && fpsPrevRaw < 0 ? null : fpsPrevRaw
     };
   }
   function censusStale(g) {
+    /* log227c: missing-zero joins partial/deferred/stale — its
+     * zero placeholders must never score as calm residency nor
+     * shrink residentTarget; 'unaged' values still score. */
     return !!(g.censusPartial || g.censusDeferred ||
+      g.censusValidity === 'missing-zero' ||
       (g.censusAgeMs != null && g.censusAgeMs > 30000));
   }
+  /* log227c derived risk, shared by assess/admission/idle/preflight:
+   * predictedPrograms = live programs + warmup compiles still to
+   * come (each remaining warmup object is a program not yet paid
+   * for — forecast, labelled as such, never a measured count). */
+  function predictedPrograms(g) {
+    return g.handedOff ? g.programs : g.programs + (g.warmRemaining || 0);
+  }
+  function fpsCollapse(g) { return g.fps != null && g.fps > 0 && g.fps < 10; }
+  function programBurst(g) { return g.programsDelta != null && g.programsDelta >= 24; }
 
   /* deep-local-87 burst-phase enumeration from actual producers:
    * anticipateState feeds 'terminal count' / 'liftoff-ascent' /
@@ -196,17 +288,52 @@
     if (g.programs >= 160) add(1, 'programs-' + g.programs);
     if (g.programs >= 190) add(1, 'program-growth-' + g.programs); /* deep-local-20: 175->206 during departure warp */
     if (g.programs >= 260) add(1, 'program-growth-severe-' + g.programs);
+    /* log227c anticipate the burst, not just its aftermath: a
+     * per-sample program jump (watchdog-tracked or provider
+     * lastJump) and the warmup forecast both fire while programs
+     * are still climbing at the pad — owner burst 7->213 pad,
+     * 273 at F9 context loss T+45, 290 Earth entry. */
+    if (g.programsDelta != null && g.programsDelta >= 48) add(2, 'program-burst-+' + g.programsDelta);
+    else if (g.programsDelta != null && g.programsDelta >= 24) add(1, 'program-burst-+' + g.programsDelta);
+    var predicted = predictedPrograms(g);
+    if (g.constrained && !g.handedOff && g.warmRemaining > 0 && predicted >= 260)
+      add(2, 'program-forecast-' + predicted + '(+' + g.warmRemaining + 'warmup)');
+    else if (g.constrained && !g.handedOff && g.warmRemaining > 0 && predicted >= 210)
+      add(1, 'program-forecast-' + predicted + '(+' + g.warmRemaining + 'warmup)');
     if (g.tilesCap && g.tilesResident >= g.tilesCap * 0.9) add(1, 'tiles-near-cap-' + g.tilesResident + '/' + g.tilesCap);
     if (g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap) add(1, 'tiles-at-cap');
     if (g.evictionPending >= 500) add(2, 'evictions-undrained-' + g.evictionPending);
     else if (g.evictionPending >= 100) add(1, 'evictions-undrained-' + g.evictionPending);
+    /* maxq228c dispose bytes + first-use storm + ascent coincidence:
+     * each alone is watch-level; stacked in the ascent window they
+     * were the MAXQ kill (programs 300, wantedCold 333, warmup
+     * 22/24, dispose 1244, first-use 65, fps burst). */
+    if (g.disposeMiB >= 24) add(1, 'dispose-queued-' + g.disposeMiB + 'MiB');
+    if (g.firstUseDelta != null && g.firstUseDelta >= 16) add(1, 'first-use-storm-+' + g.firstUseDelta);
+    else if (g.launchWindow === 'ascent' && g.firstUse != null && g.firstUse >= 48) add(1, 'first-use-' + g.firstUse);
+    if (g.launchWindow === 'ascent' && g.constrained &&
+        (g.evictionPending >= 100 || g.wantedCold >= 200 || !g.warmComplete) &&
+        (g.programs >= 240 || g.evictionPending >= 500))
+      add(1, 'ascent-coincident-bursts');
     if (g.wantedCold >= 200) add(1, 'wantedCold-' + g.wantedCold);
+    if (g.wantedCold >= 800) add(1, 'wantedCold-severe-' + g.wantedCold); /* log227c owner 858 at critical */
     if (g.pendingShow >= 200) add(1, 'pendingShow-' + g.pendingShow);
     if (!g.handedOff && g.queueRunning > 0 && !g.warmComplete) add(2, 'queue-running+warmup-incomplete');
     else if (!g.handedOff && !g.warmComplete) add(1, 'warmup-incomplete'); /* route-audit: launch warmup cannot complete after handoff; scoring it there deadlocked the capsule load (22 deferrals, owner log) */
     if (g.fps != null && g.fps > 0 && g.fps < 10) add(2, 'fps-collapse-' + g.fps);
     else if (g.fps != null && g.fps > 0 && g.fps < 20) add(1, 'fps-low-' + g.fps); /* owner pad 9-19fps scored 0 */
-    else if (g.medianMs != null && g.medianMs >= 66) add(1, 'median-frame-' + Math.round(g.medianMs) + 'ms');
+    /* log227c fps 9.3->0.7 (Earth entry) and 16-23 (F9 loss) were
+     * one tier each; severe collapse and a halving drop are their
+     * own signatures, and a >=100ms median scores even when fps
+     * (a smoothed average) still reads >=10. */
+    if (g.fps != null && g.fps > 0 && g.fps < 3) add(1, 'fps-severe-' + g.fps);
+    if (g.fpsPrev != null && g.fpsPrev >= 15 && g.fps != null && g.fps > 0 &&
+        g.fps < 12 && g.fps < g.fpsPrev * 0.5)
+      add(1, 'fps-drop-' + g.fpsPrev + '->' + g.fps);
+    if (g.medianMs != null && g.medianMs >= 100 && !(g.fps != null && g.fps > 0 && g.fps < 10))
+      add(1, 'median-frame-' + Math.round(g.medianMs) + 'ms');
+    else if (g.medianMs != null && g.medianMs >= 66 && !(g.fps != null && g.fps > 0 && g.fps < 20))
+      add(1, 'median-frame-' + Math.round(g.medianMs) + 'ms');
     if (g.warp > 10000) add(1, 'warp-churn-' + g.warp + 'x');
     if (g.warp >= 86400) add(1, 'warp-day-per-second');
     if (isBurstPhase(g.phase)) add(1, 'burst-phase');
@@ -220,7 +347,18 @@
       actions.push('defer-heavy-loads', 'shed-far-detail', 'shed-resident-tiles', 'coalesce-restore-compile', 'hold-planet-idle-textures');
     }
     if (level === 'critical') actions.push('warp-admission-minimum', 'no-new-programs');
-    return { level: level, score: score, reasons: reasons, actions: actions, signals: g };
+    /* log227c: fps collapse / program burst defer work even when
+     * the total score is only watch — admissionFrom maps these
+     * into the fields consumers actually read (tileAdmission,
+     * scanIntervalMs, holdPlanetIdle, level). Census validity is
+     * a warning, never score (anti-latch, signals()). */
+    if ((fpsCollapse(g) || programBurst(g) || (g.firstUseDelta != null && g.firstUseDelta >= 16)) && actions.indexOf('defer-heavy-loads') < 0)
+      actions.push('defer-heavy-loads', 'defer-reveals', 'defer-new-compiles', 'no-new-programs');
+    var warnings = [];
+    if (!g.censusUsable) warnings.push('census-' + g.censusValidity);
+    return { level: level, score: score, reasons: reasons, actions: actions,
+             warnings: warnings, censusValidity: g.censusValidity,
+             censusUsable: g.censusUsable, predictedPrograms: predicted, signals: g };
   }
   function assess(state) { return assessFrom(signals(state)); }
 
@@ -247,12 +385,22 @@
      * constrained desktop with warmup null read idle). */
     if (g.constrained && !g.warmKnown) blockers.push('warmup-unknown');
     if (g.fps != null && g.fps > 0 && g.fps < 10) blockers.push('fps-collapse');
+    /* log227c: no heavy start into a program burst or a forecast
+     * that already exceeds the severe program tier. */
+    if (programBurst(g)) blockers.push('program-burst');
+    if (g.constrained && predictedPrograms(g) >= 280) blockers.push('program-forecast-severe');
     /* deep-local-158: residency admission/eviction is angular
      * LOD; heavy-load *scheduling* still never stacks a parse/
      * compile on a burst transition or terminal count (owner
      * kill signatures) — timing, not residency selection. */
     if (isBurstPhase(g.phase)) blockers.push('burst-phase');
     if (!g.handedOff && g.launchT != null && g.launchT > -30) blockers.push('terminal-count-ascent');
+    /* maxq228c: no heavy start in the ascent window even when the
+     * phase string is a coast label, and dispose backlog drains
+     * before a new heavy job stacks on the pad. */
+    if (g.constrained && g.launchWindow === 'ascent') blockers.push('ascent-window-maxq228');
+    /* severe backlog already blocks via evictions-undrained above */
+    if (g.firstUseDelta != null && g.firstUseDelta >= 16) blockers.push('first-use-storm');
     return { idle: blockers.length === 0, blockers: blockers };
   }
   function idleWindow(state) { return idleFrom(signals(state)); }
@@ -276,7 +424,17 @@
      * seconds later and fps collapsed to 0.5. A heavy parse may
      * not start into pressure even if the instantaneous idle
      * signals look clear — it waits for calm/watch. */
-    if (idle.idle && a.level === 'pressure' && (kind === 'compile' || kind === 'heavy') && g.evictionPending === 0 && (g.fps == null || g.fps >= 15) ) { /* deep-local-73 stale census no longer blocks pressure-idle-drained load (latch) */
+    /* maxq228c sequencing: T-30..MAXQ starts NOTHING heavy on the
+     * constrained profile (any kind); on the pad a severe dispose
+     * backlog (>=500, owner 1244) drains before capsule/hires/
+     * restore/heavy stack on it. Compile is exempt pad-side: warmup
+     * compiles are the pre-ignition work itself, still bounded by
+     * the fps/programs/burst gates below. Launch itself is never
+     * blocked — warn-and-allow stands, work is rescheduled. */
+    if (g.constrained && g.launchWindow === 'ascent')
+      return { allow: false, reason: 'defer-ascent-window-maxq228', level: a.level, retryMs: 5000 };
+    /* pad backlog: idle evictions-undrained + settle drain gate already defer every kind; admission/heavyAdmission sequence the drain */
+    if (idle.idle && a.level === 'pressure' && (kind === 'compile' || kind === 'heavy') && g.evictionPending === 0 && (g.fps == null || g.fps >= 20) && g.programs < 240 && !programBurst(g)) { /* deep-local-73 stale census no longer blocks pressure-idle-drained load (latch); log227c fps 16-23 + programs 273 compiled on into context loss — pressure compile now needs fps>=20 and programs below the severe tier */
       return { allow: true, reason: 'pressure-idle-drained-shed-then-load', level: a.level, retryMs: 0 };
     }
     if (idle.idle && (a.level === 'calm' || a.level === 'watch')) {
@@ -293,11 +451,12 @@
      * Parse (capsule/heavy) calm/watch only; staged compile may
      * also run pressure+drained+fps>=15, shed-then-load. */
     if ((kind === 'capsule' || kind === 'heavy' || kind === 'compile') && g.airborne && !g.hidden && !isBurstPhase(g.phase) &&
+        !(g.constrained && g.launchWindow === 'ascent') && /* maxq228c settle never inside T-30..MAXQ */
         g.queueRunning === 0 &&
         (!g.constrained || g.evictionPending === 0) && /* drain before settle admission, as idle */
         (g.warp <= 10000 || (g.fps != null && g.fps >= 20)) &&
         ((a.level === 'calm' || a.level === 'watch') ||
-         (kind === 'compile' && a.level === 'pressure' && g.evictionPending === 0 && (g.fps == null || g.fps >= 15))) &&
+         (kind === 'compile' && a.level === 'pressure' && g.evictionPending === 0 && (g.fps == null || g.fps >= 20) && g.programs < 240 && !programBurst(g))) &&
         !(g.fps != null && g.fps > 0 && g.fps < 10)) {
       return { allow: true, reason: 'airborne-settle-window', level: a.level, retryMs: 0 };
     }
@@ -328,8 +487,26 @@
     check('warp-survivable', g.warp <= 10000 || (g.fps != null && g.fps >= 20), 'warp-admission-minimum');
     check('visible', !g.hidden, 'wait-for-resume-settle');
     check('eviction-backlog-bounded', g.evictionPending < 500, 'budgeted-queues-drain-in-background'); /* deep-local-158 no drain gate */
-    return { moment: moment, level: a.level, score: a.score, reasons: a.reasons, checks: checks,
-             ready: checks.every(function (c) { return c.ok; }) };
+    /* log227c pre-ascent program/fps/census checks: visible in the
+     * recorder before ignition, not inferred after context loss. */
+    check('programs-below-severe', g.programs < 240 && predictedPrograms(g) < 280, 'no-new-programs');
+    check('no-program-burst', !programBurst(g), 'defer-new-compiles');
+    check('fps-survivable', !(g.fps != null && g.fps > 0 && g.fps < 12), 'defer-heavy-loads');
+    check('census-usable', g.censusUsable, 'census-' + g.censusValidity + '-residency-unknown');
+    /* maxq228c ignition checklist: backlog/bytes/wantedCold/first-use
+     * visible BEFORE ignition (owner 1244/27MB/333/65 at MAXQ). */
+    check('dispose-drained', g.evictionPending < 100, 'drain-dispose-before-ignition-' + g.evictionPending);
+    check('dispose-bytes-bounded', g.disposeMiB < 8, 'drain-dispose-bytes-' + g.disposeMiB + 'MiB');
+    check('wantedCold-bounded', g.wantedCold < 200, 'defer-restore-wantedCold-' + g.wantedCold);
+    check('first-use-bounded', g.firstUse == null || g.firstUse < 48, 'warmup-before-ignition-firstUse-' + g.firstUse);
+    return { moment: moment, level: a.level, score: a.score, reasons: a.reasons, warnings: a.warnings,
+             censusValidity: g.censusValidity, predictedPrograms: predictedPrograms(g), checks: checks,
+             launchWindow: g.launchWindow, evictionPending: g.evictionPending,
+             disposeMiB: g.disposeMiB, wantedCold: g.wantedCold, firstUse: g.firstUse,
+             /* census-usable is advisory: census is deferred under
+             * pressure, so gating ready on it would latch forever
+             * (deep-local-73); the unmet check + action still record. */
+            ready: checks.every(function (c) { return c.ok || c.name === 'census-usable'; }) };
   }
 
   /* Warp-aware admission: the user's warp is never silently
@@ -361,6 +538,10 @@
     if (g.tilesCap && g.tilesResident >= g.tilesCap * 0.85) frac = Math.min(frac, 0.57); /* deep-local-158 occupancy, not handoff state */
     if (a.level === 'critical') frac = Math.min(frac, 0.57);
     else if (a.level === 'pressure') frac = Math.min(frac, 0.75);
+    /* maxq228c: ascent window sheds far tiles to the pressure tier
+     * even at watch (eviction itself trickles, admission is zero —
+     * resident set only shrinks through MAXQ, refills after). */
+    if (g.launchWindow === 'ascent') frac = Math.min(frac, 0.75);
     return Math.max(0, Math.min(g.tilesCap, Math.floor(g.tilesCap * frac)));
   }
   function residentTarget(state) {
@@ -373,16 +554,73 @@
      * (was 12 calm -> 24 above 10x, masked downstream by the
      * mobile 12 cap; the policy itself must not widen). */
     var tileAdmission = g.warp >= 86400 ? 1 : g.warp >= 10000 ? 3 : g.warp > 1000 ? 6 : 12; /* deep-local-20: day/s churn minimum */
-    var liftoffWindow = false; /* deep-local-158 admission by warp/pressure + angular LOD, never flight phase */
+    /* maxq228c: deep-local-158 removed phase admission; the owner
+     * MAXQ kill is the counter-evidence for TIMING only — residency
+     * selection stays angular LOD, but no coincident admission/
+     * reveal/compile/dispose bursts T-30..T+120 on constrained.
+     * Detail is delayed past MAXQ, never cut. */
+    var ascentWindow = !!(g.constrained && g.launchWindow === 'ascent');
+    var liftoffWindow = ascentWindow;
+    var padDrain = !!(g.constrained && g.launchWindow === 'pad-drain' &&
+      (g.evictionPending > 0 || g.warmRemaining > 0 || g.wantedCold >= 200));
     if (a.level === 'pressure') tileAdmission = Math.min(tileAdmission, 6);
     if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 1);
+    /* log227c fps/program deferral into CONSUMED fields. Audit:
+     * consumers read level, tileAdmission, residentTarget,
+     * scanIntervalMs, holdPlanetIdle — noNewPrograms/deferHeavy
+     * had no reader, so fps collapse at watch level deferred
+     * nothing. Now collapse/burst shrinks tile admission, slows
+     * LOD scans and holds planet/idle decodes directly, and the
+     * explicit defer* fields are published for reveal/compile
+     * call sites to wire (heavyAdmissionDecision reads them). */
+    var collapse = fpsCollapse(g), burst = programBurst(g),
+        severe = (g.fps != null && g.fps > 0 && g.fps < 3) ||
+                 (g.programsDelta != null && g.programsDelta >= 48),
+        lowFpsHighPrograms = g.fps != null && g.fps > 0 && g.fps < 20 && g.programs >= 190,
+        defer = collapse || burst || lowFpsHighPrograms;
+    if (g.constrained && defer) tileAdmission = Math.min(tileAdmission, severe ? 1 : 3);
+    /* maxq228c ascent admission: 1 tile/tick when calm, ZERO when
+     * anything else is already bursting (owner: all of them). Pad
+     * drain: new tile residency waits behind a >=100 backlog. */
+    var ascentSevere = ascentWindow && (a.level === 'pressure' || a.level === 'critical' ||
+      g.programs >= 240 || g.evictionPending >= 100 || g.wantedCold >= 200 ||
+      !g.warmComplete || (g.fps != null && g.fps > 0 && g.fps < 20) ||
+      (g.firstUseDelta != null && g.firstUseDelta >= 8));
+    if (ascentWindow) tileAdmission = Math.min(tileAdmission, ascentSevere ? 0 : 1);
+    if (padDrain && g.evictionPending >= 100) tileAdmission = Math.min(tileAdmission, 3);
+    var scanIntervalMs = a.level === 'critical' || g.warp >= 86400 ? 1000 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60;
+    if (g.constrained && defer) scanIntervalMs = Math.max(scanIntervalMs, severe ? 1000 : 500);
+    if (ascentWindow) scanIntervalMs = Math.max(scanIntervalMs, ascentSevere ? 1000 : 500);
     return {
       level: a.level,
       tileAdmission: g.constrained ? tileAdmission : Infinity,
-      scanIntervalMs: a.level === 'critical' || g.warp >= 86400 ? 1000 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60,
-      noNewPrograms: a.level === 'critical' || g.programs >= 190,
-      holdPlanetIdle: liftoffWindow || g.warp >= 10000 || a.level === 'pressure' || a.level === 'critical',
-      deferHeavy: liftoffWindow || a.level === 'pressure' || a.level === 'critical',
+      scanIntervalMs: scanIntervalMs,
+      noNewPrograms: a.level === 'critical' || g.programs >= 190 || defer,
+      holdPlanetIdle: liftoffWindow || g.warp >= 10000 || a.level === 'pressure' || a.level === 'critical' || (g.constrained && defer),
+      deferHeavy: liftoffWindow || a.level === 'pressure' || a.level === 'critical' || defer ||
+        (padDrain && g.evictionPending >= 500), /* maxq228c drain before stacking */
+      deferReveals: defer || a.level === 'critical' || ascentWindow,
+      deferNewCompiles: defer || a.level === 'critical' || ascentWindow,
+      /* maxq228c published sequencing (consumed by budget queues /
+       * heavyAdmission / tileAdmission via __anticipateAdmission):
+       * pad = one queue drains boosted, ascent = every queue trickles. */
+      launchWindow: g.launchWindow,
+      ascentWindow: ascentWindow,
+      ascentSevere: !!ascentSevere,
+      drainBeforeIgnition: padDrain,
+      disposePump: ascentWindow ? { maxItems: 4, maxMs: 1, mode: 'ascent-trickle' }
+        : padDrain && g.evictionPending >= 100 ? { maxItems: 96, maxMs: 8, mode: 'pad-drain-boost' }
+        : { maxItems: null, maxMs: null, mode: 'normal' },
+      evictionPending: g.evictionPending,
+      disposeMiB: g.disposeMiB,
+      wantedCold: g.wantedCold,
+      firstUse: g.firstUse,
+      firstUseDelta: g.firstUseDelta,
+      fpsCollapse: collapse,
+      programBurst: burst,
+      predictedPrograms: predictedPrograms(g),
+      censusValidity: g.censusValidity,
+      censusUsable: g.censusUsable,
       residentTarget: residentTargetFrom(g, a)
     };
   }
@@ -411,18 +649,36 @@
       return Number.isFinite(t) ? t : Date.now();
     }
     var levelIdx = 0, fallStreak = 0, lastReasons = '', bursts = new Map(), samples = 0, events = 0;
+    /* log227c watchdog-tracked trends: the provider snapshot has
+     * no program delta / previous fps, so a 7->213 pad burst and
+     * a 9.3->0.7 fps collapse were invisible as RATES. The
+     * watchdog remembers its own previous sample and enriches
+     * signals before scoring; a program drop (context restore /
+     * new session) rebaselines, never a negative burst. */
+    var prevPrograms = null, prevFps = null, heldDefer = false, prevFirstUse = null; /* maxq228c */
     function sample(state) {
       samples++;
-      var g = signals(state), a = assessFrom(g), idx = LEVELS.indexOf(a.level), event = null;
+      var g = signals(state);
+      if (prevPrograms != null && g.programs > prevPrograms) {
+        var trackedDelta = g.programs - prevPrograms;
+        if (g.programsDelta == null || trackedDelta > g.programsDelta) g.programsDelta = trackedDelta;
+      }
+      if (g.fpsPrev == null && prevFps != null) g.fpsPrev = prevFps;
+      if (prevFirstUse != null && g.firstUse != null && g.firstUse > prevFirstUse &&
+          g.firstUseDelta == null) g.firstUseDelta = g.firstUse - prevFirstUse;
+      if (g.firstUse != null) prevFirstUse = g.firstUse;
+      prevPrograms = g.programs;
+      if (g.fps != null && g.fps > 0) prevFps = g.fps;
+      var a = assessFrom(g), idx = LEVELS.indexOf(a.level), event = null;
       if (idx > levelIdx) {
         levelIdx = idx; fallStreak = 0;
         events++;
-        event = { level: a.level, score: a.score, reasons: a.reasons, actions: a.actions, phase: g.phase, warp: g.warp };
+        event = { level: a.level, score: a.score, reasons: a.reasons, actions: a.actions, warnings: a.warnings, phase: g.phase, warp: g.warp, programs: g.programs, programsDelta: g.programsDelta, predictedPrograms: a.predictedPrograms, fps: g.fps, warmRemaining: g.warmRemaining, censusValidity: g.censusValidity, launchWindow: g.launchWindow, launchT: g.launchT, evictionPending: g.evictionPending, disposeMiB: g.disposeMiB, wantedCold: g.wantedCold, firstUse: g.firstUse, firstUseDelta: g.firstUseDelta }; /* maxq228c */
       } else if (idx < levelIdx) {
         if (++fallStreak >= 2) {
           levelIdx = idx; fallStreak = 0;
           events++;
-          event = { level: a.level, score: a.score, reasons: a.reasons, actions: [], phase: g.phase, warp: g.warp, recovered: true };
+          event = { level: a.level, score: a.score, reasons: a.reasons, actions: [], warnings: a.warnings, phase: g.phase, warp: g.warp, programs: g.programs, fps: g.fps, censusValidity: g.censusValidity, recovered: true };
         }
       } else fallStreak = 0;
       lastReasons = a.reasons.join(',');
@@ -447,8 +703,18 @@
         adm.holdPlanetIdle = true; adm.deferHeavy = true;
         adm.residentTarget = Math.min(adm.residentTarget, Math.floor(g.tilesCap * 0.75));
       }
+      /* log227c held deferral: one better sample must not reopen
+       * reveals/compiles/tiles while the held level still says
+       * pressure/critical (recovery needs two falls, above). */
+      if (adm.deferHeavy && idx >= LEVELS.indexOf('pressure')) heldDefer = true;
+      if (heldDefer && levelIdx >= LEVELS.indexOf('pressure')) {
+        adm.deferHeavy = true; adm.deferReveals = true; adm.deferNewCompiles = true;
+        adm.noNewPrograms = true; adm.holdPlanetIdle = true;
+        adm.tileAdmission = Math.min(adm.tileAdmission, 3);
+        adm.scanIntervalMs = Math.max(adm.scanIntervalMs, 500);
+      } else if (levelIdx < LEVELS.indexOf('pressure')) heldDefer = false;
       adm.level = held;
-      var result = { level: held, sampledLevel: a.level, score: a.score, reasons: a.reasons, actions: a.actions, admission: adm };
+      var result = { level: held, sampledLevel: a.level, score: a.score, reasons: a.reasons, actions: a.actions, warnings: a.warnings, censusValidity: g.censusValidity, predictedPrograms: a.predictedPrograms, admission: adm };
       /* Record last, result already built: a recorder that
        * re-enters sample() cannot rewrite this sample's held
        * level/admission underneath its caller. */

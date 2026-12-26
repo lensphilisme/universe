@@ -523,6 +523,93 @@ function ancestors98(o,fn,stats){
       'LZ-2': at(DIMS.padSeparationM / 2) };
   }
 
+
+  /* sep229b side-core separation posing. Audit fault in the
+   * caller (app.js lcCorePose, outside this lane's edit scope):
+   * lateral scale (4.27+0.35*min(age,60))/4.27*clamp(alt/3000)
+   * stalls drift at 60 s and REVERSES the core inward as
+   * altitude falls below 3 km — the owner's sudden-direction
+   * fault. Replacement below is the analytic pusher pose from
+   * universe-sever-debris.js SEPARATION_PROFILES229b['side-core']
+   * (1.6 m/s relative, 0.8 s raised-cosine stroke, estimated):
+   * offset starts at exactly the attached 4.27 m, grows
+   * monotonically at every age and altitude, and never stalls
+   * while the bodies are free. Landing-site capture is a
+   * position blend to the pad in the caller, never a shrink of
+   * this offset back toward the centreline. */
+  var SIDE_SEP229B = { separationMps: 1.6, strokeS: 0.8 };
+  function sideCoreDriftM(ageS) {
+    var t = Math.max(0, Number(ageS) || 0), T = SIDE_SEP229B.strokeS;
+    var g = t >= T ? t - T / 2
+      : t / 2 - T * Math.sin(Math.PI * t / T) / (2 * Math.PI);
+    return SIDE_SEP229B.separationMps * g;
+  }
+  function sideCoreLateralOffsetM(ageS) {
+    return DIMS.coreSpacingM + sideCoreDriftM(ageS);
+  }
+  /* Full side-core pose in stack frame (x lateral, y up):
+   * inherited stack velocity + omega x offset, pusher impulse
+   * split by mass (side vs centre+upper), tip-off from the
+   * fore/aft pusher pair at strutHeightsM: a fore/aft impulse
+   * imbalance fraction (default 0.02, estimated) acting at the
+   * strut stations about the side CG gives delta-omega about
+   * z. Returns plain data; caller maps to scene anchors. */
+  function sideCoreSeparationPose(input) {
+    var inp = input || {};
+    var side = inp.side === 'side-left' ? -1 : 1;
+    var ageS = Math.max(0, Number(inp.ageS) || 0);
+    var T = SIDE_SEP229B.strokeS;
+    var f = ageS >= T ? 1 : ageS <= 0 ? 0
+      : (1 - Math.cos(Math.PI * ageS / T)) / 2;
+    var mSide = Math.max(1, Number(inp.sideMassKg) || 30000);
+    var mCentre = Math.max(1, Number(inp.centreMassKg) || 90000);
+    var mu = mSide * mCentre / (mSide + mCentre);
+    var J = mu * SIDE_SEP229B.separationMps;
+    var vel = Array.isArray(inp.velocity) ? inp.velocity : [0, 0, 0];
+    var omega = Array.isArray(inp.angularVelocity)
+      ? inp.angularVelocity : [0, 0, 0];
+    var offset0 = [side * DIMS.coreSpacingM, 0, 0];
+    /* omega x offset */
+    var inherited = [vel[0] + omega[1] * offset0[2] - omega[2] * offset0[1],
+      vel[1] + omega[2] * offset0[0] - omega[0] * offset0[2],
+      vel[2] + omega[0] * offset0[1] - omega[1] * offset0[0]];
+    var cgY = Number.isFinite(inp.cgYM) ? inp.cgYM : 21;
+    var imbalance = Number.isFinite(inp.pusherImbalance)
+      ? inp.pusherImbalance : 0.02;
+    var inertia = Math.max(1e-6, Number(inp.inertiaKgM2) ||
+      mSide * 120);
+    /* Pusher pair is balanced about the CG by design (fore/aft
+       stations strutHeightsM); only the residual imbalance
+       fraction of J, acting at the mean station arm, tips the
+       core. Balanced pushers tip nothing. */
+    var foreArm = DIMS.strutHeightsM[1] - cgY;
+    var aftArm = DIMS.strutHeightsM[0] - cgY;
+    var meanArm = (Math.abs(foreArm) + Math.abs(aftArm)) / 2;
+    var torqueImpulseZ = -side * J * imbalance * meanArm;
+    var dOmegaZ = Math.max(-0.5, Math.min(0.5,
+      torqueImpulseZ / inertia)) || 0;
+    var g = ageS >= T ? ageS - T / 2
+      : ageS / 2 - T * Math.sin(Math.PI * ageS / T) / (2 * Math.PI);
+    return {
+      side: inp.side || 'side-right', ageS: ageS,
+      phase: ageS <= 0 ? 'attached' : ageS < T ? 'pushing'
+        : 'coast-drift',
+      lateralOffsetM: sideCoreLateralOffsetM(ageS),
+      driftM: sideCoreDriftM(ageS),
+      impulseNs: J, peakForceN: J * Math.PI / (2 * T),
+      position: [offset0[0] + inherited[0] * ageS +
+          side * (J / mSide) * g,
+        inherited[1] * ageS, inherited[2] * ageS],
+      velocity: [inherited[0] + side * (J / mSide) * f,
+        inherited[1], inherited[2]],
+      centreDeltaVMps: -side * (J / mCentre) * f,
+      angularVelocity: [omega[0], omega[1],
+        omega[2] + dOmegaZ * f],
+      tipOffRad: dOmegaZ * g,
+      separationRateMps: SIDE_SEP229B.separationMps * f
+    };
+  }
+
   /* ---------------- THREE construction (browser) ---------------- */
 
   /* deep-local-97 cyclic-graph bounds: collectResources walked
@@ -1120,6 +1207,10 @@ function ancestors98(o,fn,stats){
     followSelection: followSelection,
     coreLabel: coreLabel,
     padSitePositions: padSitePositions,
+    SIDE_SEP229B: SIDE_SEP229B,
+    sideCoreDriftM: sideCoreDriftM,
+    sideCoreLateralOffsetM: sideCoreLateralOffsetM,
+    sideCoreSeparationPose: sideCoreSeparationPose,
     collectResources: collectResources,
     residencyEstimate: residencyEstimate,
     cloneBoosterCore: cloneBoosterCore, walkStats98: walkStats98,

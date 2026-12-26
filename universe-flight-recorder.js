@@ -76,7 +76,14 @@
      every census stale, and wider residency was unextractable.
      Critical residency keys now survive the cap wherever they sit;
      every other object keeps the exact 40-key bound. */
-  var KEEP_KEY_194 = /^(residencyTotalMiBEstimate|residencyWiderTotalMiBEstimate|censusWider193|censusAgeMs|censusSeq194|censusDeferred|censusPartial|censusNodes|censusRoots|referencedTextures|textureMiBEstimate|geometryMiBEstimate|cpuImageMiBEstimate|textureMiBBySize|textureFormats191|cpuReleased191|procedural192|rgbaIdentity192)$/;
+  var KEEP_KEY_194 = /^(residencyTotalMiBEstimate|residencyWiderTotalMiBEstimate|censusWider193|censusAgeMs|censusSeq194|censusDeferred|censusPartial|censusStale227|censusNodes|censusRoots|referencedTextures|textureMiBEstimate|geometryMiBEstimate|cpuImageMiBEstimate|textureMiBBySize|textureFormats191|cpuReleased191|procedural192|rgbaIdentity192)$/;
+  /* log227c: provider state has >40 top-level keys and
+   * anticipation/warmup/programs/fps are assigned late — the
+   * 40-key cap silently dropped them from lastState, so snapshot
+   * summaries read anticipation/warmup as absent exactly in the
+   * critical logs that needed them. Critical keys survive the
+   * cap wherever they sit, same rule as KEEP_KEY_194. */
+  var KEEP_KEY_227 = /^(phase|warp|warpEffective228|launchT|paused|fps|programs|programsBySource|anticipation|warmup|residency|queue|lod|restore|evictionPending|earthTiles|guidance|mission|camera|heavyWindow|destinationPrecompile|gpuRelease|programAudit)$/; /* sep229d warpEffective228 */ /* maxq228c gpuRelease/programAudit late keys were cap-dropped */
   function sanitize(value, depth, deep194) {
     depth = depth || 0;
     if (value === null || value === undefined) return null;
@@ -92,7 +99,7 @@
     if (t === 'object') {
       var out = {}, allKeys = Object.keys(value), keys = allKeys.slice(0, 40);
       for (var ki = 40; ki < allKeys.length; ki++)
-        if (KEEP_KEY_194.test(allKeys[ki])) keys.push(allKeys[ki]); /*194*/
+        if (KEEP_KEY_194.test(allKeys[ki]) || KEEP_KEY_227.test(allKeys[ki])) keys.push(allKeys[ki]); /*194 + log227c*/
       for (var i = 0; i < keys.length; i++) {
         if (SENSITIVE_KEY.test(keys[i])) continue;
         try { out[keys[i]] = sanitize(value[keys[i]], depth + 1, deep194 || keys[i] === 'residency'); } catch (e) { out[keys[i]] = '[unreadable]'; }
@@ -145,6 +152,22 @@
   /* Tight snapshot summary: the 5 s snapshot EVENT carries only these
      key parts (full state stays in lastState for the final seconds).
      Full snapshots every 5 s evicted real events from the byte cap. */
+  /* log227c census validity, same rules as anticipation signals:
+   * partial/deferred/stale/missing-zero residency is unknown, not
+   * a fresh empty system; values without age/seq are 'unaged'. */
+  function censusValidityFrom(r) {
+    r = (r && typeof r === 'object') ? r : {};
+    var total = pickNum(r, ['residencyTotalMiBEstimate', 'totalMiBEstimate', 'totalMiB']);
+    var tex = pickNum(r, ['textureMiBEstimate', 'textureMiB']);
+    var age = num(r.censusAgeMs);
+    if (r.censusPartial) return 'partial';
+    if (r.censusStale227) return 'stale';
+    if (r.censusDeferred) return 'deferred';
+    if (age !== null && age > 30000) return 'stale';
+    if ((total === null || total === 0) && (tex === null || tex === 0) && age === null) return 'missing-zero';
+    if (age === null && num(r.censusSeq194) === null && num(r.censusSeq) === null) return 'unaged';
+    return 'fresh';
+  }
   function summarizeState(state) {
     if (!state || typeof state !== 'object') return {};
     var g = state.guidance || {}, m = state.mission || {}, r = state.residency || {}, c = state.camera || {};
@@ -163,7 +186,8 @@
         widerTotalMiB: num(r.residencyWiderTotalMiBEstimate), /*194 wider census in snapshot events*/
         censusAgeMs: num(r.censusAgeMs), censusSeq: num(r.censusSeq194),
         censusDeferred: r.censusDeferred ? true : null, censusPartial: r.censusPartial ? true : null,
-        textureMiB: num(r.textureMiBEstimate), geometryMiB: num(r.geometryMiBEstimate),
+        censusValidity: (function (v) { return (v === 'fresh' || v === 'unaged') ? null : v; })(censusValidityFrom(r)), /* log227c explicit when unusable; null = usable (fresh/unaged), CENSUS line always explicit; keeps snapshot events tight */
+        textureMiB: pickNum(r, ['textureMiBEstimate', 'textureMiB']), geometryMiB: pickNum(r, ['geometryMiBEstimate', 'geometryMiB']), /* sep229d */
         textures: num(r.textures), geometries: num(r.geometries), jsHeapMiB: num(r.jsHeapMiB),
         drawCalls: num(r.drawCalls) },
       programs: num(state.programs), fps: num(state.fps),
@@ -171,15 +195,502 @@
       queue: state.queue ? { running: num(state.queue.running), queued: num(state.queue.queued) } : null,
       frame: state.frame || null };
     if (state.guidance) out.guidance = { phase: g.phase || null, usedDvMps: pickNum(g, ['usedDvMps', 'usedDeltaVMps']),
+      elapsedS: num(g.elapsedS), /* sep229d phase/splash timing */
       fuelKg: num(g.fuelKg), apoAltKm: num(g.apoAltKm), planeDeg: num(g.planeDeg),
       moonDistKm: num(g.moonDistKm), appliedWarp: num(g.appliedWarp), lastBurnAgoS: num(g.lastBurnAgoS) };
-    if (state.mission) out.mission = { t: num(m.t), phase: m.phase || null, periKm: num(m.periKm),
-      apoKm: num(m.apoKm), seco: m.seco != null ? !!m.seco : null };
+    if (state.mission) {
+      out.mission = { t: num(m.t), phase: m.phase || null, periKm: num(m.periKm),
+        apoKm: num(m.apoKm), altKm: num(m.altKm), /* sep229d: splash altitude was dropped */
+        seco: m.seco != null ? !!m.seco : null };
+      /* sep229d: mission.ret (contactSpeedMps/surfaceContact/
+       * waterContact/floating/rvPhase — app.js provider) was dropped
+       * from every snapshot event, so splash speed existed only in
+       * the full lastState dump. Carry the tight contact fields. */
+      var ret229 = (m.ret && typeof m.ret === 'object') ? m.ret : null;
+      if (ret229) out.mission.ret = { rvPhase: ret229.rvPhase || ret229.phase || null,
+        gp: ret229.gp || null, failure: ret229.failure || null,
+        contactSpeedMps: pickNum(ret229, ['contactSpeedMps', 'impactSpeedMps', 'impactVerticalMps']),
+        surfaceContact: ret229.surfaceContact != null ? !!ret229.surfaceContact : null,
+        waterContact: ret229.waterContact != null ? !!ret229.waterContact : null,
+        floating: ret229.floating != null ? !!ret229.floating : null,
+        contactAgeS: num(ret229.contactAgeS), peakG: num(ret229.peakG),
+        shieldPct: num(ret229.shieldPct), trunk: ret229.trunk != null ? !!ret229.trunk : null,
+        drogueReq: ret229.drogueReq != null ? !!ret229.drogueReq : null,
+        mainReq: ret229.mainReq != null ? !!ret229.mainReq : null,
+        chuteFailure: ret229.chuteFailure || null, stop: ret229.stop || null };
+    }
     var feas = feasibilityFrom(state);
     if (feas) out.feasibility = feas;
     if (state.anticipation && typeof state.anticipation === 'object')
-      out.anticipation = { level: state.anticipation.level || null };
+      out.anticipation = { level: state.anticipation.level || null,
+        score: num(state.anticipation.score),
+        reasons: Array.isArray(state.anticipation.reasons) ? state.anticipation.reasons.slice(0, 8) : null,
+        warnings: Array.isArray(state.anticipation.warnings) ? state.anticipation.warnings.slice(0, 4) : null,
+        censusValidity: state.anticipation.censusValidity || null,
+        predictedPrograms: num(state.anticipation.predictedPrograms) };
+    /* log227c warmup progress + wantedCold + launchT: the pad
+     * burst signature (warmup 20/69, wantedCold 858) was absent
+     * from snapshot events, so key-parts extraction could not
+     * show it without the full lastState dump. */
+    if (state.warmup && typeof state.warmup === 'object')
+      out.warmup = { complete: !!state.warmup.complete,
+        compiled: num(state.warmup.compiled), total: num(state.warmup.total) };
+    if (state.restore && typeof state.restore === 'object')
+      out.wantedCold = num(state.restore.wantedCold);
+    if (num(state.launchT) !== null) out.launchT = num(state.launchT);
+    /* maxq228c MAXQ signature in snapshot events: dispose queues/
+     * bytes, first-use, launch window (derived from mission t when
+     * provider carries no top-level launchT). */
+    var gpu228 = (state.gpuRelease && typeof state.gpuRelease === 'object') ? state.gpuRelease : {};
+    var rst228 = (state.restore && typeof state.restore === 'object') ? state.restore : {};
+    var prevDispose228 = (state.dispose && typeof state.dispose === 'object') ? state.dispose : {};
+    out.dispose = { evictionPending: num(state.evictionPending) !== null ? num(state.evictionPending) : num(prevDispose228.evictionPending),
+      gpuQueued: num(gpu228.disposeQueued) !== null ? num(gpu228.disposeQueued) : num(prevDispose228.gpuQueued),
+      gpuMiB: num(gpu228.disposeQueuedBytes) !== null ? Math.round(num(gpu228.disposeQueuedBytes) / 104857.6) / 10 : num(prevDispose228.gpuMiB),
+      evictQueued: num(rst228.evictQueued) !== null ? num(rst228.evictQueued) : num(prevDispose228.evictQueued) };
+    var pa228 = (state.programAudit && typeof state.programAudit === 'object') ? state.programAudit : {};
+    out.firstUse = num(pa228.firstUseAfterPadSettle) !== null ? num(pa228.firstUseAfterPadSettle) : num(state.firstUse);
+    var lt228 = out.launchT !== undefined ? out.launchT : num(m.t);
+    if (lt228 !== null && lt228 !== undefined) {
+      out.launchT = lt228;
+      out.launchWindow = lt228 < -30 ? 'pad-drain' : lt228 <= 120 ? 'ascent' : 'other';
+    }
+    if (!out.residency.censusValidity) delete out.residency.censusValidity; /* tight snapshot events */
+    if (out.guidance && out.guidance.elapsedS === null) delete out.guidance.elapsedS; /* sep229d tight */
+    if (out.mission && out.mission.altKm === null) delete out.mission.altKm;
+    /* sep229d: all-null dispose/firstUse (maxq228c) pushed tight
+     * snapshot events past their 700-char bound with no data. */
+    if (out.dispose && Object.keys(out.dispose).every(function (k) { return out.dispose[k] === null; })) delete out.dispose;
+    if (out.firstUse === null) delete out.firstUse;
     return out;
+  }
+
+  /* sep229d recorder self-debug: splash/contact, geometry/texture,
+   * stall gaps, resume/context timing, separation timestamps, phase
+   * timing, warp requested-vs-effective, fuel/dv/energy jumps,
+   * phase-stuck and separation-unseen risk — derived ONLY from what
+   * the provider state / recorder events / frame() already carry
+   * (app.js read-only). Bounded scalars/maps; absent state stays
+   * absent, never estimated. Thresholds are named in the verdict
+   * text and in sep229d/report.md. */
+  var SEP229_RE = /sep|separation|handoff|meco|seco|beco|dragonsep|side-booster|centre-|trunk/i;
+  function fmt229(v, unit) { return (v === null || v === undefined) ? 'null' : v + (unit || ''); }
+  function fmtS229(ms) { return (ms === null || ms === undefined) ? 'null' : Math.round(ms / 100) / 10 + 's'; }
+  function newSelfDebug229() {
+    return { phases: {}, phaseOrder: {}, separations: [], sepSeen: {},
+      contact: null, preContact: null, lastRet: null, missionSeen: false,
+      stall: { frames: 0, count250: 0, count1000: 0, total250Ms: 0, maxMs: null, maxAtMs: null, maxPhase: null, byPhase: {}, clockGapCount: 0, clockGapMaxMs: null },
+      resume: { hiddenCount: 0, hiddenAtMs: null, lastHiddenMs: null, maxHiddenMs: null, totalHiddenMs: 0,
+        contextLostAtMs: null, contextRestores: 0, lastContextRestoreMs: null, maxContextRestoreMs: null,
+        lastResumeAtMs: null, lastResumeReason: null, pendingFirstFrameAtMs: null,
+        firstFrameAfterResumeMs: null, firstFrameGapMs: null, maxFirstFrameAfterResumeMs: null },
+      warp: { samples: 0, mismatchSamples: 0, maxRatio: null, lastRequested: null, lastEffective: null, lastAppliedWarp: null, firstMismatchAtMs: null },
+      jumps: { fuelUpCount: 0, fuelUpMaxKg: null, fuelDropCount: 0, fuelDropMaxKg: null,
+        dvJumpCount: 0, dvJumpMaxMps: null, dvResetCount: 0, periJumpCount: 0, periJumpMaxKm: null,
+        missionBackCount: 0, lastJump: null },
+      stuck: { worstMs: null, worstPhase: null, worstMissionDeltaS: null },
+      prevSample: null, curPhase: null, curPhaseSinceMs: null, curPhaseMissionT: null, paused: false };
+  }
+  function ensureSD229(session) {
+    if (!session.selfDebug || typeof session.selfDebug !== 'object') session.selfDebug = newSelfDebug229();
+    return session.selfDebug;
+  }
+  function trackPhase229(sd, stream, name, tMs, missionT) {
+    if (!name) return;
+    name = String(name).slice(0, 64);
+    if (!sd.phases[stream]) { sd.phases[stream] = {}; sd.phaseOrder[stream] = []; }
+    var map = sd.phases[stream], order = sd.phaseOrder[stream];
+    if (!map[name]) {
+      if (Object.keys(map).length >= 24) name = 'other';
+      if (!map[name]) map[name] = { firstMs: tMs, lastMs: tMs, firstMissionT: missionT, visits: 0 };
+    }
+    if (order[order.length - 1] !== name) {
+      map[name].visits++;
+      if (order.length < 40) order.push(name);
+      if (SEP229_RE.test(name)) latchSep229(sd, stream + ':' + name, tMs, missionT, null);
+    }
+    map[name].lastMs = tMs;
+  }
+  function latchSep229(sd, name, tMs, missionT, detail) {
+    name = String(name).slice(0, 72);
+    if (sd.sepSeen[name]) return;
+    if (sd.separations.length >= 24) return;
+    sd.sepSeen[name] = 1;
+    var e = { name: name, atMs: tMs, missionT: missionT };
+    if (detail) e.detail = detail;
+    sd.separations.push(e);
+  }
+  function updateSelfDebug229(sd, state, tMs) {
+    var g = state.guidance || {}, m = state.mission || {}, ret = (m.ret && typeof m.ret === 'object') ? m.ret : null;
+    var missionT = num(m.t) !== null ? num(m.t) : num(g.elapsedS);
+    if (state.mission) sd.missionSeen = true;
+    sd.paused = !!state.paused;
+    trackPhase229(sd, 'state', state.phase, tMs, missionT);
+    trackPhase229(sd, 'guidance', g.phase, tMs, missionT);
+    trackPhase229(sd, 'mission', m.phase, tMs, missionT);
+    if (ret) trackPhase229(sd, 'ret', ret.rvPhase || ret.phase, tMs, missionT);
+    /* phase-stuck episode accounting (state stream) */
+    var ph = state.phase ? String(state.phase).slice(0, 64) : null;
+    if (ph && ph !== sd.curPhase) {
+      if (sd.curPhase && sd.curPhaseSinceMs !== null) {
+        var dur = tMs - sd.curPhaseSinceMs;
+        var md = (missionT !== null && sd.curPhaseMissionT !== null) ? missionT - sd.curPhaseMissionT : null;
+        if (dur > 60000 && md !== null && md < 5 && !/pad|gate|surface|mode:|parking|coast|wait|orbit/i.test(sd.curPhase) &&
+            (sd.stuck.worstMs === null || dur > sd.stuck.worstMs)) {
+          sd.stuck.worstMs = dur; sd.stuck.worstPhase = sd.curPhase; sd.stuck.worstMissionDeltaS = md;
+        }
+      }
+      sd.curPhase = ph; sd.curPhaseSinceMs = tMs; sd.curPhaseMissionT = missionT;
+    }
+    if (sd.paused) { sd.curPhaseSinceMs = tMs; sd.curPhaseMissionT = missionT; } /* paused time is not stuck */
+    /* separation latches present in state */
+    var camDist = state.camera ? num(state.camera.capsuleDistanceM) : null;
+    if (m.seco) latchSep229(sd, 'seco', tMs, missionT, camDist !== null ? 'capsuleDistanceM=' + camDist : null);
+    if (ret && ret.trunk) latchSep229(sd, 'trunk-jettisoned', tMs, missionT, null);
+    if (ret && ret.drogueReq) latchSep229(sd, 'drogue-requested', tMs, missionT, null);
+    if (ret && ret.mainReq) latchSep229(sd, 'main-requested', tMs, missionT, null);
+    if (ret && ret.floating) latchSep229(sd, 'floating', tMs, missionT, null);
+    [state, m, g].forEach(function (obj) {
+      if (!obj || typeof obj !== 'object') return;
+      Object.keys(obj).slice(0, 60).forEach(function (k) {
+        if (!/sep|handoff/i.test(k)) return;
+        var v = obj[k];
+        if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string')
+          latchSep229(sd, 'field:' + k + '=' + String(v).slice(0, 32), tMs, missionT, null);
+      });
+    });
+    /* splash / contact */
+    if (ret) {
+      var altKm = num(m.altKm);
+      var altM = pickNum(ret, ['altM', 'altitudeM', 'heightM', 'airH']);
+      var speed = pickNum(ret, ['contactSpeedMps', 'impactSpeedMps', 'impactVerticalMps']);
+      var snap = { atMs: tMs, missionT: missionT, altKm: altKm, altM: altM,
+        rvPhase: ret.rvPhase || ret.phase || null, guidancePhase: g.phase || ret.gp || null,
+        statePhase: state.phase || null, contactSpeedMps: speed,
+        surfaceContact: !!ret.surfaceContact, waterContact: ret.waterContact != null ? !!ret.waterContact : null,
+        floating: !!ret.floating, contactAgeS: num(ret.contactAgeS), failure: ret.failure || null,
+        peakG: num(ret.peakG), shieldPct: num(ret.shieldPct), trunk: ret.trunk != null ? !!ret.trunk : null,
+        drogueReq: !!ret.drogueReq, mainReq: !!ret.mainReq, chuteFailure: ret.chuteFailure || null,
+        stop: ret.stop || null };
+      sd.lastRet = snap;
+      if (!snap.surfaceContact && speed === null) sd.preContact = snap;
+      if ((snap.surfaceContact || speed !== null) && !sd.contact) {
+        sd.contact = snap;
+        latchSep229(sd, snap.waterContact ? 'splashdown-contact' : 'surface-contact', tMs, missionT,
+          'speed=' + fmt229(speed, 'm/s'));
+      } else if (sd.contact && speed !== null &&
+          (sd.contact.contactSpeedMps === null || speed > sd.contact.contactSpeedMps)) {
+        sd.contact.maxContactSpeedMps = speed; /* first-contact speed kept; later max noted */
+      }
+      if (sd.contact && snap.floating) sd.contact.floating = true;
+    }
+    /* warp requested vs effective (warpEffective228 null = full requested) */
+    var warpReq = num(state.warp), warpEff = num(state.warpEffective228);
+    sd.warp.lastRequested = warpReq; sd.warp.lastEffective = warpEff;
+    sd.warp.lastAppliedWarp = num(g.appliedWarp);
+    if (warpReq !== null && warpReq > 0 && warpEff !== null && warpEff > 0) {
+      sd.warp.samples++;
+      var ratio = Math.round((warpReq / warpEff) * 10) / 10;
+      if (ratio >= 2) {
+        sd.warp.mismatchSamples++;
+        if (sd.warp.firstMismatchAtMs === null) sd.warp.firstMismatchAtMs = tMs;
+        if (sd.warp.maxRatio === null || ratio > sd.warp.maxRatio) sd.warp.maxRatio = ratio;
+      }
+    }
+    /* fuel / dv / energy jumps between snapshots. High-warp samples
+     * aggregate legitimate burns, so drop/jump flags need a small
+     * mission-time delta; a fuel INCREASE is flagged at any delta
+     * (declaration/top-up is the innocent explanation, said plainly). */
+    var fuel = num(g.fuelKg), usedDv = pickNum(g, ['usedDvMps', 'usedDeltaVMps']);
+    var peri = num(m.periKm), prev = sd.prevSample;
+    if (prev) {
+      var mDelta = (missionT !== null && prev.missionT !== null) ? missionT - prev.missionT : null;
+      var smallDelta = mDelta === null || mDelta <= 120;
+      function jump(kind, val) { sd.jumps.lastJump = kind + '=' + val + '@' + fmtS229(tMs) + ' ' + (ph || ''); }
+      if (fuel !== null && prev.fuelKg !== null && fuel - prev.fuelKg > 50) {
+        sd.jumps.fuelUpCount++;
+        if (sd.jumps.fuelUpMaxKg === null || fuel - prev.fuelKg > sd.jumps.fuelUpMaxKg) sd.jumps.fuelUpMaxKg = Math.round(fuel - prev.fuelKg);
+        jump('fuelUpKg', Math.round(fuel - prev.fuelKg));
+      }
+      if (fuel !== null && prev.fuelKg !== null && prev.fuelKg - fuel > 500 && smallDelta) {
+        sd.jumps.fuelDropCount++;
+        if (sd.jumps.fuelDropMaxKg === null || prev.fuelKg - fuel > sd.jumps.fuelDropMaxKg) sd.jumps.fuelDropMaxKg = Math.round(prev.fuelKg - fuel);
+        jump('fuelDropKg', Math.round(prev.fuelKg - fuel));
+      }
+      if (usedDv !== null && prev.usedDv !== null && usedDv - prev.usedDv > 100 && smallDelta) {
+        sd.jumps.dvJumpCount++;
+        if (sd.jumps.dvJumpMaxMps === null || usedDv - prev.usedDv > sd.jumps.dvJumpMaxMps) sd.jumps.dvJumpMaxMps = Math.round(usedDv - prev.usedDv);
+        jump('dvJumpMps', Math.round(usedDv - prev.usedDv));
+      }
+      if (usedDv !== null && prev.usedDv !== null && prev.usedDv - usedDv > 5) sd.jumps.dvResetCount++;
+      if (peri !== null && prev.periKm !== null && Math.abs(peri - prev.periKm) > 5000 && smallDelta) {
+        sd.jumps.periJumpCount++;
+        if (sd.jumps.periJumpMaxKm === null || Math.abs(peri - prev.periKm) > sd.jumps.periJumpMaxKm) sd.jumps.periJumpMaxKm = Math.round(Math.abs(peri - prev.periKm));
+        jump('periJumpKm', Math.round(peri - prev.periKm));
+      }
+      if (mDelta !== null && mDelta < -1) sd.jumps.missionBackCount++;
+    }
+    sd.prevSample = { tMs: tMs, missionT: missionT, fuelKg: fuel, usedDv: usedDv, periKm: peri };
+  }
+  function noteResume229(sd, kind, tMs, reason, durationMs) {
+    var r = sd.resume;
+    if (kind === 'hidden') {
+      r.hiddenCount++; r.hiddenAtMs = tMs;
+    } else if (kind === 'visible') {
+      var dur = durationMs !== null && durationMs !== undefined ? durationMs
+        : (r.hiddenAtMs !== null ? Math.max(0, tMs - r.hiddenAtMs) : null);
+      if (dur !== null) {
+        r.lastHiddenMs = Math.round(dur); r.totalHiddenMs += Math.round(dur);
+        if (r.maxHiddenMs === null || dur > r.maxHiddenMs) r.maxHiddenMs = Math.round(dur);
+      }
+      r.hiddenAtMs = null; r.lastResumeAtMs = tMs; r.lastResumeReason = reason || 'visible';
+      r.pendingFirstFrameAtMs = tMs;
+    } else if (kind === 'context-lost') {
+      r.contextLostAtMs = tMs;
+    } else if (kind === 'context-restored') {
+      var cdur = durationMs !== null && durationMs !== undefined ? durationMs
+        : (r.contextLostAtMs !== null ? Math.max(0, tMs - r.contextLostAtMs) : null);
+      r.contextRestores++;
+      if (cdur !== null) {
+        r.lastContextRestoreMs = Math.round(cdur);
+        if (r.maxContextRestoreMs === null || cdur > r.maxContextRestoreMs) r.maxContextRestoreMs = Math.round(cdur);
+      }
+      r.contextLostAtMs = null; r.lastResumeAtMs = tMs; r.lastResumeReason = reason || 'context-restored';
+      r.pendingFirstFrameAtMs = tMs;
+    }
+  }
+  function noteEvent229(sd, type, data, tMs) {
+    data = (data && typeof data === 'object') ? data : {};
+    if (type === 'visibility' && data.state === 'hidden') noteResume229(sd, 'hidden', tMs);
+    else if (type === 'resume') noteResume229(sd, 'visible', tMs, data.reason);
+    else if (type === 'context' && data.state === 'lost') noteResume229(sd, 'context-lost', tMs);
+    else if (type === 'context' && data.state === 'restored') noteResume229(sd, 'context-restored', tMs);
+    else if (type === 'interruption' && data.state === 'end' && num(data.durationMs) !== null) {
+      /* app interruption guard already measured the hold; pair it
+       * without double-counting a visibility/context pairing above:
+       * only fill durations the direct pairing has not set. */
+      if (data.reason === 'hidden' && sd.resume.hiddenAtMs !== null)
+        noteResume229(sd, 'visible', tMs, 'interruption:hidden', num(data.durationMs));
+      else if (data.reason === 'context-lost' && sd.resume.contextLostAtMs !== null)
+        noteResume229(sd, 'context-restored', tMs, 'interruption:context-lost', num(data.durationMs));
+      else if (data.reason === 'frozen' || data.reason === 'pagehide')
+        noteResume229(sd, 'visible', tMs, 'interruption:' + data.reason, num(data.durationMs));
+    } else if (type === 'clock-gap' && num(data.gapMs) !== null) {
+      sd.stall.clockGapCount++;
+      if (sd.stall.clockGapMaxMs === null || data.gapMs > sd.stall.clockGapMaxMs) sd.stall.clockGapMaxMs = Math.round(data.gapMs);
+    }
+  }
+  /* Old stored sessions (pre-sep229d) have no selfDebug: derive what
+   * the events + lastState honestly carry, nothing more. */
+  function deriveSelfDebug229(session) {
+    if (session.selfDebug && typeof session.selfDebug === 'object') return session.selfDebug;
+    var sd = newSelfDebug229();
+    (Array.isArray(session.events) ? session.events : []).forEach(function (e) {
+      noteEvent229(sd, e.type, e.data, e.t);
+      if (e.type === 'phase' && e.data && e.data.to) trackPhase229(sd, 'state', e.data.to, e.t, null);
+      if (SEP229_RE.test(e.type)) latchSep229(sd, 'event:' + e.type, e.t, null, null);
+    });
+    var ls = session.lastState || {};
+    if (ls.mission || ls.guidance) updateSelfDebug229(sd, ls, num(ls.elapsedMs) || 0);
+    return sd;
+  }
+  function phaseTimingLine229(sd) {
+    var parts = [];
+    ['state', 'guidance', 'mission', 'ret'].forEach(function (stream) {
+      var order = sd.phaseOrder[stream] || [], map = sd.phases[stream] || {};
+      if (!order.length) return;
+      var shown = order.slice(-10).map(function (name, i, arr) {
+        var e = map[name] || {};
+        var nextName = arr[i + 1], next = nextName ? map[nextName] : null;
+        var durMs = next && next.firstMs > e.firstMs ? next.firstMs - e.firstMs
+          : (e.lastMs > e.firstMs ? e.lastMs - e.firstMs : null);
+        return name + '@' + fmtS229(e.firstMs) + (durMs !== null ? '(' + fmtS229(durMs) + ')' : '') +
+          (e.firstMissionT !== null && e.firstMissionT !== undefined ? '[T+' + e.firstMissionT + 's]' : '');
+      });
+      parts.push(stream + ': ' + (order.length > 10 ? '…>' : '') + shown.join(' > '));
+    });
+    return parts.length ? 'PHASE TIMING: ' + parts.join(' | ').slice(0, 560) : null;
+  }
+  function selfDebugLines229(session) {
+    var sd = deriveSelfDebug229(session);
+    var pk = session.peaks || {}, ls = session.lastState || {}, lines = [], verdicts = [];
+    function warn(s) { verdicts.push('WARN ' + s); }
+    function fail(s) { verdicts.push('FAIL ' + s); }
+    /* splash / contact */
+    var c = sd.contact, lr = sd.lastRet;
+    if (c) {
+      lines.push('SPLASH/CONTACT: speed=' + fmt229(c.contactSpeedMps, 'm/s') +
+        (c.maxContactSpeedMps ? ' maxLater=' + c.maxContactSpeedMps + 'm/s' : '') +
+        ' altKm=' + fmt229(c.altKm) + ' altM=' + fmt229(c.altM) +
+        ' water=' + fmt229(c.waterContact) + ' floating=' + c.floating +
+        ' rvPhase=' + fmt229(c.rvPhase) + ' guidance=' + fmt229(c.guidancePhase) +
+        ' phase=' + fmt229(c.statePhase) + ' missionT=' + fmt229(c.missionT, 's') +
+        ' recorder@' + fmtS229(c.atMs) + ' contactAgeS=' + fmt229(c.contactAgeS) +
+        ' peakG=' + fmt229(c.peakG) + ' shieldPct=' + fmt229(c.shieldPct) +
+        ' trunk=' + fmt229(c.trunk) + ' drogue=' + c.drogueReq + ' main=' + c.mainReq +
+        ' failure=' + fmt229(c.failure) + (c.chuteFailure ? ' chuteFailure=' + c.chuteFailure : '') +
+        (sd.preContact ? ' preContactAltKm=' + fmt229(sd.preContact.altKm) + '@' + fmtS229(sd.preContact.atMs) +
+          ' preRvPhase=' + fmt229(sd.preContact.rvPhase) : ''));
+      if (c.contactSpeedMps === null) warn('splash-speed-unknown(contact latched, provider carried no contactSpeedMps)');
+      else if (c.contactSpeedMps > 15) fail('splash-speed=' + c.contactSpeedMps + 'm/s>15 impact-destruction threshold (nominal ~6.7-7.3)');
+      else if (c.contactSpeedMps > 10) warn('splash-speed-high=' + c.contactSpeedMps + 'm/s>10 (nominal ~6.7-7.3)');
+      if (c.altKm !== null && c.altKm > 1) warn('contact-altitude=' + c.altKm + 'km>1km at contact latch');
+      if (c.altM !== null && c.altM > 100) warn('contact-altitude=' + c.altM + 'm>100m at contact latch');
+      if (c.trunk === true) warn('trunk-still-attached-at-contact');
+      if (c.failure) fail('return-failure=' + c.failure);
+      if (c.chuteFailure) fail('chute-failure=' + c.chuteFailure);
+      if (c.shieldPct !== null && c.shieldPct <= 0) fail('shield-exhausted shieldPct=' + c.shieldPct);
+      if (c.peakG !== null && c.peakG > 10) warn('peakG=' + c.peakG + '>10');
+    } else if (lr) {
+      lines.push('SPLASH/CONTACT: none yet rvPhase=' + fmt229(lr.rvPhase) +
+        ' guidance=' + fmt229(lr.guidancePhase) + ' altKm=' + fmt229(lr.altKm) +
+        ' missionT=' + fmt229(lr.missionT, 's') + ' recorder@' + fmtS229(lr.atMs) +
+        ' peakG=' + fmt229(lr.peakG) + ' shieldPct=' + fmt229(lr.shieldPct) +
+        ' trunk=' + fmt229(lr.trunk) + ' drogue=' + lr.drogueReq + ' main=' + lr.mainReq +
+        ' failure=' + fmt229(lr.failure));
+      if (lr.failure) fail('return-failure=' + lr.failure);
+      if (lr.altKm !== null && lr.altKm < -1) warn('altitude-below-surface altKm=' + lr.altKm + ' without contact latch');
+    } else if (sd.missionSeen || session.mode === 'simulation') {
+      lines.push('SPLASH/CONTACT: no return-vehicle state in provider snapshots (mission.ret absent)');
+    }
+    /* geometry / texture peaks (counts + MiB + when/phase) */
+    function peakPart(name, label, unit) {
+      var p = pk[name]; if (!p) return null;
+      return label + '=' + p.v + (unit || '') + '@' + fmtS229(p.t) + (p.phase ? ' ' + p.phase : '');
+    }
+    var gt = [peakPart('geometries', 'geometries'), peakPart('geometryMiB', 'geometryMiB', 'MiB'),
+      peakPart('textures', 'textures'), peakPart('textureMiB', 'textureMiB', 'MiB'),
+      peakPart('drawCalls', 'drawCalls'), peakPart('totalMiB', 'total', 'MiB'),
+      peakPart('widerTotalMiB', 'wider', 'MiB')].filter(Boolean);
+    if (gt.length) lines.push('GEOMETRY/TEXTURE PEAK: ' + gt.join(' '));
+    var wider = pk.widerTotalMiB ? pk.widerTotalMiB.v : null, total = pk.totalMiB ? pk.totalMiB.v : null;
+    var residencyPeak = Math.max(wider || 0, total || 0);
+    if (residencyPeak > 800) fail('residency-peak=' + residencyPeak + 'MiB>800');
+    else if (residencyPeak > 500) warn('residency-peak=' + residencyPeak + 'MiB>500 owner gate');
+    if (pk.programs && pk.programs.v >= 290) fail('programs-peak=' + pk.programs.v + '>=290 (context-loss logs 273-303)');
+    else if (pk.programs && pk.programs.v >= 240) warn('programs-peak=' + pk.programs.v + '>=240');
+    if (pk.programBurst && pk.programBurst.delta >= 100) fail('program-burst=+' + pk.programBurst.delta + ' (' + pk.programBurst.from + '->' + pk.programBurst.to + ')');
+    else if (pk.programBurst && pk.programBurst.delta >= 48) warn('program-burst=+' + pk.programBurst.delta + ' (' + pk.programBurst.from + '->' + pk.programBurst.to + ')');
+    if (pk.drawCalls && pk.drawCalls.v >= 3000) fail('drawCalls-peak=' + pk.drawCalls.v + '>=3000 (heuristic)');
+    else if (pk.drawCalls && pk.drawCalls.v >= 1500) warn('drawCalls-peak=' + pk.drawCalls.v + '>=1500 (heuristic)');
+    if (pk.fpsMin && pk.fpsMin.v < 2) fail('fpsMin=' + pk.fpsMin.v + '<2 @' + fmtS229(pk.fpsMin.t) + ' ' + (pk.fpsMin.phase || ''));
+    else if (pk.fpsMin && pk.fpsMin.v < 5) warn('fpsMin=' + pk.fpsMin.v + '<5 @' + fmtS229(pk.fpsMin.t) + ' ' + (pk.fpsMin.phase || ''));
+    if (pk.evictionPending && pk.evictionPending.v >= 500) warn('evictionPending-peak=' + pk.evictionPending.v);
+    if (pk.disposeMiB && pk.disposeMiB.v >= 20) warn('disposeQueued-peak=' + pk.disposeMiB.v + 'MiB>=20');
+    if (pk.contextLost) warn('contextLost=' + pk.contextLost);
+    var frame = ls.frame || null;
+    if (frame && frame.p95Ms > 250) fail('frame-p95=' + frame.p95Ms + 'ms>250');
+    else if (frame && frame.p95Ms > 100) warn('frame-p95=' + frame.p95Ms + 'ms>100');
+    if (ls.anticipation && ls.anticipation.level === 'critical')
+      warn('anticipation=critical' + (ls.anticipation.reasons && ls.anticipation.reasons.length ? '(' + ls.anticipation.reasons.join(',') + ')' : ''));
+    /* census validity */
+    var cen = session.census;
+    if (cen && (cen.stale || cen.partial || cen.missingZero))
+      warn('census-unusable stale=' + cen.stale + ' partial=' + cen.partial + ' missingZero=' + cen.missingZero +
+        ' deferred=' + cen.deferred + ' last=' + (cen.lastValidity || 'unknown'));
+    /* stall gaps */
+    var st = sd.stall;
+    if (st.frames || st.clockGapCount) {
+      var byPh = Object.keys(st.byPhase).slice(0, 6).map(function (k) {
+        var e = st.byPhase[k]; return k + ':' + e.count + '/max' + e.maxMs + 'ms';
+      }).join(' ');
+      lines.push('STALL: frames=' + st.frames + ' gaps>250ms=' + st.count250 +
+        ' total=' + fmtS229(st.total250Ms) + ' gaps>1s=' + st.count1000 +
+        ' max=' + fmt229(st.maxMs, 'ms') + (st.maxAtMs !== null ? '@' + fmtS229(st.maxAtMs) : '') +
+        ' maxPhase=' + fmt229(st.maxPhase) + ' clockGapEvents=' + st.clockGapCount +
+        ' clockGapMax=' + fmt229(st.clockGapMaxMs, 'ms') + (byPh ? ' byPhase ' + byPh : ''));
+      if (st.maxMs !== null && st.maxMs > 5000) fail('stall-max=' + st.maxMs + 'ms>5s phase=' + fmt229(st.maxPhase));
+      else if (st.maxMs !== null && st.maxMs > 1000) warn('stall-max=' + st.maxMs + 'ms>1s phase=' + fmt229(st.maxPhase));
+      if (st.count1000 >= 3) warn('stall-count>1s=' + st.count1000);
+      if (st.maxPhase && SEP229_RE.test(st.maxPhase) && st.maxMs > 1000)
+        warn('stall-over-separation max=' + st.maxMs + 'ms phase=' + st.maxPhase + ' (separation may have been unseen)');
+    }
+    /* resume / context timing */
+    var r = sd.resume;
+    if (r.hiddenCount || r.contextRestores || r.lastResumeAtMs !== null || pk.contextLost) {
+      lines.push('RESUME: hiddenCount=' + r.hiddenCount + ' lastHidden=' + fmt229(r.lastHiddenMs, 'ms') +
+        ' maxHidden=' + fmt229(r.maxHiddenMs, 'ms') + ' totalHidden=' + fmtS229(r.totalHiddenMs) +
+        ' contextRestores=' + r.contextRestores + ' lastContextRestore=' + fmt229(r.lastContextRestoreMs, 'ms') +
+        ' maxContextRestore=' + fmt229(r.maxContextRestoreMs, 'ms') +
+        ' firstFrameAfterResume=' + fmt229(r.firstFrameAfterResumeMs, 'ms') +
+        ' maxFirstFrameAfterResume=' + fmt229(r.maxFirstFrameAfterResumeMs, 'ms') +
+        ' firstFrameGap=' + fmt229(r.firstFrameGapMs, 'ms') +
+        ' lastReason=' + fmt229(r.lastResumeReason) +
+        (r.hiddenAtMs !== null ? ' currentlyHiddenSince@' + fmtS229(r.hiddenAtMs) : '') +
+        (r.contextLostAtMs !== null ? ' contextStillLostSince@' + fmtS229(r.contextLostAtMs) : ''));
+      if (r.maxFirstFrameAfterResumeMs !== null && r.maxFirstFrameAfterResumeMs > 5000)
+        fail('resume-first-frame=' + r.maxFirstFrameAfterResumeMs + 'ms>5s after visible/restored');
+      else if (r.maxFirstFrameAfterResumeMs !== null && r.maxFirstFrameAfterResumeMs > 1000)
+        warn('resume-first-frame=' + r.maxFirstFrameAfterResumeMs + 'ms>1s after visible/restored');
+      if (r.maxContextRestoreMs !== null && r.maxContextRestoreMs > 30000)
+        fail('context-restore=' + r.maxContextRestoreMs + 'ms>30s');
+      else if (r.maxContextRestoreMs !== null && r.maxContextRestoreMs > 10000)
+        warn('context-restore=' + r.maxContextRestoreMs + 'ms>10s');
+      if (r.contextLostAtMs !== null) fail('context-still-lost since@' + fmtS229(r.contextLostAtMs));
+    }
+    /* separation timestamps + unseen risk */
+    if (sd.separations.length) {
+      lines.push('SEPARATION: ' + sd.separations.slice(0, 16).map(function (e) {
+        return e.name + '@' + fmtS229(e.atMs) + (e.missionT !== null && e.missionT !== undefined ? '[T+' + e.missionT + 's]' : '') +
+          (e.detail ? '(' + e.detail + ')' : '');
+      }).join(' '));
+    }
+    var sepNames = sd.separations.map(function (e) { return e.name; }).join(' ');
+    var hasSepPhase = /(^|\s)(state|guidance|mission|ret):[^ ]*(sep|separation|dragonsep)/i.test(sepNames);
+    if (sd.sepSeen.seco && !hasSepPhase)
+      warn('separation-unseen-risk seco latched but no separation phase sampled (snapshot 0.5Hz may have skipped it, or it never showed)');
+    sd.separations.forEach(function (e) {
+      var dm = e.detail && /capsuleDistanceM=([0-9.]+)/.exec(e.detail);
+      if (dm && parseFloat(dm[1]) > 2000)
+        warn('separation-far-camera ' + e.name + ' capsuleDistanceM=' + dm[1] + '>2000 (unseen risk)');
+    });
+    /* phase timing + stuck */
+    var ptl = phaseTimingLine229(sd);
+    if (ptl) lines.push(ptl);
+    var curDur = (sd.curPhase && sd.curPhaseSinceMs !== null && ls.elapsedMs)
+      ? ls.elapsedMs - sd.curPhaseSinceMs : null;
+    var curMissionDelta = (sd.prevSample && sd.prevSample.missionT !== null && sd.curPhaseMissionT !== null)
+      ? sd.prevSample.missionT - sd.curPhaseMissionT : null;
+    if (sd.stuck.worstMs !== null)
+      warn('phase-stuck ' + sd.stuck.worstPhase + ' for ' + fmtS229(sd.stuck.worstMs) +
+        ' missionDelta=' + fmt229(sd.stuck.worstMissionDeltaS, 's'));
+    else if (curDur !== null && curDur > 120000 && curMissionDelta !== null && curMissionDelta < 5 && !sd.paused &&
+        !/pad|gate|surface|mode:|parking|coast|wait|orbit/i.test(sd.curPhase || ''))
+      warn('phase-stuck(current) ' + sd.curPhase + ' for ' + fmtS229(curDur) + ' missionDelta=' + curMissionDelta + 's');
+    /* warp + jumps */
+    var w = sd.warp, j = sd.jumps;
+    if (w.samples || w.lastRequested !== null || j.fuelUpCount || j.fuelDropCount || j.dvJumpCount || j.periJumpCount) {
+      lines.push('WARP/FUEL: requested=' + fmt229(w.lastRequested) + ' effective=' + fmt229(w.lastEffective) +
+        ' appliedWarp=' + fmt229(w.lastAppliedWarp) + ' mismatchSamples=' + w.mismatchSamples + '/' + w.samples +
+        ' maxRatio=' + fmt229(w.maxRatio) +
+        ' fuelUp=' + j.fuelUpCount + '(max ' + fmt229(j.fuelUpMaxKg, 'kg') + ')' +
+        ' fuelDrop=' + j.fuelDropCount + '(max ' + fmt229(j.fuelDropMaxKg, 'kg') + ')' +
+        ' dvJump=' + j.dvJumpCount + '(max ' + fmt229(j.dvJumpMaxMps, 'm/s') + ')' +
+        ' dvResets=' + j.dvResetCount + ' periJump=' + j.periJumpCount + '(max ' + fmt229(j.periJumpMaxKm, 'km') + ')' +
+        ' missionBackwards=' + j.missionBackCount + (j.lastJump ? ' lastJump=' + j.lastJump : ''));
+    }
+    if (w.maxRatio !== null && w.maxRatio >= 10)
+      warn('warp-effective<<requested maxRatio=' + w.maxRatio + 'x mismatchSamples=' + w.mismatchSamples +
+        ' (applied cap by design or stall — check STALL/phase)');
+    else if (w.maxRatio !== null && w.maxRatio >= 4 && w.mismatchSamples >= 3)
+      warn('warp-effective<requested maxRatio=' + w.maxRatio + 'x mismatchSamples=' + w.mismatchSamples);
+    if (j.fuelUpCount) warn('fuel-increase x' + j.fuelUpCount + ' max=+' + j.fuelUpMaxKg + 'kg between snapshots (declaration/top-up or state jump)');
+    if (j.fuelDropCount) warn('fuel-drop x' + j.fuelDropCount + ' max=-' + j.fuelDropMaxKg + 'kg in <=120s mission delta');
+    if (j.dvJumpCount) warn('dv-jump x' + j.dvJumpCount + ' max=+' + j.dvJumpMaxMps + 'm/s in <=120s mission delta');
+    if (j.dvResetCount) warn('dv-reset x' + j.dvResetCount + ' (usedDv went backwards: relaunch or state reset)');
+    if (j.periJumpCount) warn('periapsis-jump x' + j.periJumpCount + ' max=' + j.periJumpMaxKm + 'km in <=120s mission delta (energy jump)');
+    if (j.missionBackCount) warn('mission-clock-backwards x' + j.missionBackCount);
+    if (session.feasibility && session.feasibility.minMarginMps !== null &&
+        session.feasibility.minMarginMps !== undefined && session.feasibility.minMarginMps < 0)
+      fail('tei/capture-margin-negative min=' + session.feasibility.minMarginMps + 'm/s');
+    var errCount = (Array.isArray(session.events) ? session.events : [])
+      .filter(function (e) { return e.type === 'error'; }).length;
+    if (errCount) warn('error-events=' + errCount);
+    if (session.dropped) warn('recorder-events-dropped=' + session.dropped + ' (rate cap; log may miss events)');
+    lines.push(verdicts.length
+      ? 'SELF-DEBUG: ' + verdicts.join('; ').slice(0, 900)
+      : 'SELF-DEBUG: OK no anomaly flagged (splash/stall/resume/separation/phase-stuck/warp/fuel/programs/draws/fps/census/residency checked)');
+    return lines;
   }
 
   function formatLog(session) {
@@ -215,18 +726,38 @@
       ' rangeKm=' + _fa.rangeKm + ' rootScale=' + _fa.rootScale +
       ' starScale=' + _fa.starScale);
     var pk = session.peaks;
-    if (pk && (pk.totalMiB || pk.programs || pk.jsHeapMiB || pk.contextLost)) {
+    if (pk && (pk.totalMiB || pk.widerTotalMiB || pk.programs || pk.jsHeapMiB || pk.contextLost || pk.fpsMin || pk.programBurst || pk.evictionPending || pk.firstUse || pk.geometryMiB || pk.textureMiB || pk.geometries || pk.textures || pk.drawCalls)) { /* maxq228c + sep229d geometry/texture-only peaks printed */
       var pkParts = [];
       if (pk.totalMiB) pkParts.push('total=' + pk.totalMiB.v + 'MiB@' + Math.round(pk.totalMiB.t / 1000) + 's ' + (pk.totalMiB.phase || ''));
-      if (pk.textureMiB) pkParts.push('tex=' + pk.textureMiB.v + 'MiB');
+      if (pk.widerTotalMiB) pkParts.push('wider=' + pk.widerTotalMiB.v + 'MiB'); /* log227c wider census was tracked, never printed */
+      if (pk.textureMiB) pkParts.push('tex=' + pk.textureMiB.v + 'MiB@' + Math.round(pk.textureMiB.t / 1000) + 's ' + (pk.textureMiB.phase || ''));
+      if (pk.geometryMiB) pkParts.push('geo=' + pk.geometryMiB.v + 'MiB@' + Math.round(pk.geometryMiB.t / 1000) + 's ' + (pk.geometryMiB.phase || '')); /* sep229d was tracked, never printed */
       if (pk.programs) pkParts.push('programs=' + pk.programs.v + '@' + Math.round(pk.programs.t / 1000) + 's ' + (pk.programs.phase || '') +
         (pk.programs.topSource ? ' top=' + pk.programs.topSource : ''));
+      if (pk.programBurst) pkParts.push('programBurst=' + pk.programBurst.from + '->' + pk.programBurst.to +
+        '(+' + pk.programBurst.delta + ')@' + Math.round(pk.programBurst.t / 1000) + 's ' + (pk.programBurst.phase || ''));
+      if (pk.fpsMin) pkParts.push('fpsMin=' + pk.fpsMin.v + '@' + Math.round(pk.fpsMin.t / 1000) + 's ' + (pk.fpsMin.phase || ''));
       if (pk.jsHeapMiB) pkParts.push('heap=' + pk.jsHeapMiB.v + 'MiB');
-      if (pk.textures) pkParts.push('textures=' + pk.textures.v);
-      if (pk.geometries) pkParts.push('geometries=' + pk.geometries.v);
+      if (pk.textures) pkParts.push('textures=' + pk.textures.v + '@' + Math.round(pk.textures.t / 1000) + 's');
+      if (pk.geometries) pkParts.push('geometries=' + pk.geometries.v + '@' + Math.round(pk.geometries.t / 1000) + 's');
+      if (pk.drawCalls) pkParts.push('drawCalls=' + pk.drawCalls.v + '@' + Math.round(pk.drawCalls.t / 1000) + 's'); /* sep229d */
+      if (pk.evictionPending) pkParts.push('evictPeak=' + pk.evictionPending.v); /* maxq228c */
+      if (pk.disposeMiB) pkParts.push('disposePeak=' + pk.disposeMiB.v + 'MiB');
+      if (pk.firstUse) pkParts.push('firstUsePeak=' + pk.firstUse.v);
       pkParts.push('contextLost=' + (pk.contextLost || 0));
       lines.push('RESIDENCY PEAK: ' + pkParts.join(' '));
     }
+    /* log227c census validity summary: stale/partial/zero is
+     * explicit in extraction, never read as a fresh empty census. */
+    if (session.census) lines.push('CENSUS: validity=' + (session.census.lastValidity || 'unknown') +
+      ' ageMs=' + (session.census.lastAgeMs === null || session.census.lastAgeMs === undefined ? 'null' : session.census.lastAgeMs) +
+      ' seq=' + (session.census.seq === null || session.census.seq === undefined ? 'null' : session.census.seq) +
+      ' samples=' + session.census.samples + ' fresh=' + session.census.fresh +
+      ' partial=' + session.census.partial + ' deferred=' + session.census.deferred +
+      ' stale=' + session.census.stale + ' missingZero=' + session.census.missingZero);
+    /* sep229d self-debug summary + verdicts (key-parts extraction
+       picks these lines verbatim) */
+    selfDebugLines229(session).forEach(function (l) { lines.push(l); });
     lines.push('--- events (elapsed | wall | type | data) ---');
     (Array.isArray(session.events) ? session.events : []).forEach(function (e) {
       lines.push('[' + (e.t / 1000).toFixed(2) + 's | ' + new Date(e.wall).toISOString() + '] ' + e.type +
@@ -291,6 +822,8 @@
     var longFrames = 0, frameCount = 0;
     var lastSnapshotEventAt = 0, lastCameraKey = '', lastLodTransitions = null, lastPhase = '';
     var lastUsedDv = null, lastDvPhase = '';
+    var lastPrograms227 = null; /* log227c program-burst delta between snapshots */
+    var lastStallEventAt229 = -Infinity; /* sep229d stall-event throttle */
     var storageErrors = 0;
 
     /* Polish37 snapshot integrity: checksum-sealed flush; load
@@ -485,6 +1018,7 @@
         if (eventStamps.length >= ratePerSec) { session.dropped = (session.dropped || 0) + 1; scheduleFlush(); return false; }
         eventStamps.push(now);
       }
+      noteEvent229(ensureSD229(session), type, data, Math.round(now - startedAt)); /* sep229d resume/context/clock-gap pairing */
       if (type === 'context' && data && data.state === 'lost') {
         if (!session.peaks) session.peaks = { contextLost: 0 };
         session.peaks.contextLost = (session.peaks.contextLost || 0) + 1;
@@ -510,6 +1044,7 @@
     function updateDerived(state) {
       if (!session || !state) return;
       var tMs = Math.round(nowFn() - startedAt);
+      updateSelfDebug229(ensureSD229(session), state, tMs); /* sep229d */
       var g = state.guidance || {}, m = state.mission || {}, r = state.residency || {};
       var phase = g.phase || m.phase || state.phase || 'unknown';
       if (!session.attribution) session.attribution = { dvByPhase: {}, periMinKm: null, periMinPhase: null, resets: 0 };
@@ -560,7 +1095,11 @@
       if (!session.peaks) session.peaks = { contextLost: 0 };
       var pk = session.peaks;
       function peak(name, v) {
-        if (v === null) return false;
+        /* log227c: a zero placeholder census created peak
+         * total=0MiB, masking the real peak line as measured
+         * zero. Non-positive residency/count readings are
+         * unknown, never a peak. */
+        if (v === null || !(v > 0)) return false;
         if (!pk[name] || v > pk[name].v) { pk[name] = { v: v, t: tMs, phase: String(state.phase || phase).slice(0, 48) }; return true; }
         return false;
       }
@@ -583,6 +1122,36 @@
         });
         if (top) pk.programs.topSource = String(top).slice(0, 48) + ':' + topN;
       }
+      /* log227c fps minimum, program burst and census validity:
+       * fps 9.3->0.7, burst 7->213 and stale/zero census were
+       * the log signatures, yet none survived extraction. */
+      var fpsV = num(state.fps);
+      if (fpsV !== null && fpsV > 0 && (!pk.fpsMin || fpsV < pk.fpsMin.v))
+        pk.fpsMin = { v: fpsV, t: tMs, phase: String(state.phase || phase).slice(0, 48) };
+      var progV = num(state.programs) !== null ? num(state.programs) : num(r.programs);
+      if (progV !== null && lastPrograms227 !== null && progV > lastPrograms227) {
+        var burstDelta = Math.round(progV - lastPrograms227);
+        if (!pk.programBurst || burstDelta > pk.programBurst.delta)
+          pk.programBurst = { from: Math.round(lastPrograms227), to: Math.round(progV),
+            delta: burstDelta, t: tMs, phase: String(state.phase || phase).slice(0, 48) };
+      }
+      if (progV !== null) lastPrograms227 = progV;
+      /* maxq228c peaks: dispose backlog/bytes + first-use (owner
+       * 1244 / 27MB / 65) survive extraction like programs do. */
+      peak('evictionPending', num(state.evictionPending));
+      var gpuPk228 = (state.gpuRelease && typeof state.gpuRelease === 'object') ? state.gpuRelease : {};
+      if (num(gpuPk228.disposeQueuedBytes) !== null)
+        peak('disposeMiB', Math.round(num(gpuPk228.disposeQueuedBytes) / 104857.6) / 10);
+      var paPk228 = (state.programAudit && typeof state.programAudit === 'object') ? state.programAudit : {};
+      peak('firstUse', num(paPk228.firstUseAfterPadSettle) !== null ? num(paPk228.firstUseAfterPadSettle) : num(state.firstUse));
+      var validity227 = censusValidityFrom(r);
+      if (!session.census) session.census = { samples: 0, fresh: 0, unaged: 0, partial: 0, deferred: 0, stale: 0, missingZero: 0 };
+      session.census.samples++;
+      session.census.lastValidity = validity227;
+      session.census.lastAgeMs = num(r.censusAgeMs);
+      session.census.seq = num(r.censusSeq194) !== null ? num(r.censusSeq194) : num(r.censusSeq);
+      if (validity227 === 'missing-zero') session.census.missingZero++;
+      else if (session.census[validity227] !== undefined) session.census[validity227]++;
       /* Only material new peaks become events; the peak record itself
          rides every flush, so a tab kill keeps it either way. */
       if ((pk.totalMiB && pk.totalMiB.v - totalBefore >= 32) ||
@@ -641,11 +1210,11 @@
          * ran — a stale-cache session otherwise looks like a fix that
          * never landed. */
         build: (root && root.UniverseBuild && root.UniverseBuild.stamp) || 'unknown (pre-stamp build)',
-        device: sanitize(device || {}), events: [], lastState: null, dropped: 0
+        device: sanitize(device || {}), events: [], lastState: null, dropped: 0, selfDebug: newSelfDebug229() /* sep229d */
       };
       payload.current = session;
       frameHead = 0; frameFilled = 0; longFrames = 0; frameCount = 0;
-      lastSnapshotEventAt = 0; lastCameraKey = ''; lastLodTransitions = null; lastPhase = ''; lastUsedDv = null; lastDvPhase = '';
+      lastSnapshotEventAt = 0; lastCameraKey = ''; lastLodTransitions = null; lastPhase = ''; lastUsedDv = null; lastDvPhase = ''; lastPrograms227 = null; lastStallEventAt229 = -Infinity;
       event('session', { mode: session.mode, device: session.device }, true);
       if (snapshotTimer && clearTick) clearTick(snapshotTimer);
       if (setTick) {
@@ -658,6 +1227,12 @@
 
     function cleanExit(reason) {
       if (!session) return;
+      /* sep229d: direct cleanExit('visibility-hidden'/'pagehide')
+       * without a preceding visibility event still starts the
+       * hidden-duration pairing resume() completes. */
+      if ((reason === 'visibility-hidden' || reason === 'pagehide') &&
+          ensureSD229(session).resume.hiddenAtMs === null)
+        noteResume229(session.selfDebug, 'hidden', Math.round(nowFn() - startedAt));
       event('exit', { reason: reason || 'clean' }, true);
       session.cleanExit = true;
       session.exitReason = reason || 'clean';
@@ -681,7 +1256,42 @@
       resume: resume,
       setProvider: function (fn) { provider = fn; },
       frame: function (dtMs) {
-        if (!session || !(dtMs > 0) || dtMs > 5000) return;
+        /* sep229d: dt>5000 was discarded entirely — the worst
+         * stalls (freeze/context/hidden return) were invisible.
+         * Now every gap is accounted: a gap on the first frame
+         * after resume is resume timing, any other >250ms gap is
+         * a stall attributed to the last snapshot phase. */
+        if (!session || !(dtMs > 0) || !Number.isFinite(dtMs)) return;
+        var sd229 = ensureSD229(session), t229 = Math.round(nowFn() - startedAt);
+        sd229.stall.frames++;
+        var resumeFrame229 = sd229.resume.pendingFirstFrameAtMs !== null;
+        if (resumeFrame229) {
+          var delay229 = Math.max(0, t229 - sd229.resume.pendingFirstFrameAtMs);
+          sd229.resume.firstFrameAfterResumeMs = delay229;
+          sd229.resume.firstFrameGapMs = Math.round(dtMs);
+          if (sd229.resume.maxFirstFrameAfterResumeMs === null || delay229 > sd229.resume.maxFirstFrameAfterResumeMs)
+            sd229.resume.maxFirstFrameAfterResumeMs = delay229;
+          sd229.resume.pendingFirstFrameAtMs = null;
+          event('resume-first-frame', { delayMs: delay229, gapMs: Math.round(dtMs), phase: lastPhase || null }, true);
+        } else if (dtMs > 250) {
+          var st229 = sd229.stall, ph229 = String(lastPhase || 'unknown').slice(0, 48);
+          st229.count250++; st229.total250Ms += Math.round(dtMs);
+          if (dtMs > 1000) st229.count1000++;
+          if (st229.maxMs === null || dtMs > st229.maxMs) {
+            st229.maxMs = Math.round(dtMs); st229.maxAtMs = t229; st229.maxPhase = ph229;
+          }
+          var bp229 = st229.byPhase[ph229];
+          if (!bp229 && Object.keys(st229.byPhase).length < 16)
+            bp229 = st229.byPhase[ph229] = { count: 0, maxMs: 0, totalMs: 0 };
+          if (bp229) { bp229.count++; bp229.totalMs += Math.round(dtMs); if (dtMs > bp229.maxMs) bp229.maxMs = Math.round(dtMs); }
+          if (dtMs > 1000 && t229 - lastStallEventAt229 >= 5000) {
+            lastStallEventAt229 = t229;
+            event('stall', { gapMs: Math.round(dtMs), phase: ph229, count1000: st229.count1000 }, true);
+          }
+        }
+        /* sep229d: resume gap is hidden/context time, not a frame
+         * duration — keep it out of median/p95/longFrames. */
+        if (resumeFrame229) return;
         frameCount++;
         if (dtMs > 50) longFrames++;
         frameSamples[frameHead] = dtMs;
@@ -705,6 +1315,8 @@
           attribution: session ? session.attribution || null : null,
           feasibility: session ? session.feasibility || null : null,
           peaks: session ? session.peaks || null : null,
+          census: session ? session.census || null : null,
+          selfDebug: session ? session.selfDebug || null : null, /* sep229d */
           lastState: session ? session.lastState : null
         };
       },
@@ -750,17 +1362,17 @@
     var lines = String(text || '').split('\n');
     var header = [], summary = [], events = [], seen = {}, peak = 0, lastSnap = '';
     var keep = /^(UNIVERSE|Mode:|Build:|Started:|Ended|Device:)/;
-    var summ = /^(DV BY PHASE:|PERIAPSIS MIN:|TEI\/CAPTURE:|RESIDENCY PEAK:|UNIT FRAME:)/;
-    var key = /phase \{|launch-plan|launch-window|handoff|separation|SECO|dragon|departure|guidance|feasibility|residency-peak|error|Error|context|freeze|stuck|gate \{"state":"(ready|error)|anticipation-preflight|destination-precompile|capsule-compile/i;
+    var summ = /^(DV BY PHASE:|PERIAPSIS MIN:|TEI\/CAPTURE:|RESIDENCY PEAK:|UNIT FRAME:|CENSUS:|SPLASH\/CONTACT:|GEOMETRY\/TEXTURE PEAK:|STALL:|RESUME:|SEPARATION:|PHASE TIMING:|WARP\/FUEL:|SELF-DEBUG:)/; /* log227c + sep229d self-debug in key parts */
+    var key = /phase \{|launch-plan|launch-window|handoff|separation|SECO|dragon|departure|guidance|feasibility|residency-peak|error|Error|context|freeze|stuck|clock-gap|visibility|resume|interruption|stall|splash|contact|gate \{"state":"(ready|error)|anticipation|destination-precompile|capsule-compile|warmup/i; /* sep229d */ /* log227c plain anticipation events (level/reasons) were not key events */
     for (var i = 0; i < lines.length; i++) {
       var l = lines[i];
       var m = /total-residency-(\d+)MiB|totalMiBEstimate"?:\s*([0-9.]+)|"totalMiB":\s*([0-9.]+)|total=([0-9.]+)MiB/.exec(l);
       var v = m ? parseFloat(m[1] || m[2] || m[3] || m[4]) : 0;
       if (v > peak) peak = v;
       if (/\] snapshot /.test(l)) { lastSnap = l; continue; }
-      if (summ.test(l)) { if (!seen[l]) { seen[l] = 1; summary.push(l.slice(0, 300)); } continue; }
+      if (summ.test(l)) { if (!seen[l]) { seen[l] = 1; summary.push(l.slice(0, 950)); } continue; } /* sep229d verdict/phase lines are longer */
       if (keep.test(l)) { header.push(l.slice(0, 240)); continue; }
-      if (key.test(l) && events.length < 48) {
+      if (/^\[/.test(l) && key.test(l) && events.length < 48) { /* sep229d lastState JSON fragments are not events */
         var sig = l.replace(/^\[[^\]]+\]\s*/, '').slice(0, 90);
         if (!seen[sig]) { seen[sig] = 1; events.push(l.length > 240 ? l.slice(0, 240) + '…' : l); }
       }
@@ -779,14 +1391,29 @@
         if (g2.phase) parts.push('guidance=' + g2.phase);
         if (g2.usedDvMps !== null && g2.usedDvMps !== undefined) parts.push('usedDvMps=' + g2.usedDvMps);
         if (g2.fuelKg !== null && g2.fuelKg !== undefined) parts.push('fuelKg=' + g2.fuelKg);
+        if (mi.altKm !== null && mi.altKm !== undefined) parts.push('altKm=' + mi.altKm); /* sep229d */
+        if (mi.ret) parts.push('ret=' + (mi.ret.rvPhase || '?') + ' contactSpeedMps=' + mi.ret.contactSpeedMps +
+          ' surfaceContact=' + mi.ret.surfaceContact + ' water=' + mi.ret.waterContact + ' floating=' + mi.ret.floating);
+        if (rr.textures !== null && rr.textures !== undefined) parts.push('textures=' + rr.textures + ' geometries=' + rr.geometries +
+          ' texMiB=' + rr.textureMiB + ' geoMiB=' + rr.geometryMiB + ' drawCalls=' + rr.drawCalls);
         if (mi.periKm !== null && mi.periKm !== undefined) parts.push('periKm=' + mi.periKm);
         if (mi.apoKm !== null && mi.apoKm !== undefined) parts.push('apoKm=' + mi.apoKm);
         if (rr.totalMiB !== null) parts.push('residencyTotalMiB=' + rr.totalMiB);
+        if (rr.censusValidity) parts.push('census=' + rr.censusValidity + (rr.censusAgeMs !== null ? '/' + rr.censusAgeMs + 'ms' : '/age-null'));
         if (sm.programs !== null) parts.push('programs=' + sm.programs);
+        if (sm.fps !== null && sm.fps !== undefined) parts.push('fps=' + sm.fps);
+        if (sm.warmup) parts.push('warmup=' + sm.warmup.compiled + '/' + sm.warmup.total + (sm.warmup.complete ? ' complete' : ''));
+        if (sm.wantedCold !== null && sm.wantedCold !== undefined) parts.push('wantedCold=' + sm.wantedCold);
+        if (sm.launchWindow) parts.push('window=' + sm.launchWindow + (sm.launchT !== undefined ? '@T' + (sm.launchT >= 0 ? '+' : '') + sm.launchT : '')); /* maxq228c */
+        if (sm.dispose && (sm.dispose.evictionPending !== null || sm.dispose.gpuQueued !== null))
+          parts.push('dispose=' + sm.dispose.evictionPending + '/gpu' + sm.dispose.gpuQueued + (sm.dispose.gpuMiB !== null ? '/' + sm.dispose.gpuMiB + 'MiB' : ''));
+        if (sm.firstUse !== null && sm.firstUse !== undefined) parts.push('firstUse=' + sm.firstUse);
+        if (sm.anticipation && sm.anticipation.level) parts.push('anticipation=' + sm.anticipation.level +
+          (sm.anticipation.reasons && sm.anticipation.reasons.length ? '(' + sm.anticipation.reasons.join(',') + ')' : ''));
         if (sm.frame && sm.frame.medianMs !== undefined) parts.push('frameMedianMs=' + sm.frame.medianMs + ' p95Ms=' + sm.frame.p95Ms);
         if (sm.feasibility) parts.push('feasibility=' + JSON.stringify(sm.feasibility));
         if (sm.camera && sm.camera.frameAudit) parts.push('unitFrame=' + (sm.camera.unitFrame || '?') + '/' + sm.camera.frameAudit.ok + ' rootScale=' + sm.camera.frameAudit.rootScale);
-        out.push('LAST STATE: ' + parts.join(' ').slice(0, 400));
+        out.push('LAST STATE: ' + parts.join(' ').slice(0, 640)); /* sep229d splash/geometry fields */
       } else {
         /* Truncated snapshot JSON: regex-extract only the key fields. */
         var grab = function (re) { var mm = re.exec(lastSnap); return mm ? mm[1] : null; };
@@ -795,6 +1422,9 @@
         var cd = grab(/"capsuleDistanceM":([0-9.]+)/); if (cd) bits.push('capsuleDistanceM=' + cd);
         var ud = grab(/"usedDvMps":([0-9.]+)/); if (ud) bits.push('usedDvMps=' + ud);
         var pk2 = grab(/"periKm":([0-9.]+)/); if (pk2) bits.push('periKm=' + pk2);
+        var cs229 = grab(/"contactSpeedMps":([0-9.]+)/); if (cs229) bits.push('contactSpeedMps=' + cs229); /* sep229d */
+        var ak229 = grab(/"altKm":(-?[0-9.]+)/); if (ak229) bits.push('altKm=' + ak229);
+        var gm229 = grab(/"geometryMiBEstimate":([0-9.]+)/); if (gm229) bits.push('geometryMiB=' + gm229);
         if (bits.length) out.push('LAST STATE (truncated snapshot): ' + bits.join(' '));
       }
     }
@@ -930,5 +1560,5 @@
     else root.document.addEventListener('DOMContentLoaded', function () { installUI(recorder); });
   }
 
-  return { createFlightRecorder: createFlightRecorder, formatLog: formatLog, tailLog: tailLog, sanitize: sanitize, summarizeState: summarizeState, feasibilityFrom: feasibilityFrom, recorder: recorder, STORAGE_KEY: STORAGE_KEY, storageKeyFor: storageKeyFor };
+  return { createFlightRecorder: createFlightRecorder, formatLog: formatLog, tailLog: tailLog, selfDebugLines: selfDebugLines229, /* sep229d */ sanitize: sanitize, summarizeState: summarizeState, censusValidityFrom: censusValidityFrom, feasibilityFrom: feasibilityFrom, recorder: recorder, STORAGE_KEY: STORAGE_KEY, storageKeyFor: storageKeyFor };
 });

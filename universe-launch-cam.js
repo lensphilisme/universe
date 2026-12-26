@@ -1123,6 +1123,7 @@ function ancestors98(o,fn,stats){
     state._L = null;
     state.lastPos = null;
     state.lastTarget = null;
+    _sepReset(); /* sep229c: next apply seeds exactly */
     setBodyClass();
   }
   /* The instrument screens are the #lcCockpit panel: visible only in
@@ -1204,6 +1205,144 @@ function ancestors98(o,fn,stats){
   function orbitOffset(yaw, pitch, dist) {
     return orbitOffsetInto(yaw, pitch, dist, [0, 0, 0]);
   }
+
+  /* sep229c separation camera continuity (owner: stall teleport,
+   * module separation unseen, sudden direction changes).
+   *
+   * Fault audited: apply() glued the camera rigidly to the desired
+   * target (trackPos / booster anchor / Dragon anchor) plus the
+   * chosen spherical offset, with no damping anywhere. Every
+   * separation redefines that target in one frame — trackPos
+   * switches falcon+30 to s2+12 / s1+20 at stage separation, the
+   * side-core anchor leaves the stack, followCore is forced to
+   * Dragon, the trunk anchor vanishes — so camera position AND
+   * look target teleported by the full redefinition step in a
+   * single rendered frame, and at Dragon distance (24 m) the
+   * departing module was outside the frame before it had moved.
+   *
+   * Fix, all from real positions, chosen yaw/pitch/dist/fov never
+   * rewritten:
+   * 1. Damped follow: the displayed target is a critically damped
+   *    spring (tau 0.20 s) toward the desired target with desired-
+   *    velocity feedforward, integrated exactly per frame. Steady
+   *    flight at any speed tracks with zero lag (prediction), a
+   *    target-redefinition step glides in over ~0.6 s with bounded
+   *    correction speed, and sustained 30 m/s^2 acceleration lags
+   *    ~2 m. Filter clock dtE = clamp(max(dtReal, dtSim), 1/240,
+   *    0.5): a stall cannot skip the glide in one frame, and above
+   *    8x warp the follow is rigid again (separation is sub-frame
+   *    there; framing continuity is what matters).
+   * 2. Separation blend (4.5 s of filter time from a sep / sideSep
+   *    / trunk / Dragon-sep transition or a followCore switch):
+   *    the framed centre pulls smoothly toward the midpoint of the
+   *    followed and departing bodies (real anchor points) and the
+   *    effective distance widens smoothly — only as far as needed
+   *    to frame both, capped by the view's own distance limit —
+   *    then both return to the chosen framing. Envelope is zero
+   *    at both ends, so neither entry nor exit snaps. When both
+   *    bodies cannot fit inside the view limit, no widening pulse
+   *    is applied at all.
+   * 3. A forced view switch in the same frame as a separation
+   *    (ground -> chase) glides the camera offset (direction
+   *    slerp + log-distance) from the previous rendered pose
+   *    instead of teleporting; a plain eye tap still switches
+   *    exactly, as chosen.
+   * 4. Camera up is rate-limited (3 rad/s of filter time) toward
+   *    its desired direction, so the world-Y / transported-up
+   *    handover near the pole cannot snap roll. */
+  var SEP229 = { tau: 0.20, velTau: 0.12, velAccelCap: 120,
+    minDt: 1 / 240, maxDt: 0.5, rigidRate: 8, blendS: 4.5,
+    pull: 0.45, multTau: 0.35, multRate: 1.2, upRate: 3.0,
+    glideTau: 0.45 };
+  function _sepSmooth01(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
+  /* Blend envelope: smooth rise, plateau, smooth fall; 0 at both
+     ends so the framed centre/distance never step. */
+  function sepEnvelope229(u) {
+    if (!(u > 0) || u >= 1) return 0;
+    return _sepSmooth01(u / 0.15) * (1 - _sepSmooth01((u - 0.5) / 0.5));
+  }
+  /* Distance needed to frame a sphere of `radius` metres around
+     the framed centre at this fov/aspect, and the widening
+     multiplier that implies for the chosen distance. Returns 1
+     (no widening) when both bodies cannot fit within limitMax. */
+  function sepNeededDist229(fovDeg, aspect, radius) {
+    if (!(radius > 0)) return 0;
+    var halfV = clamp(fovDeg || 60, 10, 120) * Math.PI / 360;
+    var tanH = Math.tan(halfV) * clamp(aspect > 0 ? aspect : 1, 0.2, 4);
+    var tanEff = Math.min(Math.tan(halfV), tanH);
+    return radius / Math.max(tanEff, 1e-6);
+  }
+  function sepFrameMult229(dist, fovDeg, aspect, radius, limitMax) {
+    if (!(dist > 0) || !(radius > 0)) return 1;
+    var needed = sepNeededDist229(fovDeg, aspect, radius);
+    if (needed <= dist) return 1;
+    if (needed > limitMax * 1.5) return 1; /* cannot frame both: no pulse */
+    return clamp(needed / dist, 1, 8);
+  }
+  /* One damped-follow step, in place on s {x,xV,VF,prevDes,seededVel}
+     (arrays of 3, filter-time units). desired is [x,y,z]. Returns
+     the innovation residual magnitude before correction. */
+  function sepFollow229(s, desired, dtE, dtSim, dtReal, dist) {
+    var i, disp = [0, 0, 0], dispLen = 0;
+    for (i = 0; i < 3; i++) { disp[i] = desired[i] - s.prevDes[i]; dispLen += disp[i] * disp[i]; }
+    dispLen = Math.sqrt(dispLen);
+    var rate = dtReal > 0 ? dtSim / dtReal : 0;
+    if (rate > SEP229.rigidRate || dispLen > Math.max(600, 10 * (dist || 0))) {
+      /* High warp or a far re-anchor (handoff/return): rigid, exact
+         framing; a km glide would lose the ship entirely. */
+      for (i = 0; i < 3; i++) {
+        s.x[i] = desired[i];
+        s.VF[i] = disp[i] / dtE; s.xV[i] = s.VF[i]; s.prevDes[i] = desired[i];
+      }
+      s.seededVel = true;
+      return 0;
+    }
+    if (!s.seededVel) {
+      for (i = 0; i < 3; i++) { s.VF[i] = disp[i] / dtE; s.xV[i] = s.VF[i]; }
+      s.seededVel = true;
+    } else {
+      var aV = 1 - Math.exp(-dtE / SEP229.velTau);
+      var cap = SEP229.velAccelCap * dtE;
+      for (i = 0; i < 3; i++) {
+        var dv = (disp[i] / dtE - s.VF[i]) * aV;
+        s.VF[i] += clamp(dv, -cap, cap);
+      }
+    }
+    var u = dtE / SEP229.tau, E = Math.exp(-u);
+    var move = [0, 0, 0], moveLen = 0, residLen = 0;
+    for (i = 0; i < 3; i++) {
+      var xPred = s.x[i] + s.xV[i] * dtE;
+      var e0 = desired[i] - xPred, w0 = s.VF[i] - s.xV[i];
+      var e1 = E * ((1 + u) * e0 + dtE * w0);
+      var w1 = E * (-dtE / (SEP229.tau * SEP229.tau) * e0 + (1 - u) * w0);
+      move[i] = (desired[i] - e1) - xPred;
+      moveLen += move[i] * move[i]; residLen += e0 * e0;
+      s.x[i] = xPred; /* provisional; correction added below, capped */
+      s.xV[i] = s.VF[i] - w1;
+      s.prevDes[i] = desired[i];
+    }
+    moveLen = Math.sqrt(moveLen);
+    var moveCap = Math.max(8, dist || 0) * dtE;
+    var k = moveLen > moveCap ? moveCap / moveLen : 1;
+    for (i = 0; i < 3; i++) s.x[i] += move[i] * k;
+    return Math.sqrt(residLen);
+  }
+  var _sep229 = null;
+  function _sepState() {
+    if (!_sep229) _sep229 = {
+      x: [0, 0, 0], xV: [0, 0, 0], VF: [0, 0, 0], prevDes: [0, 0, 0],
+      seeded: false, seededVel: false, lastMode: null, followKey: null,
+      prevNowMs: null, prevSimT: null, lastApplySimT: null,
+      flags: { sep: false, side: false, trunk: false, dragonSepT: null },
+      blendT: -1, blendKind: null, mult: 1, lagM: 0, residM: 0,
+      up: [0, 1, 0], upSeeded: false,
+      prevCamPos: null, prevTarget: null,
+      glide: false, offDisp: [0, 0, 0],
+      other: [0, 0, 0], otherCount: 0, otherRadius: 0, desiredArr: [0, 0, 0]
+    };
+    return _sep229;
+  }
+  function _sepReset() { _sep229 = null; }
 
   /* --- Cabin anchors: the original V60 interior, live ---
      The objects are found once per launch root and cached; their
@@ -1510,6 +1649,22 @@ function ancestors98(o,fn,stats){
     if (m === 'ground') {
       var gf = (typeof window !== 'undefined' && window.surfFov) || 74;
       setCamFov(cam, gf, 0.3);
+      /* sep229c: remember the rendered ground pose so a forced
+         ground -> chase switch at separation can glide from it
+         instead of teleporting. Sep flags are NOT updated here:
+         the transition must still be visible to the orbit apply. */
+      if (cam && cam.position) {
+        var gs = _sepState();
+        gs.lastMode = 'ground';
+        gs.prevCamPos = gs.prevCamPos || [0, 0, 0];
+        gs.prevCamPos[0] = cam.position.x; gs.prevCamPos[1] = cam.position.y; gs.prevCamPos[2] = cam.position.z;
+        if (st && st.trackPos) {
+          gs.prevTarget = gs.prevTarget || [0, 0, 0];
+          gs.prevTarget[0] = st.trackPos.x; gs.prevTarget[1] = st.trackPos.y; gs.prevTarget[2] = st.trackPos.z;
+        }
+        gs.prevNowMs = (st && Number.isFinite(st.camNowMs)) ? st.camNowMs : Date.now();
+        if (st && Number.isFinite(st.t)) { gs.prevSimT = st.t; gs.lastApplySimT = st.t; }
+      }
       return false;
     }
     if (!L || !cam || !T) return false;
@@ -1550,20 +1705,190 @@ function ancestors98(o,fn,stats){
           else if(target.distanceTo(tmp)>15)target.copy(tmp);
         }
       }
+      /* sep229c: damped follow + separation blend (see SEP229).
+         `target` currently holds the desired target; replace it
+         with the displayed (smoothed, midpoint-pulled) target and
+         compute the effective distance. Chosen yaw/pitch/dist/fov
+         in v are read, never written. */
+      var _sepDistEff = v.dist;
+      {
+        var ss = _sepState();
+        var nowMs = (st && Number.isFinite(st.camNowMs)) ? st.camNowMs : Date.now();
+        var simT = (st && Number.isFinite(st.t)) ? st.t : null;
+        var dtReal = ss.prevNowMs == null ? SEP229.minDt
+          : clamp((nowMs - ss.prevNowMs) / 1000, SEP229.minDt, SEP229.maxDt);
+        var dtSim = (simT != null && ss.prevSimT != null)
+          ? clamp(simT - ss.prevSimT, 0, 3600) : dtReal;
+        var dtE = clamp(Math.max(dtReal, dtSim), SEP229.minDt, SEP229.maxDt);
+        /* Separation transitions (flags persist after the event;
+           only the rising edge starts a blend). */
+        var fSep = !!(st && st.sep), fSide = !!(st && st.sideSep);
+        var fTrunk = !!(st && (st.trunkJettisoned ||
+          (st.returnSnap && st.returnSnap.trunkJettisoned)));
+        var fDragonT = (st && Number.isFinite(st.dragonSepT)) ? st.dragonSepT : null;
+        var sepKind = null;
+        if (fSide && !ss.flags.side) sepKind = 'side';
+        else if (fSep && !ss.flags.sep) sepKind = 'stage';
+        else if (fTrunk && !ss.flags.trunk) sepKind = 'trunk';
+        else if (fDragonT != null && ss.flags.dragonSepT !== fDragonT &&
+                 ss.flags.dragonSepT != null) sepKind = 'dragon';
+        else if (fDragonT != null && ss.flags.dragonSepT == null && ss.seeded) sepKind = 'dragon';
+        var followKey = m + '|' + ((st && st.followCore) || '');
+        var followChanged = ss.seeded && ss.followKey != null &&
+          ss.followKey !== followKey && ss.lastMode === m;
+        if (!sepKind && followChanged) sepKind = 'follow';
+        var modeChanged = ss.lastMode != null && ss.lastMode !== m;
+        /* A separation noticed long after the fact (eye tap minutes
+           later) is a plain chosen switch, not a blend. */
+        var staleSep = simT != null && ss.lastApplySimT != null &&
+          simT - ss.lastApplySimT > 30 && modeChanged;
+        if (sepKind && !staleSep) { ss.blendT = 0; ss.blendKind = sepKind; }
+        var desired = ss.desiredArr;
+        desired[0] = target.x; desired[1] = target.y; desired[2] = target.z;
+        if ((!ss.seeded || modeChanged) && !(sepKind && !staleSep && ss.prevCamPos)) {
+          /* First frame / plain eye tap: exact chosen framing. */
+          ss.x[0] = desired[0]; ss.x[1] = desired[1]; ss.x[2] = desired[2];
+          ss.prevDes[0] = desired[0]; ss.prevDes[1] = desired[1]; ss.prevDes[2] = desired[2];
+          ss.xV[0] = ss.xV[1] = ss.xV[2] = 0;
+          ss.VF[0] = ss.VF[1] = ss.VF[2] = 0;
+          ss.seeded = true; ss.seededVel = false;
+          ss.mult = 1; ss.glide = false; ss.upSeeded = false; ss.lagM = 0;
+        } else {
+          if (modeChanged && sepKind && ss.prevCamPos) {
+            /* Forced switch at separation: glide offset from the
+               previous rendered pose; target starts at the
+               previous framed point and springs to the new one. */
+            if (ss.prevTarget) {
+              ss.x[0] = ss.prevTarget[0]; ss.x[1] = ss.prevTarget[1]; ss.x[2] = ss.prevTarget[2];
+            } else if (!ss.seeded) {
+              ss.x[0] = desired[0]; ss.x[1] = desired[1]; ss.x[2] = desired[2];
+            }
+            ss.seeded = true;
+            ss.offDisp[0] = ss.prevCamPos[0] - ss.x[0];
+            ss.offDisp[1] = ss.prevCamPos[1] - ss.x[1];
+            ss.offDisp[2] = ss.prevCamPos[2] - ss.x[2];
+            ss.glide = Math.hypot(ss.offDisp[0], ss.offDisp[1], ss.offDisp[2]) > 1e-6;
+            ss.seededVel = false;
+          }
+          ss.residM = sepFollow229(ss, desired, dtE, dtSim, dtReal, v.dist);
+          ss.lagM = Math.hypot(desired[0] - ss.x[0], desired[1] - ss.x[1], desired[2] - ss.x[2]);
+        }
+        /* Departing-body anchor points (real positions). */
+        ss.otherCount = 0; ss.other[0] = ss.other[1] = ss.other[2] = 0;
+        ss.otherRadius = 0;
+        var blendActive = ss.blendT >= 0 && ss.blendT < SEP229.blendS;
+        if (blendActive) {
+          var cand = [];
+          var anchorPoint = function (obj, axial) {
+            if (!obj || !obj.getWorldPosition) return;
+            getWorldQuaternion98(obj, q); getWorldPosition98(obj, _applyEye);
+            _applyEye.add(_applyLook.set(0, axial, 0).applyQuaternion(q));
+            cand.push([_applyEye.x, _applyEye.y, _applyEye.z]);
+          };
+          if (ss.blendKind === 'side' && L.heavyAnchors) {
+            if (!st || st.followCore !== 'side-left') anchorPoint(L.heavyAnchors['side-left'], 22.25);
+            if (!st || st.followCore !== 'side-right') anchorPoint(L.heavyAnchors['side-right'], 22.25);
+            if (!cand.length) anchorPoint(L.s1, 22.25);
+          } else if (ss.blendKind === 'trunk') {
+            /* No detached-trunk anchor is exposed to this module;
+               the trunk leaves along -axis from the capsule, so
+               frame a point 7 m that way (widening estimate only,
+               the capsule target itself stays exact). */
+            if (L.s2) {
+              getWorldQuaternion98(L.s2, q);
+              _applyLook.set(0, -7, 0).applyQuaternion(q);
+              cand.push([desired[0] + _applyLook.x, desired[1] + _applyLook.y, desired[2] + _applyLook.z]);
+            }
+          } else if (ss.blendKind === 'dragon') {
+            anchorPoint(L.s2, 8);
+          } else if (m === 'booster') {
+            anchorPoint(L.s2, 20.3);
+          } else {
+            anchorPoint(L.s1, 22.25);
+          }
+          if (cand.length) {
+            var ci;
+            for (ci = 0; ci < cand.length; ci++) {
+              ss.other[0] += cand[ci][0]; ss.other[1] += cand[ci][1]; ss.other[2] += cand[ci][2];
+            }
+            ss.other[0] /= cand.length; ss.other[1] /= cand.length; ss.other[2] /= cand.length;
+            ss.otherCount = cand.length;
+            var midX = (desired[0] + ss.other[0]) / 2,
+                midY = (desired[1] + ss.other[1]) / 2,
+                midZ = (desired[2] + ss.other[2]) / 2;
+            var rad = Math.hypot(desired[0] - midX, desired[1] - midY, desired[2] - midZ);
+            for (ci = 0; ci < cand.length; ci++)
+              rad = Math.max(rad, Math.hypot(cand[ci][0] - midX, cand[ci][1] - midY, cand[ci][2] - midZ));
+            ss.otherRadius = rad + 14; /* body half-length margin */
+          }
+        }
+        var env = blendActive ? sepEnvelope229(ss.blendT / SEP229.blendS) : 0;
+        var lim = DIST_LIMITS[m] || [1, 2000];
+        var multTarget = 1, pullScale = 0;
+        if (blendActive && ss.otherCount) {
+          var needed = sepNeededDist229(v.fov, cam.aspect, ss.otherRadius);
+          multTarget = 1 + (sepFrameMult229(v.dist, v.fov, cam.aspect, ss.otherRadius, lim[1]) - 1) * env;
+          pullScale = SEP229.pull * env * clamp(lim[1] / Math.max(needed, 1e-6), 0, 1);
+        }
+        /* Widening multiplier: damped in log space, rate-capped,
+           so distance itself can never step. */
+        var aMult = 1 - Math.exp(-dtE / SEP229.multTau);
+        var dLog = clamp((Math.log(multTarget) - Math.log(ss.mult)) * aMult,
+          -SEP229.multRate * dtE, SEP229.multRate * dtE);
+        ss.mult = clamp(ss.mult * Math.exp(dLog), 1, 8);
+        _sepDistEff = Math.min(lim[1], v.dist * ss.mult);
+        /* Displayed target: smoothed follow, pulled toward the
+           two-body midpoint during the blend. */
+        target.set(
+          ss.x[0] + pullScale * ((desired[0] + ss.other[0]) / 2 - desired[0]),
+          ss.x[1] + pullScale * ((desired[1] + ss.other[1]) / 2 - desired[1]),
+          ss.x[2] + pullScale * ((desired[2] + ss.other[2]) / 2 - desired[2]));
+        if (blendActive) {
+          ss.blendT += dtE;
+          if (ss.blendT >= SEP229.blendS) { ss.blendT = -1; ss.blendKind = null; }
+        }
+        ss.flags.sep = fSep; ss.flags.side = fSide; ss.flags.trunk = fTrunk;
+        if (fDragonT != null) ss.flags.dragonSepT = fDragonT;
+        ss.followKey = followKey;
+        ss.prevNowMs = nowMs;
+        if (simT != null) { ss.prevSimT = simT; ss.lastApplySimT = simT; }
+        ss._dtE = dtE;
+      }
       /* Crash/splashdown end state (owner 2026-12-14): altitude 0
          must coincide with visual ground contact — never inside
          the globe texture. Lift target and camera radially to at
          least the reference surface (+capsule/camera clearance)
          in the continuous-Earth frame. */
       var CE=(typeof UniverseContinuousEarth!=='undefined')?UniverseContinuousEarth:null;
+      var off = orbitOffsetInto(v.yaw, v.pitch, _sepDistEff, _applyOff);
+      /* sep229c forced-switch glide: displayed offset slerps
+         (direction) and log-lerps (distance) from the previous
+         rendered pose to the chosen offset; ends when converged.
+         Normal frames use the chosen offset exactly (drag/zoom
+         stay immediate). */
+      var _ssGlide = _sepState();
+      if (_ssGlide.glide) {
+        var gDtE = _ssGlide._dtE || SEP229.minDt;
+        var gA = 1 - Math.exp(-gDtE / SEP229.glideTau);
+        var od = _ssGlide.offDisp;
+        var odLen = Math.hypot(od[0], od[1], od[2]) || 1;
+        var offLen = Math.hypot(off[0], off[1], off[2]) || 1;
+        var dirX = od[0] / odLen + (off[0] / offLen - od[0] / odLen) * gA;
+        var dirY = od[1] / odLen + (off[1] / offLen - od[1] / odLen) * gA;
+        var dirZ = od[2] / odLen + (off[2] / offLen - od[2] / odLen) * gA;
+        var dirLen = Math.hypot(dirX, dirY, dirZ) || 1;
+        var newLen = Math.exp(Math.log(odLen) + (Math.log(offLen) - Math.log(odLen)) * gA);
+        od[0] = dirX / dirLen * newLen; od[1] = dirY / dirLen * newLen; od[2] = dirZ / dirLen * newLen;
+        var cosAng = clamp((od[0] * off[0] + od[1] * off[1] + od[2] * off[2]) / (newLen * offLen), -1, 1);
+        if (cosAng > 0.99995 && Math.abs(Math.log(newLen / offLen)) < 0.02) _ssGlide.glide = false;
+        off = od;
+      }
       if(CE&&L.continuous&&L.continuous.origin){
         var centre=_applyCentre.set(L.continuous.origin.x,L.continuous.origin.y-CE.R,L.continuous.origin.z);
         if(st&&st.done)_liftToSurface(target,centre,_applyRel,CE.R,4);
-        var off2 = orbitOffsetInto(v.yaw, v.pitch, v.dist, _applyOff);
-        cam.position.copy(target).add(tmp.set(off2[0], off2[1], off2[2]));
+        cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
         _liftToSurface(cam.position,centre,_applyRel,CE.R,3);
       }else{
-        var off = orbitOffsetInto(v.yaw, v.pitch, v.dist, _applyOff);
         cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
       }
       /* Vehicle collision (polish39): at the +-83 deg pitch limit a
@@ -1639,15 +1964,51 @@ function ancestors98(o,fn,stats){
         _upArr[1]=_ul;
         _upArr[2]=-_ly*_applyLookArr[2]/_lookLen/_ul;
       }else transportUpInto(v,_applyLookArr,_applyHintArr,_upArr,m);
+      /* sep229c: rate-limit displayed up toward desired up so the
+         world-Y / transported handover (and any separation swing)
+         cannot snap roll; seed exact on first/chosen-switch frame. */
+      {
+        var us = _sepState();
+        if (!us.upSeeded) {
+          us.up[0] = _upArr[0]; us.up[1] = _upArr[1]; us.up[2] = _upArr[2];
+          us.upSeeded = true;
+        } else {
+          var uDtE = us._dtE || SEP229.minDt;
+          var maxAng = SEP229.upRate * uDtE;
+          var cur = us.up;
+          var curLen = Math.hypot(cur[0], cur[1], cur[2]) || 1;
+          var desLen = Math.hypot(_upArr[0], _upArr[1], _upArr[2]) || 1;
+          var cosA = clamp((cur[0] * _upArr[0] + cur[1] * _upArr[1] + cur[2] * _upArr[2]) / (curLen * desLen), -1, 1);
+          var ang = Math.acos(cosA);
+          if (ang > 1e-9) {
+            var f = Math.min(1, maxAng / ang);
+            cur[0] += (_upArr[0] / desLen - cur[0] / curLen) * f;
+            cur[1] += (_upArr[1] / desLen - cur[1] / curLen) * f;
+            cur[2] += (_upArr[2] / desLen - cur[2] / curLen) * f;
+            var nl = Math.hypot(cur[0], cur[1], cur[2]) || 1;
+            cur[0] /= nl; cur[1] /= nl; cur[2] /= nl;
+          }
+          _upArr[0] = cur[0]; _upArr[1] = cur[1]; _upArr[2] = cur[2];
+        }
+      }
       cam.up.set(_upArr[0],_upArr[1],_upArr[2]);
       lookAt98(cam,target);
       setCamFov(cam, clamp(Number.isFinite(v.fov)&&v.fov>0?v.fov:60,FOV_LIMITS[0],FOV_LIMITS[1]), 0.3);
       _rememberPose(cam, target);
+      {
+        var rs = _sepState();
+        rs.lastMode = m;
+        rs.prevCamPos = rs.prevCamPos || [0, 0, 0];
+        rs.prevCamPos[0] = cam.position.x; rs.prevCamPos[1] = cam.position.y; rs.prevCamPos[2] = cam.position.z;
+        rs.prevTarget = rs.prevTarget || [0, 0, 0];
+        rs.prevTarget[0] = target.x; rs.prevTarget[1] = target.y; rs.prevTarget[2] = target.z;
+      }
       return true;
     }
     /* Cabin views: inside the Dragon. */
     var body = L.s2 || L.falcon;
     if (!body) return false;
+    _sepState().lastMode = m; /* sep229c: cabin -> orbit is a chosen switch */
     getWorldPosition98(body,target);
     getWorldQuaternion98(body,q);
     var eye = _applyEye.set(0,0,0), look = _applyLook.set(0,0,0); /* fresh-zero semantics of the old per-frame vectors */
@@ -1863,6 +2224,14 @@ function ancestors98(o,fn,stats){
     reset: reset, cockpitPanelOn: cockpitPanelOn,
     drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch, setDist: setDist,
     orbitOffset: orbitOffset, orbitOffsetInto: orbitOffsetInto, cabinAnchors: cabinAnchors,
+    SEP229: SEP229, sepEnvelope229: sepEnvelope229,
+    sepNeededDist229: sepNeededDist229, sepFrameMult229: sepFrameMult229,
+    sepFollow229: sepFollow229,
+    sepDebug229: function () { return _sep229 ? { blendKind: _sep229.blendKind,
+      blendU: _sep229.blendT >= 0 ? _sep229.blendT / SEP229.blendS : null,
+      mult: _sep229.mult, lagM: _sep229.lagM, residM: _sep229.residM,
+      glide: _sep229.glide, otherCount: _sep229.otherCount,
+      otherRadius: _sep229.otherRadius } : null; },
     apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect,
     /* Polish37: blur/hidden/context-loss can swallow pointerup —
        clear every tracked pointer so the next move cannot drag

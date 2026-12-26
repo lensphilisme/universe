@@ -1246,7 +1246,7 @@ try{renderer.domElement.addEventListener('webglcontextrestored',function(){try{w
 
  try{
 
-  window.__contextRestoreUntil=performance.now()+4000;
+  window.__contextRestoreUntil=performance.now()+4000;window.__contextRestoreStart227=window.__contextRestoreUntil-4000;
   interruptionEnd('context-lost');
   hideInterruptionOverlay();
   if(typeof lastT!=='undefined')lastT=performance.now();
@@ -1259,14 +1259,19 @@ try{renderer.domElement.addEventListener('webglcontextrestored',function(){try{w
 
   try{if(typeof worldSun!=='undefined'&&worldSun?.shadow)worldSun.shadow.needsUpdate=true;}catch(e){}
   try{var _sun189=surfCache?.earth?.userData?.sky?.sunLight;if(_sun189?.shadow)_sun189.shadow.needsUpdate=true;}catch(e){}
-  try{_frCensus={at:0,value:null};_frCensusJob=null;_frCensusClearSets();}catch(e){}
+  try{if(_frCensus&&_frCensus.value)_frCensusStale227={at:_frCensus.at,value:_frCensus.value};_frCensus={at:0,value:null};_frCensusJob=null;_frCensusClearSets();}catch(e){}
   if(typeof destinationActivation!=='undefined')destinationActivation={id:null,frames:0};
   if(typeof destinationPrebuilt!=='undefined')destinationPrebuilt.clear();
   if(typeof vehicleDestinationCompile!=='undefined')for(const _k in vehicleDestinationCompile)vehicleDestinationCompile[_k].state='idle';
   var requeued=0;
+
+
+
+
+
   if(L&&L.effectWarmup&&L.effectWarmup.enqueue&&L.effectWarmupObjects)
-   requeued=L.effectWarmup.enqueue(L.effectWarmupObjects,{force:true});
-  try{window.UniverseFlightRecorder?.event('context-restore-staged',{rehidden:rehidden,warmupRequeued:requeued,windowMs:4000},true);}catch(e){}
+   requeued=(typeof stageWarmupEnqueue189==='function')?stageWarmupEnqueue189(L,[...L.effectWarmupObjects],true):L.effectWarmup.enqueue(L.effectWarmupObjects,{force:true});
+  try{window.UniverseFlightRecorder?.event('context-restore-staged',{rehidden:rehidden,warmupRequeued:requeued,windowMs:4000,staged227:true},true);}catch(e){}
  }catch(e){}
 });}catch(e){}
 
@@ -3993,6 +3998,7 @@ window.__evictionPending=function(){
 var _frCensus={at:0,value:null};
 var _frCensusSeq194=0,_frCensusForce194=false;
 var _frCensusJob=null;
+var _frCensusStale227=null;
 
 
 
@@ -4043,6 +4049,7 @@ function _frCensusClearSets(){
 
 
 function censusInvalidate194(reason){
+ if(_frCensus&&_frCensus.value)_frCensusStale227={at:_frCensus.at,value:_frCensus.value};
  _frCensus={at:0,value:null};_frCensusJob=null;_frCensusClearSets();
  try{window.__census191=null;}catch(e){}
  return reason||true;
@@ -4060,7 +4067,7 @@ function censusForce194(opts){
 }
 try{window.__censusForce194=censusForce194;window.__censusInvalidate194=censusInvalidate194;}catch(e){}
 function flightRecorderCensus(){
- if(_frCensusDepth>0)return Object.assign({},_frCensus.value||{referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0},{censusDeferred:true,censusPartial:false,censusJobDropped:false,censusReentrant:true,censusAgeMs:_frCensus.value?Math.round(performance.now()-_frCensus.at):null});
+ if(_frCensusDepth>0)return Object.assign({},_frCensus.value||(_frCensusStale227&&_frCensusStale227.value)||{referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0},{censusDeferred:true,censusPartial:false,censusJobDropped:false,censusReentrant:true,censusAgeMs:_frCensus.value?Math.round(performance.now()-_frCensus.at):null});
  _frCensusDepth++;
  try{return flightRecorderCensusWalk();}finally{_frCensusDepth--;}
 }
@@ -4091,7 +4098,7 @@ function flightRecorderCensusWalk(){
 
 
  var _censusAge=_frCensus.value?now-_frCensus.at:Infinity;
- var _forceCensus=_censusAge>120000&&typeof window!=='undefined'&&((window.__anticipateLevel==='pressure'&&(_padIdle198||typeof perfState==='undefined'||perfState.fps>=15)&&!(typeof terminalOrAscent==='function'&&terminalOrAscent()))||(typeof launchState!=='undefined'&&launchState&&launchState.handedOff&&window.__anticipateLevel!=='critical'));
+ var _forceCensus=(_censusAge>45000&&(_frCensus.value||_frCensusStale227))||(_censusAge>120000&&typeof window!=='undefined')  &&typeof window!=='undefined'&&((window.__anticipateLevel==='pressure'&&(_padIdle198||typeof perfState==='undefined'||perfState.fps>=15)&&!(typeof terminalOrAscent==='function'&&terminalOrAscent()))||(typeof launchState!=='undefined'&&launchState&&launchState.handedOff&&window.__anticipateLevel!=='critical'));
  if(_crit&&!_forceCensus&&!_frCensusForce194){
 
 
@@ -4106,8 +4113,8 @@ function flightRecorderCensusWalk(){
 
   var _jb=_frCensusJob,_mib198=function(b){return Math.round((b||0)/104857.6)/10;};
   var _lb198=_jb?_mib198((_jb.texBytes||0)+(_jb.geoBytes||0)+(_jb.shadowBytes||0)+(_jb.cpuBytes||0)):0;
-  var _base198=_frCensus.value||{referencedTextures:_jb?_jb.textures.size:0,textureMiBEstimate:_jb?_mib198(_jb.texBytes):0,geometryMiBEstimate:_jb?_mib198(_jb.geoBytes):0,cpuImageMiBEstimate:_jb?_mib198(_jb.cpuBytes):0,residencyTotalMiBEstimate:_lb198,residencyWiderTotalMiBEstimate:_jb?_mib198((_jb.texBytes||0)+(_jb.geoBytes||0)+(_jb.shadowBytes||0)+(_jb.cpuBytes||0)+(_jb.cpuExtra193||0)):_lb198,censusNodes:_jb?_jb.nodes||0:0,censusPartialLowerBound:true};
-  return Object.assign({},_base198,{censusDeferred:true,censusPartial:!!_jb,censusJobDropped:false,censusJobRetained:!!_jb,censusJobNodes:_jb?_jb.nodes||0:null,censusJobAgeMs:_jb?Math.round(now-_jb.startedAt):null,censusPartialLowerBoundMiB:_jb?_lb198:null,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});} if(false)return {censusDeferred:true,referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0};
+  var _base198=_frCensus.value||(_frCensusStale227&&_frCensusStale227.value)||{referencedTextures:_jb?_jb.textures.size:0,textureMiBEstimate:_jb?_mib198(_jb.texBytes):0,geometryMiBEstimate:_jb?_mib198(_jb.geoBytes):0,cpuImageMiBEstimate:_jb?_mib198(_jb.cpuBytes):0,residencyTotalMiBEstimate:_lb198,residencyWiderTotalMiBEstimate:_jb?_mib198((_jb.texBytes||0)+(_jb.geoBytes||0)+(_jb.shadowBytes||0)+(_jb.cpuBytes||0)+(_jb.cpuExtra193||0)):_lb198,censusNodes:_jb?_jb.nodes||0:0,censusPartialLowerBound:true};
+  return Object.assign({},_base198,{censusDeferred:true,censusPartial:!!_jb,censusJobDropped:false,censusJobRetained:!!_jb,censusJobNodes:_jb?_jb.nodes||0:null,censusJobAgeMs:_jb?Math.round(now-_jb.startedAt):null,censusPartialLowerBoundMiB:_jb?_lb198:null,censusStale227:!!(!_frCensus.value&&_frCensusStale227),censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):(_frCensusStale227?Math.round(now-_frCensusStale227.at):null)});} if(false)return {censusDeferred:true,referencedTextures:0,textureMiBEstimate:0,geometryMiBEstimate:0,cpuImageMiBEstimate:0,residencyTotalMiBEstimate:0,censusNodes:0};
 
 
 
@@ -4268,7 +4275,7 @@ function flightRecorderCensusWalk(){
 
 
  var _jobAgeMs=_job?now-_job.startedAt:0;
- var _chunkBudgetMs=_frCensusForce194?5000:_jobAgeMs>60000?24:_jobAgeMs>30000?12:6;
+ var _chunkBudgetMs=_frCensusForce194?5000:_jobAgeMs>60000?24:_jobAgeMs>30000?12:(typeof _censusAge!=='undefined'&&_censusAge>60000)?12:6;
  function censusPhase(phaseRoots,envScene,scope){
   if(!_job.envDone){try{if(envScene&&envScene.environment)censusTexture(envScene.environment,'environment');}catch(e){}_job.envDone=true;}
 
@@ -4348,8 +4355,8 @@ function flightRecorderCensusWalk(){
 
    var _mibP=function(b){return Math.round((b||0)/104857.6)/10;};
    var _lbP=_mibP(texBytes+geoBytes+shadowBytes+cpuBytes);
-   var _baseP=_frCensus.value||{referencedTextures:textures.size,referencedGeometries:geometries.size,referencedMaterials:materials.size,textureMiBEstimate:_mibP(texBytes),geometryMiBEstimate:_mibP(geoBytes),cpuImageMiBEstimate:_mibP(cpuBytes),residencyTotalMiBEstimate:_lbP,residencyWiderTotalMiBEstimate:_mibP(texBytes+geoBytes+shadowBytes+cpuBytes+cpuExtra193),censusNodes:nodes,censusPartialLowerBound:true};
-   return Object.assign({},_baseP,{censusPartial:true,censusDeferred:false,censusChunkNodes:nodes,censusJobNodes:nodes,censusChunkPhase:_ph[2],censusChunks:_job.chunks,censusJobAgeMs:Math.round(now-_job.startedAt),censusChunkBudgetMs:_chunkBudgetMs,censusPartialLowerBoundMiB:_lbP,censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):null});
+   var _baseP=_frCensus.value||(_frCensusStale227&&_frCensusStale227.value)||{referencedTextures:textures.size,referencedGeometries:geometries.size,referencedMaterials:materials.size,textureMiBEstimate:_mibP(texBytes),geometryMiBEstimate:_mibP(geoBytes),cpuImageMiBEstimate:_mibP(cpuBytes),residencyTotalMiBEstimate:_lbP,residencyWiderTotalMiBEstimate:_mibP(texBytes+geoBytes+shadowBytes+cpuBytes+cpuExtra193),censusNodes:nodes,censusPartialLowerBound:true};
+   return Object.assign({},_baseP,{censusPartial:true,censusDeferred:false,censusChunkNodes:nodes,censusJobNodes:nodes,censusChunkPhase:_ph[2],censusChunks:_job.chunks,censusJobAgeMs:Math.round(now-_job.startedAt),censusChunkBudgetMs:_chunkBudgetMs,censusPartialLowerBoundMiB:_lbP,censusStale227:!!(!_frCensus.value&&_frCensusStale227),censusAgeMs:_frCensus.value?Math.round(now-_frCensus.at):(_frCensusStale227?Math.round(now-_frCensusStale227.at):null)});
   }
   _job.phaseIdx++;
  }
@@ -4412,7 +4419,7 @@ function flightRecorderCensusWalk(){
  var _widerExtra193=_backing193+_shader193+_uniform193+cpuExtra193+geoBytes;
  var _geoGpu195Bytes=geoBytes+releasedGeo195Bytes;
  var _censusSpanMs=Math.max(0,Math.round(now-_job.startedAt));
- _frCensusForce194=false;
+ _frCensusForce194=false;_frCensusStale227=null;
  _frCensus={at:_job.startedAt+_censusSpanMs/2,value:{censusSeq194:++_frCensusSeq194,censusAgeMs:0,residencyTotalMiBEstimate:_mib(texBytes+_geoGpu195Bytes+shadowBytes+renderTargetBytes+cpuBytes+transmissionBytes+msaaExtraBytes),residencyWiderTotalMiBEstimate:_mib(texBytes+_geoGpu195Bytes+shadowBytes+renderTargetBytes+cpuBytes+transmissionBytes+msaaExtraBytes+_widerExtra193),censusWider193:{backingExtraMiB:_mib(_backing193),shaderSourceMiB:_mib(_shader193),shaderStrings:shaderStrings193.size,programs:_programs193,cpuRetainedExtraMiB:_mib(cpuExtra193),uniformViewMiB:_mib(_uniform193),geometryCpuCopyMiB:_mib(geoBytes),geometryCpuReleased195MiB:_mib(releasedGeo195Bytes),rtBudget195:(typeof window!=='undefined'&&window.__rtBudget195)?{ratio:window.__rtBudget195.ratio,factor:window.__rtBudget195.appliedFactor,samples:window.__rtBudget195.samples,width:window.__rtBudget195.width,height:window.__rtBudget195.height,totalRtMiB:_mib(window.__rtBudget195.totalRtBytes)}:null,defer193:(function(){try{return window.UniverseDefer193?UniverseDefer193.report():null;}catch(e){return null;}})()},referencedTextures:textures.size,uniqueTextureImages:seenImages.size,duplicateTextureMiBEstimate:Math.round(dupTexBytes/104857.6)/10,duplicateGeometryMiBEstimate:Math.round(dupGeoBytes/104857.6)/10,referencedGeometries:geometries.size,referencedMaterials:materials.size,
   textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(_geoGpu195Bytes/104857.6)/10,censusNodes:nodes,censusTruncated:_frTrunc,censusTruncatedByScope:_frTruncByScope,censusRoots:roots.length,censusDuplicateNodesSkipped:_frDupSkipped,censusInvalidNodesSkipped:_frInvalidSkipped,censusCollectionTruncated:_frCollectionTruncated,
   censusFlightTextureMiBEstimate:_mib(phaseMarks[0].texBytes),
@@ -4486,7 +4493,7 @@ if(window.UniverseFlightRecorder){
      (typeof S.flight.launchActive!=='undefined'&&S.flight.launchActive)?('launch:'+((typeof S.flight.physicalTransfer!=='undefined'&&S.flight.physicalTransfer&&S.flight.physicalTransfer.fromLaunch)?physicalGuidanceLabel(S.flight.physicalTransfer):((typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||'pad'))):
      S.view.surfaceActive?('surface:'+(S.view.currentSurf&&S.view.currentSurf.id)):('mode:'+S.view.mode),
    mode:S.view.mode,surface:S.view.currentSurf&&S.view.currentSurf.id||null,
-   launchActive:typeof S.flight.launchActive!=='undefined'?!!S.flight.launchActive:false,paused:!!S.clock.paused,warp:S.clock.speed,
+   launchActive:typeof S.flight.launchActive!=='undefined'?!!S.flight.launchActive:false,paused:!!S.clock.paused,warp:S.clock.speed,warpEffective228:(typeof launchClockEffective!=='undefined'&&launchClockEffective)?launchClockEffective.rate:null,
    camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null,padNDC:(()=>{try{const v=L.padPos.clone();v.y+=30;v.project(worldCamera);return[+v.x.toFixed(2),+v.y.toFixed(2)]}catch(e){return null}})(),vis179:[L?.lunxRoot?.visible,L?.continuous?.clouds?.visible],pad180:{userLook:typeof lcPadUserLook!=='undefined'?!!lcPadUserLook:null,launchT:typeof launchState!=='undefined'&&launchState?launchState.t:null,passErrors:window.__passErrors||0,passErrorLast:window.__passErrorLast||null,frameErrors:window.__frameErrors||0,fogNear:worldScene.fog?Math.round(worldScene.fog.near):null,fogFar:worldScene.fog?Math.round(worldScene.fog.far):null,passes:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.passes.map(p=>[p.name,p.calls,p.triangles]):null,sceneLod:(()=>{try{const r=rb?.sceneLod;return r?{managed:r.managed,hidden:r.hidden,pendingShow:r.pendingShow}:null}catch(e){return null}})(),gVisible:surfCache.earth?.visible??null,padVisible:L?.importedPad?.visible??null,groundVisible:surfCache.earth?.userData?.groundMesh?.visible??null},pad181:(()=>{try{const cen=r=>{let m=0,v=0,e=0,g=0;const st=r?[[r,1]]:[];let n=0;while(st.length&&n<25000){const[o,p]=st.pop();n++;const ev=p&&o.visible!==false;if(o.isMesh){m++;if(ev)v++;if(!(o.geometry?.attributes?.position?.count>0))e++;if(o.userData?.rigidBatched)g++}for(const c of o.children||[])st.push([c,ev])}return{m,v,e,g}};return{cam:worldCamera.position.toArray(),atmo:L?.continuous?.atmosphere?.mesh?.layers?.mask??null,lunx:cen(L?.lunxRoot),pad:cen(L?.importedPad)}}catch(e){return{error:String(e.message||e)}}})(),pad182:(()=>{try{const fr=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(worldCamera.projectionMatrix,worldCamera.matrixWorldInverse));let f=0,i=0;const st=L?.lunxRoot?[[L.lunxRoot,1]]:[];while(st.length){const[o,p]=st.pop(),ev=p&&o.visible!==false;if(o.isMesh&&ev){if(o.frustumCulled)f++;if(o.geometry?.attributes?.position?.count>0)try{if(fr.intersectsObject(o))i++}catch(_){}}for(const c of o.children||[])st.push([c,ev])}return{f,i}}catch(e){return null}})(),pad183:window.__pad183||null,pad184:window.__pad184||null,
      position:_destCam?worldCamera.position.toArray().map(function(v){return Math.round(v*1000)/1000}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),positionM:_destCam?worldCamera.position.clone().add(worldRoot.position).toArray().map(function(v){return Math.round(v*10)/10}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),worldCamera:_destCam,frame:_frame,units:'m',rootScale:worldRoot.scale.x,frameAudit:{activeFrame:_frame,ok:worldRoot.scale.x===1&&worldRoot.visible,rangeKm:(S.view.destinationView?S.view.destinationView.rangeKm:null),rootScale:worldRoot.scale.x,starScale:(typeof destinationStars!=='undefined'&&destinationStars)?destinationStars.scale.x:null}},
    residency:Object.assign({

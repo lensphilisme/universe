@@ -176,8 +176,15 @@ function sever(assembly,planeId,body,opts={}){
    planeId,hullId:p.hullId,massKg:fragMass*frac,
    position:add(pos,r),
    velocity:add(add(vel,cross(omega,r)),scale(dir,impulse)),
-   angularVelocity:add(omega,scale(side,
-    impulse/Math.max(0.5,fragMass*frac)*40)),
+   /* sep229b tip-off: delta-omega = (r x J)/I, J=mass*impulse.
+    * Was impulse/mass*40: a 10 kg fragment at 6 m/s spun at
+    * 24 rad/s in one frame (sudden direction). Now bounded by
+    * geometry/inertia and capped at 0.5 rad/s. */
+   angularVelocity:add(omega,(()=>{const I=Math.max(1e-6,
+     manifestInertia(assembly.kind,p.componentId,
+      fragMass*frac,1.83,3).inertiaKgM2);
+     const dw=scale(cross(r,scale(dir,impulse*fragMass*frac)),1/I);
+     const m=norm(dw);return m>0.5?scale(dw,0.5/m):dw;})()),
    axis,interior:p.interior,assembly:fragAssembly}));
  }
  const remainder=remainderMassKg>0?makeBody({
@@ -210,14 +217,29 @@ function severPair(a,b,planeId,body,opts={}){
   id:asm.id+'-body',kind:asm.kind,sourceAssembly:asm.kind,
   planeId,hullId,massKg:mass,
   position:add(pos,scale(axis,sign*1.2)),
-  velocity:add(vel,scale(axis,sign*sep*(sign>0?mB:mA)/(mA+mB)*2)),
+  /* sep229b: relative speed is sep exactly (was 2*sep: stated
+   * 2.5 m/s delivered 5.0 m/s instantly). Momentum still zero
+   * about the inherited velocity. Visual pose must come from
+   * pose229b/separationPoseAt(age), which starts at the
+   * inherited velocity and delivers this impulse over the
+   * pusher stroke; fragment.velocity is the post-stroke state
+   * for stepBody physics. */
+  velocity:add(vel,scale(axis,sign*sep*(sign>0?mB:mA)/(mA+mB))),
   angularVelocity:omega,axis,assembly:asm,
   interior:(planeById(planeId)||{}).interior});
  const fa=mk(a,mA,1,hullA),fb=mk(b,mB,-1,hullB);
  for(const asm of [a,b])
   asm.severedPlanes=[...(asm.severedPlanes||[]),planeId];
+ const pose229b=createSeparationPose({kind:planeId,
+  separationMps:sep,strokeS:opts.strokeS,
+  position:pos,velocity:vel,angularVelocity:omega,axis,
+  bodies:[{id:fa.id,massKg:mA,offsetM:scale(axis,1.2),
+    inertiaKgM2:fa.inertiaKgM2,pusherOffsetM:scale(axis,-1.2)},
+   {id:fb.id,massKg:mB,offsetM:scale(axis,-1.2),
+    inertiaKgM2:fb.inertiaKgM2,pusherOffsetM:scale(axis,1.2)}]});
+ fa.pose229b=pose229b;fb.pose229b=pose229b;
  return {severed:true,planeId,commanded:true,
-  reason:opts.reason||'commanded-separation',
+  reason:opts.reason||'commanded-separation',pose229b,
   fragments:[fa,fb],remainder:null,ventedMassKg:0,
   totalMassKg:mA+mB,accountedMassKg:fa.massKg+fb.massKg,
   clearance:clearanceForSeparation(
@@ -453,6 +475,194 @@ function stepField(field,dt,envFn){
  }
  return massAccount(field);
 }
+/* sep229b separation posing (owner: stall teleport, module
+ * separation unseen, all stages smooth continuous, no sudden
+ * direction). One analytic solver for every separation:
+ * Heavy side cores, centre core/stage-2, Dragon/stage-2,
+ * trunk/capsule, capsule/service.
+ *
+ * Faults this replaces (audit):
+ *  - severPair delivered relative speed 2x the stated value as
+ *    an instant velocity jump at +-1.2 m (fixed above).
+ *  - sever() fragment spin impulse/mass*40 (24 rad/s for a
+ *    10 kg fragment) in one frame (fixed above).
+ *  - app.js lcCorePose lateral scale (4.27+0.35*min(age,60))/
+ *    4.27*clamp(alt/3000): drift stalls at 60 s, then REVERSES
+ *    inward as altitude falls below 3 km. universe-heavy.js
+ *    sideCoreLateralOffsetM() is the monotonic replacement.
+ *  - lunx-model stage2SeparationDist is smooth in distance but
+ *    has no tip-off/angular state and retires (visible=false)
+ *    in one frame at 240 s/240 m.
+ *
+ * Model: bodies start EXACTLY at their attached CG offsets
+ * with inherited velocity v + omega x offset and inherited
+ * omega (no teleport, no velocity jump). A pusher delivers
+ * impulse J = mu * separationMps (mu = reduced mass, so
+ * momentum is conserved and relative speed ends at exactly
+ * separationMps) over a finite stroke with raised-cosine
+ * force F(t) = J*(pi/2T)*sin(pi t/T): F(0)=F(T)=0, so
+ * acceleration is C0 and velocity/position are C1/C2 — drift
+ * visibly grows from 0, never snaps, never reverses.
+ * Tip-off is physics, not decoration: delta-omega_i =
+ * (pusherOffset_i x (+-J*d)) / I_i, delivered with the same
+ * force profile. Pose at any age is a closed form (no frame
+ * stepping, no frame-rate dependence, no stall accumulation):
+ *   f(u) = (1-cos(pi u))/2          impulse fraction, u=t/T
+ *   g(t) = t/2 - T sin(pi t/T)/(2pi)  (t<T);  t - T/2 (t>=T)
+ *   pos_i = pos0_i + v0_i t + dv_i g(t) + 0.5 a_common t^2
+ *   vel_i = v0_i + dv_i f(t/T) + a_common t
+ *   omega_i = omega0 + domega_i f(t/T)
+ * Orientation quaternion is exp of the integrated rotation
+ * vector phi = omega0 t + domega_i g(t); exact when omega0 is
+ * parallel to domega_i or either is zero (the normal case:
+ * stack omega ~0 at separation), otherwise a small-angle
+ * approximation whose error is O(|omega0 x domega| t^2) and
+ * is stated, not hidden. Profiles are estimated model values,
+ * not manufacturer specifications. */
+const SEPARATION_PROFILES229b={
+ 'side-core':{separationMps:1.6,strokeS:0.8,
+  note:'Heavy side core lateral pushers (estimated)'},
+ 'centre-stage':{separationMps:2.5,strokeS:1.0,
+  note:'centre core / stage-2 axial pushers (estimated)'},
+ 'stage1-stage2':{separationMps:2.5,strokeS:1.0,
+  note:'stage separation pushers (estimated)'},
+ 'dragon-stage2':{separationMps:1.2,strokeS:1.0,
+  note:'Dragon disconnect drift, matches prior 1.2 m/s model'},
+ 'trunk-capsule':{separationMps:0.9,strokeS:0.6,
+  note:'trunk jettison pushers (estimated)'},
+ 'capsule-service':{separationMps:0.9,strokeS:0.6,
+  note:'capsule/service separation (estimated)'},
+ 'escape':{separationMps:12,strokeS:3.0,
+  note:'SuperDraco escape pull-away (visual rate only)'}};
+function _impulseFraction229b(ageS,strokeS){
+ if(!(ageS>0))return 0;
+ if(ageS>=strokeS)return 1;
+ return (1-Math.cos(Math.PI*ageS/strokeS))/2;}
+function _impulseIntegral229b(ageS,strokeS){
+ if(!(ageS>0))return 0;
+ if(ageS>=strokeS)return ageS-strokeS/2;
+ return ageS/2-strokeS*Math.sin(Math.PI*ageS/strokeS)/(2*Math.PI);}
+function _quatFromRotVec229b(phi){
+ const th=norm(phi);
+ if(!(th>1e-12))return [0,0,0,1];
+ const s=Math.sin(th/2)/th;
+ return [phi[0]*s,phi[1]*s,phi[2]*s,Math.cos(th/2)];}
+function _quatMul229b(a,b){return [
+ a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
+ a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+ a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],
+ a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];}
+function createSeparationPose(opts={}){
+ const prof=SEPARATION_PROFILES229b[opts.kind]||{};
+ const sep=Math.max(0,fin(opts.separationMps,
+  prof.separationMps!=null?prof.separationMps:1.2));
+ const strokeS=Math.max(0.05,fin(opts.strokeS,
+  prof.strokeS!=null?prof.strokeS:0.8));
+ const pos=vec(opts.position,[0,0,0]),
+  vel=vec(opts.velocity,[0,0,0]),
+  omega=vec(opts.angularVelocity,[0,0,0]),
+  dir=unit(vec(opts.direction||opts.axis,[0,1,0])),
+  accel=vec(opts.commonAccelMps2,[0,0,0]);
+ const input=(opts.bodies||[]).slice(0,2);
+ if(input.length!==2)throw new Error(
+  'createSeparationPose: exactly two bodies required');
+ const masses=input.map(b=>Math.max(1,fin(b.massKg,1)));
+ const mu=masses[0]*masses[1]/(masses[0]+masses[1]);
+ const J=mu*sep; /* N s; peak force J*pi/(2*strokeS) */
+ const bodies=input.map((b,i)=>{
+  const sign=i===0?1:-1;
+  const offset=vec(b.offsetM,[0,0,0]);
+  const dv=scale(dir,sign*J/masses[i]);
+  const pusher=vec(b.pusherOffsetM,[0,0,0]);
+  const inertia=Math.max(1e-6,fin(b.inertiaKgM2,
+   masses[i]*10));
+  let domega=scale(cross(pusher,scale(dir,sign*J)),1/inertia);
+  const dm=norm(domega);
+  if(dm>0.5)domega=scale(domega,0.5/dm); /* hard tip-off cap */
+  return {id:b.id||('body-'+i),massKg:masses[i],sign,
+   offsetM:offset,position0:add(pos,offset),
+   velocity0:add(vel,cross(omega,offset)),
+   deltaVMps:dv,deltaOmegaRadS:domega,inertiaKgM2:inertia,
+   quaternion0:Array.isArray(b.quaternion)&&
+    b.quaternion.length===4?b.quaternion.map(x=>fin(x)):[0,0,0,1]};});
+ return {kind:opts.kind||'separation',separationMps:sep,
+  strokeS,impulseNs:J,peakForceN:J*Math.PI/(2*strokeS),
+  direction:dir,commonAccelMps2:accel,angularVelocity0:omega,
+  bodies,initialGapM:norm([bodies[0].position0[0]-
+   bodies[1].position0[0],bodies[0].position0[1]-
+   bodies[1].position0[1],bodies[0].position0[2]-
+   bodies[1].position0[2]]),
+  profileNote:prof.note||'caller-supplied separation rate'};
+}
+function separationPoseAt(state,ageS){
+ const t=Math.max(0,fin(ageS));
+ const f=_impulseFraction229b(t,state.strokeS),
+  g=_impulseIntegral229b(t,state.strokeS);
+ const forceN=t>0&&t<state.strokeS?
+  state.impulseNs*(Math.PI/(2*state.strokeS))*
+   Math.sin(Math.PI*t/state.strokeS):0;
+ const bodies=state.bodies.map(b=>{
+  const position=add(add(b.position0,scale(b.velocity0,t)),
+   add(scale(b.deltaVMps,g),
+    scale(state.commonAccelMps2,0.5*t*t)));
+  const velocity=add(add(b.velocity0,scale(b.deltaVMps,f)),
+   scale(state.commonAccelMps2,t));
+  const angularVelocity=add(state.angularVelocity0,
+   scale(b.deltaOmegaRadS,f));
+  const phi=add(scale(state.angularVelocity0,t),
+   scale(b.deltaOmegaRadS,g));
+  return {id:b.id,massKg:b.massKg,position,velocity,
+   angularVelocity,
+   quaternion:_quatMul229b(
+    _quatFromRotVec229b(phi),b.quaternion0),
+   tipOffRad:norm(scale(b.deltaOmegaRadS,g))};});
+ const rel=[bodies[0].position[0]-bodies[1].position[0],
+  bodies[0].position[1]-bodies[1].position[1],
+  bodies[0].position[2]-bodies[1].position[2]];
+ const relVel=[bodies[0].velocity[0]-bodies[1].velocity[0],
+  bodies[0].velocity[1]-bodies[1].velocity[1],
+  bodies[0].velocity[2]-bodies[1].velocity[2]];
+ return {ageS:t,phase:t<=0?'attached':
+   t<state.strokeS?'pushing':'coast-drift',
+  pusherForceN:forceN,impulseFraction:f,bodies,
+  gapM:norm(rel),driftM:norm(rel)-state.initialGapM,
+  relativeSpeedMps:norm(relVel),
+  separationRateMps:relVel[0]*state.direction[0]+
+   relVel[1]*state.direction[1]+relVel[2]*state.direction[2]};
+}
+/* Continuity audit over sampled poses [{t,position,velocity}]:
+ * the owner faults as numbers — teleport = position jump not
+ * explained by velocity*dt; sudden direction = velocity
+ * direction cosine < 0 between samples; stall = zero motion
+ * while speed is nonzero. Pure, for tests and log evidence. */
+function auditPoseContinuity229b(samples){
+ const list=(samples||[]).filter(s=>s&&
+  Array.isArray(s.position)&&Number.isFinite(s.t));
+ let maxTeleportM=0,maxJumpM=0,minDirCos=1,stallSamples=0,
+  maxAccelMps2=0;
+ for(let i=1;i<list.length;i++){
+  const a=list[i-1],b=list[i],dt=b.t-a.t;
+  if(!(dt>0))continue;
+  const d=[b.position[0]-a.position[0],
+   b.position[1]-a.position[1],b.position[2]-a.position[2]];
+  const jump=norm(d);maxJumpM=Math.max(maxJumpM,jump);
+  const v=Array.isArray(a.velocity)?a.velocity:[0,0,0];
+  const pred=scale(v,dt);
+  maxTeleportM=Math.max(maxTeleportM,norm(
+   [d[0]-pred[0],d[1]-pred[1],d[2]-pred[2]]));
+  if(norm(v)>0.01&&jump<1e-9)stallSamples++;
+  const vb=Array.isArray(b.velocity)?b.velocity:null;
+  if(vb&&norm(v)>0.01&&norm(vb)>0.01){
+   const cos=(v[0]*vb[0]+v[1]*vb[1]+v[2]*vb[2])/
+    (norm(v)*norm(vb));
+   minDirCos=Math.min(minDirCos,cos);
+   maxAccelMps2=Math.max(maxAccelMps2,norm(
+    [vb[0]-v[0],vb[1]-v[1],vb[2]-v[2]])/dt);}
+ }
+ return {samples:list.length,maxJumpM,maxTeleportM,
+  minDirectionCos:minDirCos,stallSamples,maxAccelMps2,
+  continuous:maxTeleportM<0.05&&minDirCos>0&&stallSamples===0};
+}
 /* deep-local-166 cap-mesh render wiring. Cut faces only exist
  * where sever/damage state says a plane opened: healthy or merely
  * commanded-separated hardware shows no cap (no decorative
@@ -601,6 +811,8 @@ function report(){
 }
 const api={FAILURE_PLANES,planeById,integrity,evaluateSever,sever,
  severPair,clearanceForSeparation,solveContact,legContact,
+ SEPARATION_PROFILES229b,createSeparationPose,separationPoseAt,
+ auditPoseContinuity229b,
  createField,addToField,stepBody,stepField,massAccount,
  densityAt,gravityAt,report,capColour,capRenderState,
  capsFromSummaries,createCapRig,updateCapRig,capBudgetReport};

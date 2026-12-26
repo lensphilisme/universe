@@ -231,6 +231,7 @@ function lodForAngularSize(projectedPx){
 }
 function budgetReport(){
  return{programs:1,family:'cutaway-family-shared',
+  reveal:'log227b bounded: <=6 new rig draws per batch, >=80ms apart, tanks/liquids first; lod.deferReveal holds new draws (chosen view unchanged)',
   geometries:'shared unit cylinder/sphere/box/disc, scaled per part',
   materials:'one translucent material clone per inferred part, same program',
   inferredParts:INFERRED.length,
@@ -261,6 +262,7 @@ function createRig(T){
   material.customProgramCacheKey=()=>'cutaway-family-shared-162';
   const mesh=new T.Mesh(geo,material);
   mesh.name=spec.label;mesh.renderOrder=6;mesh.frustumCulled=false;
+  mesh.visible=false; /* log227b: revealed in bounded batches by updateRig, never all ~40 draws in the entry frame */
   mesh.userData=mesh.userData||{};
   mesh.userData.cutawayId=spec.id;
   assemblies[spec.assembly==='trunk'?'capsule':spec.assembly].add(mesh);
@@ -281,7 +283,7 @@ function createRig(T){
     const m=mk(spec,sph);m.userData.role='liquid';m.userData.index=k;}
   }else{const m=mk(spec,box);m.userData.role='pod';}
  }
- return{group,assemblies,meshes,
+ return{group,assemblies,meshes,revealed:new Set(),lastRevealAt:-Infinity,
   precompileObjects:meshes.slice(0,4)};
 }
 function place(mesh,x,y,z,sx,sy,sz){
@@ -292,11 +294,54 @@ function place(mesh,x,y,z,sx,sy,sz){
  * the model from the tracked assemblies). Liquids fill from the
  * tank bottom by solver fraction; severed feed lines split with
  * a gap; deformation squashes; char/damage colour the part. */
-function updateRig(rig,state,anchors,lod){
+/* log227b bounded rig reveal: entering cutaway used to flip every
+ * rig mesh visible in one frame on top of the shell-ghost material
+ * swap and the scene-LOD pending storm (owner ascent log: draws
+ * 342, context lost). New draws now arrive <=revealBudget per batch
+ * (default 6), batches >=revealIntervalMs apart (default 80 ms),
+ * tanks/discs first, then liquids, lines, pods — the inspection
+ * read builds in ~0.5 s and ends identical. lod.deferReveal (low
+ * fps / ascent / context restore, caller's call) holds NEW draws
+ * only; already-shown internals and the chosen view stay put.
+ * Leaving cutaway resets the stagger for the next entry. */
+const REVEAL_RANK={shell:0,liquid:1,pod:3,severed:4};
+function updateRig(rig,state,anchors,lod,nowMs){
  if(!rig)return{visible:false,meshes:0};
  const on=!!(state&&state.active&&(!lod||lod.showInternals));
  rig.group.visible=on;
- if(!on)return{visible:false,meshes:0};
+ if(!on){if(rig.revealed)rig.revealed.clear();rig.lastRevealAt=-Infinity;
+  return{visible:false,meshes:0,pending:0};}
+ if(!rig.revealed)rig.revealed=new Set();
+ const now=Number.isFinite(nowMs)?nowMs:
+  (typeof performance!=='undefined'?performance.now():Date.now());
+ const revealBudget=lod&&Number.isFinite(lod.revealBudget)?
+  Math.max(0,Math.floor(lod.revealBudget)):6;
+ const revealIntervalMs=lod&&Number.isFinite(lod.revealIntervalMs)?
+  Math.max(0,lod.revealIntervalMs):80;
+ let revealLeft=(lod&&lod.deferReveal)||now-(rig.lastRevealAt??-Infinity)<revealIntervalMs
+  ?0:revealBudget;
+ /* Eligibility first: meshes that cannot show this frame (empty
+  * liquid, unsevered line, LOD-hidden role) must not consume reveal
+  * slots or count as pending forever. */
+ const partById={};
+ for(const part of state.parts)if(part.geometry==='inferred')partById[part.id]=part;
+ const eligible=mesh=>{
+  const part=partById[mesh.userData.cutawayId];
+  if(!part||!part.visible)return false;
+  const role=mesh.userData.role;
+  if(role==='liquid'&&((lod&&!lod.showLiquids)||
+   part.propellantFraction==null||part.propellantFraction<=0))return false;
+  if(role==='severed'&&!part.severed)return false;
+  if(role==='pod'&&lod&&!lod.showPods&&part.shape==='pods')return false;
+  return true;};
+ const revealOrder=rig.meshes.filter(eligible).sort((a,b)=>
+  ((REVEAL_RANK[a.userData.role]??2)-(REVEAL_RANK[b.userData.role]??2)));
+ const mayReveal=new Set();
+ for(const mesh of revealOrder){
+  if(rig.revealed.has(mesh))continue;
+  if(revealLeft<=0)break;
+  mayReveal.add(mesh);revealLeft--;}
+ let newlyRevealed=0,pending=0;
  for(const[name,g]of Object.entries(rig.assemblies)){
   const a=anchors&&(anchors[name]||(name==='trunk'?anchors.capsule:null));
   if(a?.position&&g.position?.copy)g.position.copy(a.position);
@@ -309,6 +354,8 @@ function updateRig(rig,state,anchors,lod){
  for(const mesh of rig.meshes){
   const p=byId[mesh.userData.cutawayId];
   if(!p||!p.visible){mesh.visible=false;continue;}
+  if(!rig.revealed.has(mesh)&&!mayReveal.has(mesh)){
+   mesh.visible=false;if(eligible(mesh))pending++;continue;}
   const role=mesh.userData.role;
   if(role==='liquid'&&lod&&!lod.showLiquids){mesh.visible=false;continue;}
   if(role==='pod'&&lod&&!lod.showPods&&p.shape==='pods'){
@@ -348,10 +395,12 @@ function updateRig(rig,state,anchors,lod){
    place(mesh,rx,p.y-(role==='liquid'?(1-f)*p.r*.7:0),rz,
     s,s*squash,s);
   }else place(mesh,0,p.y,0,p.r*1.5,p.r*squash,p.r*1.5);
+  if(!rig.revealed.has(mesh)){rig.revealed.add(mesh);newlyRevealed++;}
   mesh.visible=true;shown++;
  }
- return{visible:true,meshes:shown,label:state.label,
-  counts:state.counts};
+ if(newlyRevealed>0)rig.lastRevealAt=now;
+ return{visible:true,meshes:shown,pending,newlyRevealed,
+  revealBudget,label:state.label,counts:state.counts};
 }
 const api={LABEL,INFERRED,temperatureColour,propellantLevels,
  cutawayState,clipPlaneState,createViewState,lodForAngularSize,
