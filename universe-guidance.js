@@ -196,7 +196,7 @@ function stepComponentAssemblies(s,dt,points){
   rv.contactAgeS=box.capsule.contactAgeS||0;
   rv.componentGlow=box.capsule.glow;rv.componentChar=box.capsule.char;
   if(EntryAero)rv.canopy=EntryAero.canopyState({phase:rv.phase,phaseTimeS:rv.phaseTime,
-   qPa:air?.q,canopyCollapse:rv.canopyCollapse,floating:rv.floating,
+   qPa:air?.q,speedMps:air?.speed, /* entry224 breathing from flow speed */canopyCollapse:rv.canopyCollapse,floating:rv.floating,
    contactAgeS:rv.contactAgeS,contact,elapsedS:s.elapsed,
    destroyed:rv.drogueDestroyed&&rv.mainDestroyed}); /*161 inflation/collapse/slack/float*/
   if(!rv.failure&&(box.capsule.failed||
@@ -3897,18 +3897,26 @@ function finitePropulsionCmd(s,target,points){
      * lunar-orbit phase already guards perilune this way;
      * return-wait dropped the guard. Prograde at apoapsis
      * (cheapest angular momentum) until osculating periapsis
-     * is back above 150 km altitude — actual perilune runs
-     * ~50-100 km below the osculating value at apoapsis and
-     * the predictor needs clear margin — capped at 35 m/s
-     * cumulative so maintenance cannot eat the TEI reserve;
-     * warn-and-allow beyond the cap, physics decides. */
+     * is back above 1,200 km altitude: at capture apoapsis
+     * ~29 Mm the decay is ~500-1,000 km per orbit, so the
+     * old 150 km target was reached, the burn stopped, and
+     * the ship still impacted next perilune (moon222
+     * geometry proof: peri 1,571 km alt, impact 4.2 d into
+     * return-wait after only ~8 m/s of maintenance, TEI
+     * predictor reporting moonImpact on half its candidates;
+     * browser moon222 perilune sampled 524 km alt and
+     * falling at T+98 with the window still shut). Actual
+     * perilune also runs below the osculating value at
+     * apoapsis. Capped at 70 m/s cumulative so maintenance
+     * cannot eat the whole TEI reserve; warn-and-allow
+     * beyond the cap, physics decides. */
     const periM=aM*(1-eM);
     if(prop.guidancePhase==='return-wait'&&
-       periM<bodies.moon[0]+1.5e5&&rM>0.92*apoM&&
+       periM<bodies.moon[0]+1.2e6&&rM>0.92*apoM&&
        cosNuM<-Math.cos(0.5)&&prop.fuelKg>250){
      if(prop._retMaintBurned===undefined){
       startBurn(prop,'_retMaint');}
-     if(trackBurn(prop,'_retMaint')<35)
+     if(trackBurn(prop,'_retMaint')<70)
       return _cmdUnitScaled(vMVec,1e6);
     }
    }
@@ -4368,10 +4376,22 @@ function finitePropulsionCmd(s,target,points){
         * mismatch, not a corridor — stop spending (moon210
         * synthetic Moon: 200 m/s of tranches steepened a
         * good TEI entry to -74 deg). Small corridor trims
-        * still allowed. */
+        * still allowed. Far-miss exception (browser
+        * moon222): TEI left perigee ~7,400 km alt, three
+        * 25 m/s tranches verifiably lowered it to ~3,400 km
+        * (75 m/s total, 618 kg / ~168 m/s still aboard),
+        * then this cap stranded the ship on an 11.7 d
+        * ellipse with no entry at all — there is no good
+        * entry to steepen when base perigee is thousands
+        * of km high. While base perigee >1,000 km and each
+        * priced tranche still improves it toward <3,000 km,
+        * allow spending to 150 m/s cumulative. */
        !((prop._retCorrTotalMps||0)>=60&&
          !(plan.mode==='correction-corridor'&&
-           plan.dvMps<=10)))
+           plan.dvMps<=10)&&
+         !(plan.basePerigeeKm>1000&&improves&&
+           (plan.perigeeKm<6000||planErr<baseErr*0.6)&&
+           (prop._retCorrTotalMps||0)<150)))
      return startReturnCorrection(s,plan);
     if(!plan.affordable&&plan.neededMps>0)
      prop._returnWarning='Return correction needs '+
@@ -4719,6 +4739,24 @@ function finitePropulsionCmd(s,target,points){
      if(sc<bestScore-0.002){bestScore=sc;bestDir=dir;bestBasis=idx;} /* batch55 */
     }
     prop._alignScore=bestScore;prop._alignBase=base;
+    /* moon220 stall diagnostic: candidate search rejecting every
+     * burn at plane>final gate is the apoapsis off-plane futility
+     * floor (plane cannot go below _rOff by rotating velocity
+     * around the radius; radial/prograde candidates score ~base
+     * at the floor). Price it instead of coasting silent for
+     * weeks: floor, final gate, align dv still needed, avail.
+     * No burn change — physics/warn-and-allow unchanged. */
+    if(!bestDir&&planeAngle>0.05){
+     prop._phasingWarning='plane '+(planeAngle*180/Math.PI).toFixed(1)+
+      '° stuck at apoapsis off-plane floor '+(_rOff*180/Math.PI).toFixed(1)+
+      '° — apoapsis alignment cannot close it, final gate 2.9° '+
+      'never opens, node alignment unaffordable at this radius/fuel; '+
+      'avail '+Math.round(availDvMps(prop,prop.fuelKg))+
+      ' m/s, no proven capture from this plane (return or wait '+
+      'for geometry; physics decides)';
+     if(prop._departureProgress)
+      prop._departureProgress.warning=prop._phasingWarning;
+    }
     if(bestDir){prop._alignDir=[bestDir[0],bestDir[1],bestDir[2]];
      prop._alignDv=Math.min(alignChunk,prop._alignPassBudget);
      prop._alignPassBudget-=prop._alignDv;
@@ -4734,6 +4772,8 @@ function finitePropulsionCmd(s,target,points){
     * ~321 m/s in <1 h. Apoapsis latch now resets only after
     * leaving the apoapsis region; node latch resets only after
     * leaving the node crossing. */
+   if(planeAngle<=0.05){prop._phasingWarning=null;
+    if(prop._departureProgress)prop._departureProgress.warning=null;}
    if(r<0.75*rApo){prop._alignChecked=false;prop._alignPassBudget=0;}
    if(_rOff>0.05)prop._forcedAlignChecked=false;
    /* deep-local-29 phasing anti-stall: owner deep-local-28 plane
@@ -4921,7 +4961,26 @@ function finitePropulsionCmd(s,target,points){
       * epoch that prediction impacts Earth in-model, its
       * partial fuelUsedKg underpriced waiting, and closing
       * candidates were rejected for months (moon211). */
-     if(bestDv!==0&&bestDist<1.5e7&&bestDist<pred.dist*0.8&& /* moon211 capture-feasible window only; wider windows wait for a better sample */
+     /* moon222: the 15 Mm adjust gate was inconsistent with
+      * the 30 Mm direct-final arm below it. Browser moon222
+      * (feasible night window, plane 1.1 deg) phased 54 d at
+      * dvUsed 25, direct-armed final, aborted on re-verify
+      * after 76 m/s, then phased another 27 d: adjust
+      * candidates in the 15-30 Mm band with priced capture
+      * avail 386-459 m/s were rejected solely for exceeding
+      * 15 Mm (headless browser-geometry ellipse apo r121,130
+      * km/peri 600 km/plane 1.1: candidates 23.4 Mm/323,
+      * 26.5 Mm/459, 21.7 Mm/453 all rejected, direct final
+      * armed at 25.1 Mm on d50). A priced adjust plan is at
+      * least as verified as the direct arm, so the light-kit
+      * branch accepts the 15-30 Mm band when predicted
+      * capture avail clears the 300 m/s floor by 75 m/s of
+      * predictor-drift buffer. Heavy Dragon-alone geometry
+      * keeps the proven 15 Mm gate bit-identical. */
+     if(bestDv!==0&&(bestDist<1.5e7||
+        (captureMarginFloorApplies(prop)&&bestDist<3e7&&
+         bestCaptureAvail>=CAPTURE_MARGIN_FLOOR_MPS+75))&&
+        bestDist<pred.dist*0.8&& /* moon211 capture-feasible window only; wider windows wait for a better sample */
         bestTotalKg<prop.fuelKg-2100&&
         (!captureMarginFloorApplies(prop)|| /* moon217 */
          bestCaptureAvail>=CAPTURE_MARGIN_FLOOR_MPS||
