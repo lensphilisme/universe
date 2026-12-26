@@ -1,24 +1,29 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-const rv=fs.readFileSync(new URL('../universe-return-visual.js',import.meta.url),'utf8');
-const fl=fs.readFileSync(new URL('../universe-flame.js',import.meta.url),'utf8');
-test('198fire selective bloom: halo sprite only, no composer/RT',()=>{
- assert.match(rv,/entryFire198/);assert.match(rv,/AdditiveBlending,toneMapped:false/);
- assert.doesNotMatch(rv,/EffectComposer|UnrealBloom|WebGLRenderTarget/);
- assert.match(rv,/halo\.visible=k>\.01/); // cold = no bloom
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const read=path=>fs.readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const rv=read('universe-return-visual.js'), fl=read('universe-flame.js');
+test('thermal emission stays in gas volume without postprocessing or halo',()=>{
+ assert.doesNotMatch(rv,/entryFire198|EffectComposer|UnrealBloom|WebGLRenderTarget/);
+ assert.match(rv,/trans\*opacity\*hot/);
+ assert.match(rv,/plasma.visible=active&&!broken&&u.glow.value>\.01/);
 });
-test('198fire entry/chute light reaches canopy, heat vs fill',()=>{
+test('entry and canopy lighting responds to heat and phase',()=>{
  assert.match(rv,/PointLight\(0xff6420,0,r\*18,2\)/);
  assert.match(rv,/heatLight\*heatLight\*110/);
  assert.match(rv,/phase==='main'\|\|snapshot\?\.phase==='drogue'\?60:26/);
 });
-test('198fire HDR emissive shield+shell, plasma, plume, jet',()=>{
- assert.match(rv,/vec3\(1\.65,0\.40,0\.045\)\*uDragonGlow\*uDragonGlow/);
+test('shield and gas emission depend on local temperature and optical depth',()=>{
+ assert.match(rv,/drGrain\)\*uDragonGlow\*uDragonGlow/);
  assert.match(rv,/198fire shell lower-band/);
- assert.match(rv,/1\.0\+strength\*1\.15/);
- assert.match(fl,/1\.35\*uThrottle; \/\*198fire selective plume bloom/);
- assert.match(fl,/198fire selective jet bloom/);
+ assert.match(rv,/strength\*strength\*3\.6\*opticalStep/);
+ assert.match(fl,/opticalStep\*\(\.82\+1\.08\*uThrottle\)/);
+ assert.match(fl,/uDensity\*mixGas\*tail\*dilution/);
 });
-test('198fire stamp',()=>{
- const b=fs.readFileSync(new URL('../universe-build.js',import.meta.url),'utf8');
- assert.match(b,/2026-12-24-deep-local-198/);
+test('recovery is versioned and loads before the return renderer in Simulation alone',()=>{
+ const stamp=read('universe-build.js').match(/var STAMP = '([^']+)'/)[1];
+ const sim=read('simulation.html');
+ const a=sim.indexOf('universe-recovery.js?v='+stamp);
+ assert.ok(a>0&&a<sim.indexOf('universe-return-visual.js?v='+stamp));
+ assert.doesNotMatch(read('observation.html'),/universe-recovery\.js/);
 });

@@ -17,9 +17,14 @@ test('second-stage plume equals one Merlin plume at every altitude', () => {
   assert.equal(flame.nozzleParticleData('s2').jets, 1);
 });
 
-test('plume radius straight: no downstream widening term', () => {
-  assert.ok(src.includes('float radius=0.42*'));
-  assert.ok(!src.includes('0.44+0.10*sqrt(axial)'));
+test('lower ambient pressure widens the translucent jet and fades compression cells', () => {
+  const [sea, vacuum] = [0, 120000].map(h => {
+    const d = flame.denseExhaustProfile(1, 1, h, 's2');
+    return {...flame.jetEnvelope(d, d.engineLengthM, 1, 0, 10), shock:d.shockStrength};
+  });
+  assert.ok(vacuum.widthM > sea.widthM && vacuum.density < sea.density);
+  assert.ok(vacuum.shock < sea.shock);
+  assert.ok(src.includes('mix(uExitFrac,1.,axial)'));
 });
 
 test('flame renders above Earth limb/cloud transparents', () => {

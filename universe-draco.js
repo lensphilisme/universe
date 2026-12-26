@@ -760,8 +760,7 @@ function attach(T,section){
    * allocation ports (falcon escape.ports); a state without ports
    * is zero command = no plume. */
   const allocation=state?.ports?state:(state?.allocation?.ports?state.allocation:null);
-  const firing=(allocation?allocation.ports.filter(q=>q.actualThrustN>0&&q.plume):[])
-   .filter(q=>Number.isFinite(q.plume.brightness));
+  const firing=allocation?.ports||[];
   // Nozzle char/glow/detachment from the same port components.
   const holderPorts=allocation?.ports||null;
   if(holderPorts){
@@ -782,9 +781,10 @@ function attach(T,section){
   let j=0;
   if(group.visible){
    for(const q of firing){
+    if(!(q.actualThrustN>0)||q.detached||q.destroyed||q.shutdown||!Number.isFinite(q.plume?.brightness))continue;
     const port=ports[q.index],plume=q.plume;
-    const width=Math.max(.55,Math.min(2.4,
-     (plume.widthM||.16)/Math.max(.01,port.radius)/3.7));
+    const width=Math.max(.54,Math.min(1.12,
+     (plume.widthM||.16)/Math.max(.01,port.radius)/6.6));
     const length=Math.max(2,(plume.lengthM||1)/Math.max(.01,port.radius));
     m.copy(matricesLocal[q.index]).scale(k.set(width,width,length));
     plumes.mesh.setMatrixAt(j,m);

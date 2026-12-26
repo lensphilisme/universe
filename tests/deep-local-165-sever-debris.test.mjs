@@ -274,13 +274,13 @@ test('165 separation, load order, stamp, bytes, licence',()=>{
  const at=order.map(f=>shell.indexOf('src="'+f));
  assert.ok(at.every((v,i)=>v>0&&(i===0||v>at[i-1])),
   'load order '+at);
- assert.match(shell,/var TOTAL=78,/);
- assert.match(r('simulation.html'),/var TOTAL=69,/);
+ assert.match(shell,/var TOTAL=79,/);
+ assert.match(r('simulation.html'),/var TOTAL=70,/);
  assert.match(r('observation.html'),/var TOTAL=35,/);
  assert.ok(r('simulation.html').includes('universe-sever-debris.js'));
  assert.ok(!r('observation.html').includes('universe-sever-debris.js'));
  assert.ok(!r('observation-app.js').includes('UniverseSeverDebris'));
- assert.match(r('universe-build.js'),/2026-12-23-deep-local-188/);
+ assert.match(r('universe-build.js'),/var STAMP = '20[0-9-]+deep-local-/);
  assert.match(r('universe-sever-debris.js'),
   /Sculta \(GPL\) external-only/);
  assert.match(r('lunx-model.js'),/severDebris/);

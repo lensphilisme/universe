@@ -6197,35 +6197,10 @@ function buildSurfaceGroup(cfg){
   var fS1=falcon.userData.s1, fS2=falcon.userData.s2;
   /* Real geometry + real-video skin. Missing modules keep an empty anchor,
      never a sprite. The existing stage/model alignment still uses the anchors. */
-  function makeExhaust(drop,stage,parent,shared){
-   var flame=window.UniverseFlame?UniverseFlame.createPlume(THREE,{drop:drop,stage:stage}):new THREE.Group();
-   flame.position.y=-drop;parent.add(flame);
-   if(!window.UniverseFlame)console.warn('UniverseFlame unavailable — no plume shown (no substitute)');
-   if(!window.UniverseFlame||!UniverseFlame.attachPlumeGLB){flame.visible=false;reportLoadIssue('Plume geometry','exhaust module unavailable — no substitute plume');return flame;}
-   /* Falcon Heavy side plumes share the centre plume's loaded GLB
-    * geometry and video texture (UniverseHeavy.sharePlumeAssets) —
-    * one plume-geometry copy and one video element for three cores,
-    * per-core materials/uniforms for per-core throttle. */
-   if(shared){flame.userData.glbSource='pending-shared';flame.visible=false;return flame;}
-   UniverseFlame.attachPlumeGLB(flame,'assets/flame-plume.glb').then(function(ok){
-    /* Heavy sharing completes ONCE here, when the centre GLB
-     * lands (item 12) — not retried every flight frame. Late
-     * plume materials also join the shader warmup queue so
-     * both-side variants compile at pad idle. */
-    try{
-     var _L=(typeof lcSurf==='function')?lcSurf():null;
-     if(_L&&window.UniverseHeavy&&_L.heavyFlames)
-      for(var _sid of ['side-left','side-right'])
-       if(_L.heavyFlames[_sid]&&!_L.heavyFlames[_sid].userData.heavyPlumeShared)
-        UniverseHeavy.sharePlumeAssets(_L.flame,_L.heavyFlames[_sid],window.UniverseFlame);
-     if(_L&&_L.effectWarmup&&_L.effectWarmup.enqueue){
-      var _objs=[];walk98(flame,o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)_objs.push(o);});
-      _L.effectWarmup.enqueue(_objs);
-      if(_L.effectWarmupObjects)_L.effectWarmupObjects.push(..._objs);
-     }
-    }catch(e){}
-    if(ok&&!flame.userData.gasVolume&&UniverseFlame.attachPlumeVideo)return UniverseFlame.attachPlumeVideo(flame,THREE,['assets/fire-video.webm','assets/fire-video.mp4']);
-   });
+  function makeExhaust(drop,stage,parent){
+   const flame=UniverseFlame.createPlume(THREE,{drop,stage});
+   flame.position.y=-drop;
+   parent.add(flame);
    return flame;
   }
   var flame1=makeExhaust(4,'s1',fS1),flame2=makeExhaust(3.4,'s2',fS2);
@@ -6238,7 +6213,7 @@ function buildSurfaceGroup(cfg){
   var heavyFlames={},heavyCones={},heavyStruts=null,heavyPads={},heavyDroneship=null;
   if(window.UniverseHeavy){
    for(var _hid of ['side-left','side-right']){
-    heavyFlames[_hid]=makeExhaust(4,'s1',heavyAnchors[_hid],true);
+    heavyFlames[_hid]=makeExhaust(4,'s1',heavyAnchors[_hid]);
     heavyCones[_hid]=UniverseHeavy.buildNoseCone(THREE,null,_hid);
     heavyCones[_hid].visible=false;heavyAnchors[_hid].add(heavyCones[_hid]);
    }
@@ -9080,6 +9055,8 @@ function poseDestinationVehicle(view,terrainApi,targetBody,sdir){ /* deep-local-
   const side=_poseSide,frameUp=_poseCamSide;_chaseFrame114(transfer,nose,up,side,frameUp); /* deep-local-114 transported roll: drogue/main nose=up no longer flips side/camera */
   group.position.copy(_destOriginV);group.scale.setScalar(1) /* deep-local-155 vehicle at observer, absolute metres */;{const _bx=_poseBx.copy(side).normalize(),_by=_poseBy.copy(nose).normalize(),_bz=_poseBz.crossVectors(_bx,_by).normalize();_poseSlewBasis(group,transfer,_poseMatrix.makeBasis(_bx,_by,_bz),st.returnVehicle.bankRad,st.elapsed);} /* deep-local-37/114 transported basis + bank, slewed (return continuity) */
   if(group.parent!==worldRoot)worldAdd(group,'destination');group.visible=_chaseCam;transfer.visualReport=st.returnVehicle.kitDryKg?M.returnPose(st):M.pose(st); (M.stage2Separation?M:destinationReturnModel)?.stage2Separation?.(lcStage2AgeS(transfer)); /* deep-local-110/113 separation visual return branch, sim age only, posed in observer too */
+  const motion=transfer.visualReport?.recovery;
+  if(motion?.water){group.position.addScaledVector(up,motion.heave);group.rotateX(motion.tiltX);group.rotateZ(motion.tiltZ);}
   const distance=24; /*193 return Dragon view 24 m exact (was 24.25); deep-local-44 same chosen view/distance in return; cameraOrbit zoom carries it */
   if(_chaseCam)worldCamera.fov=transfer.cameraOrbit?.fov||60; /* deep-local-58 shared camera fov */
   if(_chaseCam)worldCamera.position.copy(_returnChaseBase(flow,up,side,distance)).add(_destOriginV); /* realism220 side-quarter base, 24 m exact; drag/eye orbit on top */
@@ -9174,7 +9151,15 @@ function destinationCabinCamera(){ /* deep-local-155 absolute metres */
    worldCamera.position.copy(offset.multiplyScalar(cv.zoom)).add(_destOriginV); /* deep-local-155 back to absolute */
   }
   worldCamera.fov=cv.fov||60; /* deep-local-114 preserved stop fov every chase frame */
-  lookAt98(worldCamera,_destOriginV); /* deep-local-155 look at vehicle/observer */
+  // Frame the actual opening fabric, without resetting the camera orbit.
+  const recovery=craftView.visualReport?.recovery,rv=craftView.state?.returnVehicle;
+  if(recovery?.count&&rv&&!craftView.cabinView){
+   const fraction=Math.min(1,Math.sqrt(Math.max(0,rv.canopy?.inflation??1))*(1-(rv.canopyCollapse||0)));
+   const lift=(recovery.count===4?26:9)*fraction;
+   const target=_poseLook.copy(_destOriginV).addScaledVector(_poseUp,lift);
+   worldCamera.position.sub(_destOriginV).multiplyScalar(1+lift*.074).add(target);
+   lookAt98(worldCamera,target);
+  }else lookAt98(worldCamera,_destOriginV); /* deep-local-155 look at vehicle/observer */
  }
  if(cabinView){
   const eye=destinationReturnModel.cabinCamera,mode=craftView?.cabinMode||'cabin';
@@ -10422,7 +10407,7 @@ function startPhysicalTransfer(to,opts={}){
       * unverified in the label. No teleport: state.p/v already
       * bisected to the actual contact point above. */
      if(state.returnVehicle){const _rv=state.returnVehicle;
-      _rv.surfaceContact=true;_rv.contactSpeedMps=contactSpeed;
+      _rv.surfaceContact=true;_rv.contactSpeedMps=contactSpeed;_rv.impactVerticalMps=Math.abs(vertical);
       _rv.contactLowSpeed=low;
       _rv.waterContact=!!(low&&f.to==='earth'&&c.terrainM===0);
       if(state.air)state.air={...state.air,h:0,speed:0,q:0,heat:0,
@@ -10490,7 +10475,28 @@ function startPhysicalTransfer(to,opts={}){
   if(rv&&kitCtl.dataset.builtFor!=='return'&&!f.stop){kitCtl.dataset.builtFor='return';kitCtl.replaceChildren();kitCtl.style.display='flex';const status=document.createElement('span');status.id='dragonKitCommandStatus';status.style.flexBasis='100%';status.textContent='';kitCtl.append(status);for(const [action,label] of [['chutes-auto','AUTO ✓'],['chutes-manual','MANUAL'],['drogue','Deploy chutes'],['vent-propellant','Vent excess propellant'],['vent-hold','Hold venting'],['vent-auto','Auto venting']]){const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.dataset.action=action;btn.onclick=()=>{const ff=S.flight.physicalTransfer;if(!ff||ff.stop)return;const ok=P.commandDragonReturn(ff.state,action);status.textContent=ok?label+' · accepted'+((action==='drogue'||action==='main')?' — deploys when speed/pressure enter the envelope':action.startsWith('vent')&&ff.state.returnVehicle?.entryMassWarning?' — '+ff.state.returnVehicle.entryMassWarning:''):label+(action.startsWith('vent')?' · not accepted — too late to vent or return vehicle failed':' · not yet — descending flight required');status.style.fontWeight='700';};kitCtl.append(btn);}} /* chute anytime: controls appear when returnVehicle is created mid-flight */
   if(rv)_woc(step._bankReadout||(step._bankReadout=document.getElementById('physicalBankReadout')), /* batch190 */(rv.bankRad*180/Math.PI).toFixed(0)+'° actual');
   if(f.stop||performance.now()-(f._txtAt||0)>=250){f._txtAt=performance.now();_woc(txt,f.stop||((state.propulsion&&!f.deorbit?physicalGuidanceLabel(f):f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near ')+R.BODIES[f.to].name:f.coasting?'Coasting near '+R.BODIES[f.to].name:limit===0?'Free fall toward '+R.BODIES[f.to].name:'Physical transfer to '+R.BODIES[f.to].name)+truth+' · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(rv?' · '+(rv.kitAttached?'kit attached · ':'')+Math.round(rv.massKg||P.dragonReturn.massKg)+' kg · '+rv.phase+' · peak '+rv.peakG.toFixed(2)+' g'+(air?.id==='earth'?' · heat '+(air.heat/1000).toFixed(1)+' kW/m² · shield '+Math.round(rv.shieldRemaining*100)+'% · '+Math.round(rv.temperatureK)+' K proxy':''):'')+(lander?' · '+(lander.vehicle==='dragon-x'?'Dragon X V61 · legs '+Math.round((lander.legFraction||0)*100)+'% · '+(lander.tps?.phase||'protected')+' · TPS '+Math.round((lander.tps?.shieldRemaining??1)*100)+'%':'generic lander')+' '+lander.phase+' · fuel '+Math.round(lander.fuelKg)+' kg · thrust '+(lander.thrustN/1000).toFixed(1)+' kN'+(lander.windowAborted?' · '+lander.windowAborted:'')+(lander.phase==='plane-change'?' · remaining plane error '+((lander.planeErrorRad||0)/D2R).toFixed(2)+'°':lander.phase==='await-window'?' · departure in '+Math.ceil(Math.max(0,lander.departureWaitS-state.elapsed))+' s · preview miss '+fmtKm(f.landingPlan.estimatedMissM/1000):lander.targetErrorM!=null?' · target '+fmtKm(lander.targetErrorM/1000)+' · '+lander.targetStatus:''):'')+' · time ×'+f.appliedWarp.toFixed(0)));} /* batch66 descriptive status 4 Hz, clock/counters live */
-  if(qaBudget===undefined&&performance.now()-(f._audioAt||0)>=100){f._audioAt=performance.now();try{_transferAudioSource.thrustN=state.propulsion?.actualThrustN||0;_transferAudioSource.altM=ref?ref.altitudeM:0;_transferAudioSource.qPa=air?.q||0;lcAudioFrame(launchState,_transferAudioSources,state.elapsed);}catch(e){}}
+  if(qaBudget===undefined&&lcSoundOn&&lcAudioEngine){
+   var _ta=_transferAudioSource,_ph=rv?.phase;
+   _ta.body=air?.id||ref?.id||f.to||'earth';
+   _ta.thrustN=(state.propulsion?.actualThrustN||0)+(lander?.thrustN||0);
+   _ta.altM=air?.h??ref?.altitudeM??0;_ta.qPa=air?.q||0;_ta.heatWm2=air?.heat||0;
+   _ta.cabinRefThrustN=state.propulsion?.spacecraft==='crew-dragon'&&!lander?1600:0;
+   _ta.water=rv?.waterContact ? .65+.24*Math.sin((rv.contactAgeS||0)*1.9) : 0;
+   lcCapsuleEvents(f,state.propulsion,_ta,rv?.failure||lander?.tps?.failure);
+   if(rv){
+    if(rv.trunkJettisoned&&!f._heardTrunk){f._heardTrunk=true;lcThump('trunk-sep',_ta.altM,0,0,_ta.body);}
+    if(f._audioKit&&!rv.kitAttached)lcThump('kit-sep',_ta.altM,0,0,_ta.body);
+    f._audioKit=rv.kitAttached;
+    if(_ph!==f._audioPhase){
+     if(_ph==='drogue'||_ph==='main')lcThump(_ph,_ta.altM,0,0,_ta.body);
+     f._audioPhase=_ph;
+    }
+    if(rv.surfaceContact&&!f._splashHeard){
+     f._splashHeard=true;lcThump(rv.waterContact?'splashdown':'touchdown',0,0,0,_ta.body,(rv.impactVerticalMps??8)/8);
+    }
+   }
+   lcAudioFrame(launchState,_transferAudioSources,state.elapsed);
+  }
   if(qaBudget===undefined)queueTravelStep(step);
  }
  if(new URLSearchParams(location.search).has('destinationqa'))window.UniversePhysicalAdvance=function(seconds){
@@ -12241,21 +12247,29 @@ function lcAudioStart(){
   * audio read in app.js is guarded until it lands. Load failure =
   * silence, never a blocked flight. */
  if(!window.UniverseAudio){
-  if(!lcAudioLoading){lcAudioLoading=true;
+  if(!lcAudioLoading){
+   // Preserve user activation across the lazy script fetch, including iOS.
+   const C=window.AudioContext||window.webkitAudioContext;
+   try{if(C&&!lcAudioStart.context)lcAudioStart.context=new C();}catch(e){}lcAudioLoading=true;
    var sc=document.createElement('script');
    try{sc.src=UniverseBuild.versionedUrl('universe-audio.js',location.href).href;}catch(e){lcAudioLoading=false;return;}
-   sc.onload=function(){lcAudioLoading=false;lcAudioStart()};
-   sc.onerror=function(){lcAudioLoading=false};
+   sc.onload=function(){lcAudioLoading=false;if(lcSoundOn&&(S.flight.launchActive||S.flight.physicalTransfer))lcAudioStart();else lcAudioRelease();};
+   sc.onerror=function(){lcAudioLoading=false;lcAudioRelease();};
    document.head.appendChild(sc);}
   return;
  }
  try{
-  if(!lcAudioEngine)lcAudioEngine=UniverseAudio.createEngine();
-  lcAudioEngine.start();   // creates on first gesture; resumes iOS
+  if(!lcAudioEngine){
+   const pending=lcAudioStart.context;lcAudioStart.context=null;
+   lcAudioEngine=UniverseAudio.createEngine(pending?{audioContextFactory:()=>pending}:undefined);
+  }
+  if(!lcAudioEngine.start())lcAudioEngine=null;   // retry on a subsequent gesture
  }catch(e){lcAudioEngine=null}
 }
 function lcAudioStop(){if(lcAudioEngine){lcAudioEngine.silence();lcAudioEngine.suspend()}}
-function lcAudioRelease(){if(lcAudioEngine){lcAudioEngine.release();lcAudioEngine=null}}
+function lcAudioRelease(){
+ if(lcAudioStart.context){lcAudioStart.context.close().catch(()=>{});lcAudioStart.context=null;}
+ if(lcAudioEngine){lcAudioEngine.release();lcAudioEngine=null}}
 function lcAudioWarp(){
  if(S.clock.paused)return 0;
  var eff=launchClockEffective&&launchClockEffective.rate;
@@ -12269,20 +12283,36 @@ function lcAudioWarp(){
  * nothing; lcBoomCheck consumes .kind before lcThump re-fills it. */
 var _lcAudioListener={kind:'ground',key:'ground'};
 function lcAudioListener(st){
+ var f=S.flight.physicalTransfer;
+ if(f){
+  _lcAudioListener.kind=f.cabinView?'cabin':'external';
+  _lcAudioListener.key=f.cabinView?'cabin':'external:transfer';
+  return _lcAudioListener;
+ }
  var mode=window.UniverseLaunchCam&&UniverseLaunchCam.mode?UniverseLaunchCam.mode():'ground';
  if(window.UniverseLaunchCam&&UniverseLaunchCam.CABIN_VIEWS.includes(mode)){_lcAudioListener.kind='cabin';_lcAudioListener.key='cabin';}
  else if(mode==='ground'){_lcAudioListener.kind='ground';_lcAudioListener.key='ground';}
  else{_lcAudioListener.kind='external';_lcAudioListener.key='external:'+mode;}
  return _lcAudioListener;
 }
-function lcAudioDistance(st,listener,altM,downrangeM){
- if(listener.kind==='cabin')return 30;
+function lcAudioDistance(st,listener,altM,downrangeM,separationM,point){
+ var _sep=Math.max(0,separationM||0);
+ if(listener.kind==='cabin')return 30+_sep;
+ if(point&&typeof worldCamera!=='undefined')return Math.max(1,worldCamera.position.distanceTo(point));
  if(listener.kind==='external'){
-  var d=st&&st.trackPos&&typeof worldCamera!=='undefined'?worldCamera.position.distanceTo(st.trackPos):300;
-  return Math.max(10,d);
+  var target=S.flight.physicalTransfer?_destOriginV:st?.trackPos;
+  var d=target&&typeof worldCamera!=='undefined'?worldCamera.position.distanceTo(target):300;
+  return Math.max(1,Math.hypot(d,_sep));
  }
  var L=lcSurf(),scenePad=L&&L.padPos&&typeof worldCamera!=='undefined'?worldCamera.position.distanceTo(L.padPos):55;
- return Math.hypot(Math.max(0,altM||0),Math.max(0,downrangeM||0),scenePad);
+ return Math.hypot(altM||0,downrangeM||0,scenePad);
+}
+function lcAudioNode(L,key){
+ if(!L||S.flight.physicalTransfer)return null;
+ if(key==='booster'||(key==='main'&&!launchState?.sep))return L.s1;
+ if(key==='side-left')return L.heavyAnchors?.[key]||L.s1Left;
+ if(key==='side-right')return L.heavyAnchors?.[key]||L.s1Right;
+ return L.s2;
 }
 function lcAudioRangeRate(st,key,rangeM,simT){
  if(!st)return 0;
@@ -12307,21 +12337,44 @@ var _lcAudioMapped=[];
 var _lcAudioInput={body:'earth',listener:'ground',warp:1,pan:0,listenerAltM:0,sources:_lcAudioMapped};
 var _lcAudioParams={};
 function lcAudioFrame(st,sources,simT){
- if(!lcAudioEngine||!lcSoundOn||!window.UniverseAudio)return;
+ if(!lcAudioEngine||!lcSoundOn||!window.UniverseAudio||document.hidden)return;
  var _now=performance.now();if(_now-(lcAudioFrame._at||0)<50)return;lcAudioFrame._at=_now; /* batch197 20Hz audio */
  var listener=lcAudioListener(st);
  lcAudioEngine.setListenerKey(listener.key);
  var _srcs=sources||[],_n=_srcs.length;
  _lcAudioMapped.length=_n;
+ var L=lcSurf(),focus=listener.key.slice(9),follow=focus==='booster'?'booster':focus;
+ var tracked=_srcs.find(s=>s.key===follow)||_srcs[0];
+ var bearing=listener.kind==='cabin'?null:(lcAudioFrame._point??=new THREE.Vector3());
+ var axis=lcAudioFrame._axis??=new THREE.Vector3(),maxPower=0,sourcePan=null;
  for(var _i=0;_i<_n;_i++){var src=_srcs[_i];
-  var dist=lcAudioDistance(st,listener,src.altM,src.downrangeM);
+  var node=lcAudioNode(L,src.key),point=null,shadow=0;
+  if(bearing&&node){
+   // Before separation s1 sits below a moving stack parent.
+   point=getWorldPosition98(node,bearing);
+   axis.set(0,1,0).transformDirection(node.matrixWorld);
+   if(src.key!=='capsule')point.addScaledVector(axis,-2);
+  }else if(bearing&&S.flight.physicalTransfer)point=bearing.copy(_destOriginV);
+  var dist=lcAudioDistance(st,listener,src.altM,src.downrangeM,src.separationM,point);
+  if(point){
+   point.sub(worldCamera.position).normalize();
+   if(node)shadow=Math.min(1,Math.max(0,(-axis.dot(point)-.68)/.32));
+   var power=(src.thrustN||src.heatWm2||src.qPa||1)/(dist*dist);
+   if(power>maxPower){
+    maxPower=power;sourcePan=point.dot(axis.set(1,0,0).applyQuaternion(worldCamera.quaternion));
+   }
+  }
   var slot=_lcAudioMapped[_i]||(_lcAudioMapped[_i]={thrustN:0,altM:0,distanceM:0,qPa:0,rangeRateMs:0});
   slot.thrustN=src.thrustN;slot.altM=src.altM;slot.distanceM=dist;slot.qPa=src.qPa||0;
-  slot.rangeRateMs=listener.kind==='ground'?lcAudioRangeRate(st,src.key,dist,simT):0;
+  slot.body=src.body||'earth';slot.heatWm2=src.heatWm2||0;slot.water=src.water||0;
+  slot.cabinRefThrustN=src.cabinRefThrustN;slot.cabinGainAtRef=src.cabinGainAtRef;
+  slot.separationM=src.separationM||0;slot.occlusion=shadow;slot.local=src===tracked;slot.detached=src!==tracked;
+  slot.listenerAltM=listener.kind==='ground'?Math.max(0,worldCamera.position.y||0):Math.max(0,tracked.altM||0);
+  slot.rangeRateMs=listener.kind!=='cabin'?lcAudioRangeRate(st,listener.key+src.key,dist,simT):0;
  }
  var _pan=0;try{var _tgt=st&&st.trackPos?st.trackPos:lcSurf()?.padPos;if(_tgt&&typeof worldCamera!=='undefined'){var _d=(lcAudioFrame._d??=new THREE.Vector3()).copy(_tgt).sub(worldCamera.position).normalize();var _r=(lcAudioFrame._r??=new THREE.Vector3()).set(1,0,0).applyQuaternion(worldCamera.quaternion);_pan=Math.max(-1,Math.min(1,_d.dot(_r)));}}catch(e){}
  _lcAudioInput.listener=listener.kind;_lcAudioInput.warp=lcAudioWarp();
- _lcAudioInput.pan=listener.kind==='cabin'?0:_pan;
+ _lcAudioInput.pan=listener.kind==='cabin'?0:(sourcePan??_pan);
  _lcAudioInput.listenerAltM=listener.kind==='ground'?0:(_n?_lcAudioMapped[0].altM:0);
  lcAudioEngine.update(UniverseAudio.engineParams(_lcAudioInput,_lcAudioParams));
 }
@@ -12329,8 +12382,8 @@ function lcAudioFrame(st,sources,simT){
  * same propagation model, so a separation at 70 km is silent from
  * the ground, a clunk in the cabin, and touchdown arrives late. */
 var _lcThumpInput={body:'earth',listener:'ground',warp:1,pan:0,sourceAltM:0,listenerAltM:0,distanceM:0};
-function lcThump(type,altM,downrangeM){
- if(!lcAudioEngine||!lcSoundOn||!window.UniverseAudio)return;
+function lcThump(type,altM,downrangeM,separationM=0,body='earth',strength=1,fault=false){
+ if(!lcAudioEngine||!lcSoundOn||!window.UniverseAudio||document.hidden)return;
  var st=launchState,listener=lcAudioListener(st);
  var _pan=0;try{var _tgt=st&&st.trackPos?st.trackPos:lcSurf()?.padPos;if(_tgt&&typeof worldCamera!=='undefined'){var _d=(lcThump._d??=new THREE.Vector3()).copy(_tgt).sub(worldCamera.position).normalize();var _r=(lcThump._r??=new THREE.Vector3()).set(1,0,0).applyQuaternion(worldCamera.quaternion);_pan=Math.max(-1,Math.min(1,_d.dot(_r)));}}catch(e){} /* batch127 */
  /* Tranche A: pooled event input — playEvent/eventParams read it
@@ -12342,23 +12395,38 @@ function lcThump(type,altM,downrangeM){
  _lcThumpInput.pan=listener.kind==='cabin'?0:_pan;
  _lcThumpInput.sourceAltM=Math.max(0,altM||0);
  _lcThumpInput.listenerAltM=listener.kind==='ground'?0:Math.max(0,altM||0);
- _lcThumpInput.distanceM=lcAudioDistance(st,listener,altM,downrangeM);
+ _lcThumpInput.distanceM=lcAudioDistance(st,listener,altM,downrangeM,separationM);
+ _lcThumpInput.body=body;_lcThumpInput.strength=strength;_lcThumpInput.fault=fault;
+ _lcThumpInput.detached=separationM>0;_lcThumpInput.received=type==='boom';
  lcAudioEngine.playEvent(type||'sep',_lcThumpInput);
 }
-/* Sonic boom: descending vehicle crossing Mach 1, ground ears only. */
-function lcBoomCheck(st,key,speedRelMs,altM,downrangeM,descending){
- if(!st||!window.UniverseAudio)return;
+/* Shock reception at ground ears. The vehicle can remain supersonic. */
+function lcBoomCheck(st,key,speedRelMs,altM,downrangeM,simT){
+ if(!st||!window.UniverseAudio||!lcSoundOn)return;
  var c=UniverseAudio.speedOfSoundMs('earth',Math.max(0,altM||0));
- if(!(c>0))return;
- st._boom=st._boom||{};
- if(!st._boom[key])st._boom[key]=UniverseAudio.createBoomDetector();
- if(st._boom[key].step(Math.abs(speedRelMs||0)/c,!!descending)&&lcAudioListener(st).kind==='ground')
+ var pad=lcSurf()?.padPos;
+ if(!(c>0)||!pad)return;
+ var history=(st._boom??={})[key]??={};
+ var crossRange=Math.hypot(pad.x-worldCamera.position.x,pad.z-worldCamera.position.z);
+ if(UniverseAudio.coneCrossing(history,downrangeM||0,altM+pad.y-worldCamera.position.y,
+    Math.abs(speedRelMs||0)/c,crossRange,simT)&&lcAudioListener(st).kind==='ground')
   lcThump('boom',altM,downrangeM);
+}
+function lcCapsuleEvents(memory,prop,source,fault){
+ var mask=0,force=0,ports=prop?.dracoAllocation?.ports||prop?.attitudeJet?.ports;
+ if(ports)for(var p of ports)if(p.actualThrustN>0&&!p.abort&&!p.detached&&!p.destroyed){
+  mask|=1<<p.index;force+=p.actualThrustN;
+ }
+ if(mask&~memory.audioMask)lcThump('draco-puff',source.altM,0,0,source.body,Math.sqrt(force/1600));
+ memory.audioMask=mask;
+ if(!source.thrustN&&force)source.thrustN=force;
+ if(fault&&!memory.audioFault)lcThump('alarm',source.altM,0,0,source.body,1,true);
+ memory.audioFault=!!fault;
 }
 document.addEventListener('visibilitychange',function(){
  if(!lcAudioEngine)return;
  if(document.hidden)lcAudioEngine.suspend();
- else if(lcSoundOn&&S.flight.launchActive)lcAudioEngine.resume();
+ else if(lcSoundOn&&(S.flight.launchActive||S.flight.physicalTransfer))lcAudioEngine.resume();
 });
 /*@/world*/
 
@@ -13964,10 +14032,12 @@ function _lcValue(id){var e=lcEl(id);return e?e.value:undefined;}
 var _lcDomDue=false;
 function _lcSetDom(id,v){if(!_lcDomDue)return;var e=lcEl(id);if(e&&e.textContent!==v)e.textContent=v;}
 var _EMPTY_SOURCES=[],_capsuleAudio=[null];
-function _audioSource(st,i,key,thrustN,altM,downrangeM,qPa){
+function _audioSource(st,i,key,thrustN,altM,downrangeM,qPa,data){
  var slots=st._audioSourceSlots||(st._audioSourceSlots=[]);
  var o=slots[i]||(slots[i]={});
  o.key=key;o.thrustN=thrustN;o.altM=altM;o.downrangeM=downrangeM;o.qPa=qPa;
+ o.heatWm2=data?.heatWm2;o.cabinRefThrustN=data?.cabinRefThrustN;o.cabinGainAtRef=data?.cabinGainAtRef;
+ o.separationM=data?.separationM;o.water=data?.water;
  return o;}
 var _lcNose=null,_lcEast=null,_lcQuat=null,_lcSitePos=null;
 /*178 ground auto-track*/
@@ -14091,7 +14161,12 @@ function updateLaunch(dt){
         from the booster: a booster view would frame the wrong ship
         while Dragon flies away invisible. */
      lcEnsureFollowCamera(st,true);}
-    if(window.UniverseAudio&&UniverseAudio.EVENT_PEAK[ev.type]!==undefined&&ev.type!=='sep'&&ev.type!=='side-booster-separation')lcThump(ev.type,ev.altitude,(ev.type==='touchdown'||ev.type==='boostback'||ev.type==='entryburn'||ev.type==='landingburn')?snap.booster.downrangeM:snap.downrangeM);
+    if(window.UniverseAudio&&UniverseAudio.EVENT_PEAK[ev.type]!==undefined&&ev.type!=='sep'&&ev.type!=='side-booster-separation'&&ev.type!=='centre-meco'&&ev.type!=='centre-separation'&&ev.type!=='dragon-escape'){
+     const recovery=['touchdown','boostback','entryburn','landingburn'].includes(ev.type);
+     const source=recovery?(snap.cores?.find(c=>c.id===ev.core)||snap.booster):snap;
+     const separation=recovery?Math.hypot(snap.altitude-source.altitude,snap.downrangeM-source.downrangeM):0;
+     lcThump(ev.type,ev.altitude,source.downrangeM,separation);
+    }
     if(ev.type==='touchdown'){var _coreName=window.UniverseHeavy&&ev.core?UniverseHeavy.coreLabel(ev.core):'Booster';var _siteName=ev.core==='side-left'?'LZ-1':ev.core==='side-right'?'LZ-2':(st.vehicle==='falcon-heavy'?'the droneship':'the landing zone');if(!ev.core||ev.core==='centre')L.s1.userData.legs.forEach(function(lg){lg.visible=true});lcSetPhase(ev.success?(ev.contact?.targeted===false?_coreName+' low-speed contact — safety unverified':_coreName+' on '+_siteName+' — safety unverified'):_coreName+' touchdown — outside limits');lcSetMsg(_coreName+' · '+(ev.contact?.targeted===false?'Untargeted contact':'Landing error '+Math.abs(ev.downrangeErrorM).toFixed(2)+' m')+' · touchdown '+ev.touchdownSpeed.toFixed(2)+' m/s · '+(ev.contact?.terrainElevationM!=null?'coarse elevation '+Math.round(ev.contact.terrainElevationM)+' m':'reference sphere')+' · surface type and safety unverified'+(ev.contact?.stability?' · tilt '+ev.contact.stability.tiltDeg.toFixed(1)+'° · lateral '+ev.contact.stability.lateralSpeedMps.toFixed(1)+' m/s · '+ev.contact.stability.status:'')+(ev.contact?.footLoads?.legs?' · modeled peak leg load '+Math.round(Math.max(...ev.contact.footLoads.legs.map(x=>x.peakNormalLoadN))/1000)+' kN · '+ev.contact.footLoads.status:''));}
    }
    var b=snap.booster;
@@ -14109,12 +14184,18 @@ function updateLaunch(dt){
     * (snap.actualThrustN already carries the whole stack). */
    var _as=st._audioSources||(st._audioSources=[]);_as.length=0;
    _as.push(_audioSource(st,0,'main',snap.actualThrustN||0,snap.altitude,snap.downrangeM,snap.q||0));
-   if(st.sideSep&&Array.isArray(snap.cores))for(var _ac of snap.cores)if(_ac.id!=='centre'){/* deep-local-159 audio thrust from spine component states (ambient/health/feed included), not throttle x engines x re-typed rating */var _at=window.UniverseSpine?UniverseSpine.assemblyThrustN(snap.components&&(_ac.id==='side-left'?snap.components.sideLeft:snap.components.sideRight)):null;_as.push(_audioSource(st,_as.length,_ac.id,_at!=null?_at:(_ac.throttle||0)*(_ac.enginesLit||0)*(window.UniverseSpine?UniverseSpine.CONSTANTS.merlinSeaLevelN:0),_ac.altitude,_ac.downrangeM,_ac.q||0));}
+   _as[0].thrustN=snap.phase==='dragon-escape'?(snap.escape?.thrustN||0):_as[0].thrustN;
+   if(snap.phase==='dragon-escape'){_as[0].cabinRefThrustN=568000;_as[0].cabinGainAtRef=.52;}
+   _as[0].heatWm2=snap.thermal?.heatWm2||0;
+   if(snap.failure&&!st.audioFault){lcThump('alarm',snap.altitude,snap.downrangeM,0,'earth',1,true);st.audioFault=true;}
+   if(st.sideSep&&Array.isArray(snap.cores))for(var _ac of snap.cores)if(_ac.id!=='centre'){/* deep-local-159 audio thrust from spine component states (ambient/health/feed included), not throttle x engines x re-typed rating */var _at=window.UniverseSpine?UniverseSpine.assemblyThrustN(snap.components&&(_ac.id==='side-left'?snap.components.sideLeft:snap.components.sideRight)):null;_as.push(_audioSource(st,_as.length,_ac.id,_at!=null?_at:(_ac.throttle||0)*(_ac.enginesLit||0)*(window.UniverseSpine?UniverseSpine.CONSTANTS.merlinSeaLevelN:0),_ac.altitude,_ac.downrangeM,_ac.q||0,
+    {separationM:Math.hypot(snap.altitude-_ac.altitude,snap.downrangeM-_ac.downrangeM),heatWm2:_ac.thermal?.heatWm2||0}));}
    if(st.sep){var _centreEngines=0;
     if(snap.cores)for(var _cc2 of snap.cores)if(_cc2.id==='centre'){_centreEngines=_cc2.enginesLit||0;break;}
-    var _bt=window.UniverseSpine?UniverseSpine.assemblyThrustN(snap.components&&snap.components.centre):null;_as.push(_audioSource(st,_as.length,'booster',_bt!=null?_bt:(b.throttle||0)*_centreEngines*(window.UniverseSpine?UniverseSpine.CONSTANTS.merlinSeaLevelN:0),b.altitude,b.downrangeM,b.q||0));} /* deep-local-159 spine audio thrust */
-   if(st.sep)lcBoomCheck(st,'booster',b.speedRel,b.altitude,b.downrangeM,(b.vrRel||0)<0);
-   if(st.sideSep&&Array.isArray(snap.cores))for(var _bc of snap.cores)if(_bc.id!=='centre')lcBoomCheck(st,_bc.id,_bc.speed,_bc.altitude,_bc.downrangeM,['descent','entryburn','landingburn'].includes(_bc.phase)); /* batch63 side-core booms */
+    var _bt=window.UniverseSpine?UniverseSpine.assemblyThrustN(snap.components&&snap.components.centre):null;_as.push(_audioSource(st,_as.length,'booster',_bt!=null?_bt:(b.throttle||0)*_centreEngines*(window.UniverseSpine?UniverseSpine.CONSTANTS.merlinSeaLevelN:0),b.altitude,b.downrangeM,b.q||0,
+     {separationM:Math.hypot(snap.altitude-b.altitude,snap.downrangeM-b.downrangeM),heatWm2:b.thermal?.heatWm2||0}));} /* deep-local-159 spine audio thrust */
+   if(st.sep)lcBoomCheck(st,'booster',b.speedRel,b.altitude,b.downrangeM,snap.t);
+   if(st.sideSep&&Array.isArray(snap.cores))for(var _bc of snap.cores)if(_bc.id!=='centre')lcBoomCheck(st,_bc.id,_bc.speed,_bc.altitude,_bc.downrangeM,snap.t); /* batch63 side-core booms */
    if(!st.sep){
     lcScenePos(L,snap.altitude,snap.downrangeM,L.falcon.position);
     L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
@@ -14197,7 +14278,7 @@ function updateLaunch(dt){
   }
   if(!st.handedOff&&!st.handoffStaging&&lcSeparationHandoffReady(st,st.snap)&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&S.flight.launchActive)lcContinueDragon(st);});} /* batch53/deep-local-89 single predicate */
   if(st.snap?.escape&&st.snap.phase==='dragon-coast'&&!st.returnMission&&!st.returnPreparing&&!st._escapeReturnStarted){st._escapeReturnStarted=true;lcSetPhase('Dragon escape · recovery');lcSetMsg('Abort recovery — capsule ballistic, drogues and mains deploy automatically by altitude/speed. Booster and upper stage fall separately.');queueMicrotask(()=>{if(launchState===st&&S.flight.launchActive)lcEl('lcDragonReturn')?.click();});} /* deep-local-108 real abort: no Return press needed */
-  lcAudioFrame(st,st._audioSources||_EMPTY_SOURCES,t);
+  if(!S.flight.physicalTransfer)lcAudioFrame(st,st._audioSources||_EMPTY_SOURCES,t);
   if(t>-2)lcGroundAutoTrack(st); /* deep-local-178 trackPos valid from startLaunch, so T-2 tracking holds the pad */
   } else if(st&&st.done){thrust=0;
  /* deep-local-5: handoff retry must survive mission-done — the
@@ -14212,7 +14293,7 @@ function updateLaunch(dt){
   launchTelemetry.clock='T+'+String(Math.floor(st.t/60)).padStart(2,'0')+':'+String(Math.floor(st.t%60)).padStart(2,'0');
   if(!st.handoffStaging&&lcSeparationHandoffReady(st,st.snap)&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&S.flight.launchActive)lcContinueDragon(st);});} /* deep-local-89 done retry honours the same watch predicate */
  }
- if(!st.returnMission)lcAudioFrame(st,_EMPTY_SOURCES,st.t);
+ if(!st.returnMission&&!S.flight.physicalTransfer)lcAudioFrame(st,_EMPTY_SOURCES,st.t);
  if(st.returnMission){
   if(st.snap?.escape&&st.mission&&!st.mission.done){st._escAcc=(st._escAcc||0)+launchClockStep(dt);const _escSteps=Math.min(300,Math.floor(st._escAcc/.1));if(_escSteps>0){lcMissionAdvance(st,_escSteps*.1);st._escAcc-=_escSteps*.1;}if(st.sep&&st.snap?.booster)lcSeparatedStagePose(L,st,st.snap,st.snap.booster);} /* deep-local-108 booster/upper keep falling visibly during capsule recovery; return pose below overrides capsule */
   const value=_lcValue;
@@ -14269,11 +14350,15 @@ function updateLaunch(dt){
   const geo=_domDue?rs.contact?.projectedGeography:null;const surfaceLabel=!_domDue?'':rs.contact?' · '+(geo?'Projected '+geo.latitudeDeg.toFixed(3)+'°, '+geo.longitudeDeg.toFixed(3)+'° · ':'')+(rs.contact.terrainElevationM===null?'reference sphere; no terrain sample':'coarse elevation '+Math.round(rs.contact.terrainElevationM)+' m')+' · '+(rs.contact.surfaceClass?.kind||'unknown surface')+' · safety unverified'+(rs.contact.waterEntry?' · modeled peak water force '+Math.round(rs.contact.waterEntry.peakWaterForceN/1000)+' kN':'' ):'';
   set('lcReturnStatus',status+surfaceLabel+((rs.weather?.source==='synthetic weather'||rs.weather?.source==='archived forecast profile'||rs.weather?.source==='archived radiosonde profile')?' · '+rs.weather.source+' wind '+Math.hypot(rs.weather.eastMps,rs.weather.northMps).toFixed(1)+' m/s · density ×'+rs.weather.densityMultiplier.toFixed(3):'')+(rs.waterMotion?' · immersion '+rs.waterMotion.finalImmersionM.toFixed(2)+' m · water drift '+rs.waterMotion.horizontalDisplacementM.toFixed(2)+' m · '+rs.waterMotion.status+(rs.waterMotion.ocean?' · synthetic sea Δh '+rs.waterMotion.ocean.heightM.toFixed(2)+' m · current '+Math.hypot(rs.waterMotion.ocean.currentEastMps,rs.waterMotion.ocean.currentNorthMps).toFixed(2)+' m/s':'')+(rs.waterMotion.flotation?.equilibriumDraftM!=null?' · modeled draft '+rs.waterMotion.flotation.equilibriumDraftM.toFixed(2)+' m · modeled GM '+rs.waterMotion.flotation.metacentricHeightM.toFixed(2)+' m':' · no modeled positive freeboard equilibrium'):'')); if(st.returnPhaseShown!==rs.phase){st.returnPhaseShown=rs.phase; lcSetPhase('Return — '+rs.phase);} if(_domDue)lcSetMsg(status+(rs.failure?' · '+rs.failure:'')+' · '+rate+'× playback');
   const request=_domDue?lcEl('lcChuteRequest'):null;if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
-  _capsuleAudio[0]=_audioSource(st,0,'capsule',rs.propulsion?rs.propulsion.actualThrustN||0:0,rs.altitude,0,rs.q||0);lcAudioFrame(st,rs.done?_EMPTY_SOURCES:_capsuleAudio,rs.t);
-  lcBoomCheck(st,'capsule',rs.speedRel,rs.altitude,0,(rs.radialSpeed||0)<0);
+  _capsuleAudio[0]=_audioSource(st,0,'capsule',rs.propulsion?rs.propulsion.actualThrustN||0:0,rs.altitude,rs.downrangeM||0,rs.q||0,
+   {heatWm2:rs.heatWm2||0,cabinRefThrustN:1600,water:rs.contact?.waterEntry ? .65+.25*Math.sin(rs.t*1.9) : 0});
+  lcCapsuleEvents(st,rs.propulsion,_capsuleAudio[0],rs.failure);
+  if(rs.trunkJettisoned&&!st._heardTrunk){st._heardTrunk=true;lcThump('trunk-sep',rs.altitude,rs.downrangeM||0);}
+  lcAudioFrame(st,rs.done&&!rs.contact?.waterEntry?_EMPTY_SOURCES:_capsuleAudio,rs.t);
+  lcBoomCheck(st,'capsule',rs.speedRel,rs.altitude,rs.downrangeM||0,rs.t);
   st._returnEvSeen=st._returnEvSeen||0;
-  if(Array.isArray(rs.events))while(st._returnEvSeen<rs.events.length){var _rev=rs.events[st._returnEvSeen++];if(_rev.type==='drogue'||_rev.type==='main'||_rev.type==='parachute-failure'||_rev.type==='thermal-breakup'||_rev.type==='structural-breakup'||_rev.type==='impact-destruction')lcThump(_rev.type,_rev.altitude,0);}
-  if(rs.contact&&!st._splashHeard){st._splashHeard=true;lcThump(rs.contact.waterEntry?'splashdown':'touchdown',0,0);}
+  if(Array.isArray(rs.events))while(st._returnEvSeen<rs.events.length){var _rev=rs.events[st._returnEvSeen++];if(['deorbit','entry','deorbit-burn-complete'].includes(_rev.type)||_rev.type==='drogue'||_rev.type==='main'||_rev.type==='parachute-failure'||_rev.type==='thermal-breakup'||_rev.type==='structural-breakup'||_rev.type==='impact-destruction')lcThump(_rev.type,_rev.altitude,0);}
+  if(rs.contact&&!st._splashHeard){st._splashHeard=true;lcThump(rs.contact.waterEntry?'splashdown':'touchdown',0,0,0,'earth',Math.abs(rs.contact.verticalMps??rs.contact.speedMps??8)/8);}
   lcCueTick(null,rs);
  }
  }
@@ -14297,14 +14382,6 @@ function updateLaunch(dt){
   * plume per recovering core, single straight MVac plume above.
   * Falcon 9 keeps the exact previous profile path. */
  var heavyPlan=(st&&st.vehicle==='falcon-heavy'&&snapLive&&window.UniverseHeavy)?UniverseHeavy.plumePlan(snapLive):null;
- if(heavyPlan&&window.UniverseHeavy&&(L.flame?.userData?.glbLoaded||L.flame?.userData?.glbFailed)){
-  /* No per-frame retry (item 12): sharing runs once when the
-   * centre assets are ready; shared sides are never revisited. */
-  for(var _pid of ['side-left','side-right']){
-   var _side=L.heavyFlames&&L.heavyFlames[_pid];
-   if(_side&&!_side.userData.heavyPlumeShared)UniverseHeavy.sharePlumeAssets(L.flame,_side,window.UniverseFlame);
-  }
- }
  /* Live flame profiles, captured once: the smoke cloud and the deluge
     below scale with them, so the smoke is fed by the fire itself. */
  /* deep-local-160 plume family drive: flame/smoke envelopes read
@@ -14335,8 +14412,8 @@ function updateLaunch(dt){
  };
  var _driveCentre=_lcPlumeDrive(snapLive?.components?.centre,bAlt);
  var _driveStage2=_lcPlumeDrive(snapLive?.components?.stage2,s2Alt);
- var _driveSideLeft=_lcPlumeDrive(snapLive?.components?.sideLeft,bAlt);
- var _driveSideRight=_lcPlumeDrive(snapLive?.components?.sideRight,bAlt);
+ var _driveSideLeft=_lcPlumeDrive(snapLive?.components?.sideLeft,heavyPlan?.cores?.['side-left']?.altitudeM??bAlt);
+ var _driveSideRight=_lcPlumeDrive(snapLive?.components?.sideRight,heavyPlan?.cores?.['side-right']?.altitudeM??bAlt);
  var flameProf1=window.UniverseFlame?UniverseFlame.flameProfile(_driveCentre?{throttle:_driveCentre.throttle,engines:_driveCentre.engines,activeNozzleIds:_driveCentre.activeNozzleIds,enginePlumes:_driveCentre.enginePlumes,ventJets:_driveCentre.ventJets,altitudeM:bAlt,windEastMps:st?.snap?.weather?.eastMps||0,windNorthMps:st?.snap?.weather?.northMps||0,gimbalDeg:snapLive?.boosterAttitude?.gimbalDeg||0,speedRelMps:(st&&st.sep?snapLive?.booster?.speedRel:snapLive?.speedRel)||0,seed:1}:heavyPlan&&heavyPlan.cores.centre?{throttle:heavyPlan.cores.centre.throttle,engines:heavyPlan.cores.centre.engines,altitudeM:heavyPlan.cores.centre.altitudeM,windEastMps:st?.snap?.weather?.eastMps||0,windNorthMps:st?.snap?.weather?.northMps||0,gimbalDeg:snapLive?.boosterAttitude?.gimbalDeg||0,speedRelMps:(st&&st.sep?snapLive?.booster?.speedRel:snapLive?.speedRel)||0,seed:1}:{throttle:thrust,engines:st&&st.sep?bEng:9,altitudeM:bAlt,windEastMps:st?.snap?.weather?.eastMps||0,windNorthMps:st?.snap?.weather?.northMps||0,gimbalDeg:snapLive?.boosterAttitude?.gimbalDeg||0,speedRelMps:(st&&st.sep?snapLive?.booster?.speedRel:snapLive?.speedRel)||0,seed:1}):{visible:false,lengthM:0,widthM:0};
  var flameProf2=window.UniverseFlame?UniverseFlame.flameProfile(_driveStage2?{throttle:_driveStage2.throttle,engines:_driveStage2.engines,activeNozzleIds:_driveStage2.activeNozzleIds,enginePlumes:_driveStage2.enginePlumes,ventJets:_driveStage2.ventJets,altitudeM:s2Alt,stage:'s2'}:heavyPlan?{throttle:heavyPlan.upper.throttle,engines:heavyPlan.upper.engines,altitudeM:s2Alt,stage:'s2'}:{throttle:thrust2,engines:1,altitudeM:s2Alt,stage:'s2'}):{visible:false,lengthM:0,widthM:0};
  window.__UniverseActiveJets=(_driveCentre?_driveCentre.engines:0)+(_driveSideLeft?_driveSideLeft.engines:0)+(_driveSideRight?_driveSideRight.engines:0)||(heavyPlan?heavyPlan.totalMerlinPlumes:(flameProf1.visible?flameProf1.engines:0)); /* batch112/160 actual firing jets */
@@ -14367,8 +14444,8 @@ function updateLaunch(dt){
   var smokeThrust=st&&st.t>=0&&!st.sep&&!st.done&&flameProf1.visible&&bAlt<600?_spineThrust:0; /* batch108 above 600 m linger decay owns pad cloud, no permanent faint disc */
   var _padEngines=_driveCentre?(_driveCentre.engines+(_driveSideLeft?_driveSideLeft.engines:0)+(_driveSideRight?_driveSideRight.engines:0)):(heavyPlan?heavyPlan.totalMerlinPlumes:9); /* deep-local-160 actual firing count */ var _smokeSunAlt=surfCache.earth?.userData.sky?.sunAlt??45; /* batch133 */
   if(L.smokeCloud)UniverseSmokeWater.updateSmokeCloud(L.smokeCloud,UniverseSmokeWater.smokeProfile({throttle:smokeThrust,engines:st&&st.sep?0:_padEngines,thrustN:_spineThrustN,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor,sunAltDeg:_smokeSunAlt,windEastMps:st?.snap?.weather?.eastMps||0,windNorthMps:st?.snap?.weather?.northMps||0}),ft,simStep,L.padPos);
-  if(L.smokeCloudLZ)UniverseSmokeWater.updateSmokeCloud(L.smokeCloudLZ,UniverseSmokeWater.smokeProfile({throttle:(st&&st.sep&&bPhase==='landingburn'&&bAlt<80&&flameProf1.visible)?thrust:0,engines:(st&&st.sep)?bEng:0,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor,sunAltDeg:_smokeSunAlt,dust:true}),ft,simStep,L.lzPos);
-  if(L.heavyDust&&snapLive?.cores)for(var _core of snapLive.cores){var _site=_core.landingSite?.name;var _cloud=_site&&L.heavyDust[_site];if(!_cloud)continue;var _origin=_site==='droneship'?L.heavyDroneship?.position:L.heavyPads?.[_site]?.position;if(!_origin)continue;UniverseSmokeWater.updateSmokeCloud(_cloud,UniverseSmokeWater.smokeProfile({throttle:(_core.phase==='landingburn'&&_core.altitude<80)?_core.throttle:0,engines:_core.enginesLit||0,altitudeM:_core.altitude,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor,sunAltDeg:_smokeSunAlt,dust:true}),ft,simStep,_origin);}
+  if(L.smokeCloudLZ)UniverseSmokeWater.updateSmokeCloud(L.smokeCloudLZ,UniverseSmokeWater.smokeProfile({throttle:(st&&st.sep&&bPhase==='landingburn'&&bAlt<80&&flameProf1.visible)?thrust:0,engines:(st&&st.sep)?bEng:0,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor,sunAltDeg:_smokeSunAlt,windEastMps:snapLive?.weather?.eastMps||0,windNorthMps:snapLive?.weather?.northMps||0,dust:true}),ft,simStep,L.lzPos);
+  if(L.heavyDust&&snapLive?.cores)for(var _core of snapLive.cores){var _site=_core.landingSite?.name;var _cloud=_site&&L.heavyDust[_site];if(!_cloud)continue;var _origin=_site==='droneship'?L.heavyDroneship?.position:L.heavyPads?.[_site]?.position;if(!_origin)continue;UniverseSmokeWater.updateSmokeCloud(_cloud,UniverseSmokeWater.smokeProfile({throttle:(_core.phase==='landingburn'&&_core.altitude<80)?_core.throttle:0,engines:_core.enginesLit||0,altitudeM:_core.altitude,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor,sunAltDeg:_smokeSunAlt,windEastMps:snapLive?.weather?.eastMps||0,windNorthMps:snapLive?.weather?.northMps||0,dust:true}),ft,simStep,_origin);}
   if(L.deluge)UniverseSmokeWater.updateDeluge(L.deluge,UniverseSmokeWater.waterProfile({throttle:padThrust,engines:st&&st.sep?0:_padEngines,thrustN:_spineThrustN,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,windEastMps:st?.snap?.weather?.eastMps||0,windNorthMps:st?.snap?.weather?.northMps||0}),ft,simStep,{x:L.padPos.x,y:L.groundDatum!=null?L.groundDatum:L.padPos.y,z:L.padPos.z});
  }
 

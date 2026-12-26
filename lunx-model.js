@@ -355,6 +355,7 @@ function physicalReturnSnapshot(s){
   relativeM:[_sep220.positionM[0]-s.p[0],_sep220.positionM[1]-s.p[1],_sep220.positionM[2]-s.p[2]]}:null;
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
   trunkJettisoned:!!r.trunkJettisoned,separatedTrunk,
+  velocity:s.v,weather:s.weather||s.air?.weather,impactVerticalMps:r.impactVerticalMps,aoaDeg:r.aoaDeg??s.air?.aoaDeg,phaseTime:r.phaseTime,
   speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:12,orientation:'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
 }
 /* realism220: cold-pose cache key must distinguish trunk attached
@@ -1453,7 +1454,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
   const coldKey=clean?coldPoseKey220(snapshot):null; /* realism220 trunk-aware cold cache */
   if(coldKey&&poseKey===coldKey)return {...visual.report(),variant,clip:clip.name,clipFraction:0,drogueFraction:0,mainFraction:0};
   poseKey=coldKey;
-  action.time=fraction*clip.duration;mixer.update(0);applyCanopyCount204(upper,snapshot); /*204*/
+  action.time=window.UniverseRecovery?0:fraction*clip.duration;mixer.update(0);applyCanopyCount204(upper,snapshot); /*204*/
   model.position.copy(initial);updateWorldMatrix98(group,true,true);visual.set(snapshot);
   localToWorld98(visual.body,center.copy(visual.capsuleCenter));worldToLocal98(group,center);model.position.sub(center);updateWorldMatrix98(group,true,true);
   return {...visual.report(),variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
@@ -1552,7 +1553,7 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   module.group.visible=!!r.kitAttached;
   const action=actions.get('V26_Parachute_compartment_and_deployment');
   const fraction=clipFractions({returnSnap:snap})['V26_Parachute_compartment_and_deployment'];
-  if(action){action.time=fraction*action.getClip().duration;mixer.update(0);}applyCanopyCount204(upper,snap); /*204*/
+  if(action){action.time=window.UniverseRecovery?0:fraction*action.getClip().duration;mixer.update(0);}applyCanopyCount204(upper,snap); /*204*/
   const report=module.pose({id:'earth',legFraction:0,thrustN:0,tps:r.kitThermal||{portFraction:0,engineInhibited:true}},{thrustN:1},true);
   return {...report,vehicle:r.kitAttached?'LUNX Dragon X V61 attached recovery':'LUNX Dragon clean capsule',kitAttached:!!r.kitAttached,clipFraction:fraction,drogueFraction:snap.drogueFraction,mainFraction:snap.mainFraction,massKg:r.massKg,shieldRemaining:r.shieldRemaining};
  }
@@ -2119,10 +2120,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
     }
    }
    /* Per-core exhaust gating, same rule as the centre booster:
-    * hidden when cold, when the live plume GLB carries the fire,
+    * hidden when cold, when the live nozzle volumes carry the exhaust,
     * and outer engines hidden on the centre-engine landing burn. */
    const state=byId[id];
-   const live=L.heavyFlames?.[id]?.userData?.isFlamePlume&&L.heavyFlames[id].userData.glbLoaded;
+   const live=L.heavyFlames?.[id]?.userData?.isFlamePlume&&!!L.heavyFlames[id].userData.gasVolume;
    const central=state?.phase==='landingburn';
    const hide=!st||st.t<0||st.done||!(state?.throttle>.02)||live;
    for(const q of heavyState.exhaustIndices){
@@ -2652,13 +2653,25 @@ window.loadLunxAsset=async function(T,L,parent,file){
   severCapReport=SD.updateCapRig(severCapRig,caps,anchors,T);
   severCapReport.caps=caps.map(c=>c.planeId);
  }
+ const wakeAxis=new T.Vector3(0,0,1),wakeDir=new T.Vector3();
  function updateAero(st){
   if(!aeroRig||!aeroDummy)return;
   const EA=window.UniverseEntryAero;let n=0;
   const put=(pos,kind,strength,width,length,turb)=>{
    if(!(strength>.02)||n>=aeroRig.capacity)return;
    aeroDummy.position.set(pos.x,pos.y,pos.z);
-   aeroDummy.quaternion.identity();
+   const airborne=kind!=='spray'&&kind!=='dust';
+   const vehicle=pos===L.s2.position?L.s2:L.s1;
+   wakeDir.set(0,airborne&&vehicle===L.s2?-1:1,0);
+   if(airborne){
+    wakeDir.applyQuaternion(vehicle.quaternion);
+    const weather=st?.snap?.weather, speed=vehicle===L.s1?st?.snap?.booster?.speedRel:st?.snap?.speedRel;
+    if(speed>1){
+     wakeDir.multiplyScalar(speed);wakeDir.x+=weather?.eastMps||0;wakeDir.z-=weather?.northMps||0;
+     wakeDir.normalize();
+    }
+   }
+   aeroDummy.quaternion.setFromUnitVectors(wakeAxis,wakeDir);
    aeroDummy.scale.set(Math.max(.1,width),Math.max(.1,width),Math.max(.1,length));
    aeroDummy.updateMatrix();aeroRig.mesh.setMatrixAt(n,aeroDummy.matrix);
    EA.packInstance(aeroRig,n,{kind,strength,turbulence:turb,seed:n*.37});n++;};
@@ -2672,7 +2685,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const core=ea?.byAssembly?.centre;
   if(core?.visible&&snap?.booster?.phase!=='attached')put(L.s1.position,'plasma',core.shockGlow,3.4,core.wakeLengthM,.8);
   if(st?.returnSnap){const sp=splashState(st.returnSnap);
-   if(sp.spray?.active)put(L.s2.position,'spray',sp.spray.crownStrength,sp.spray.radiusM*.5,Math.max(2,sp.spray.sprayHeightM),.6);
+   if(!window.UniverseRecovery&&sp.spray?.active)put(L.s2.position,'spray',sp.spray.crownStrength,sp.spray.radiusM*.5,Math.max(2,sp.spray.sprayHeightM),.6);
    if(sp.dust?.active)put(L.s2.position,'dust',sp.dust.debrisCue,sp.dust.dustRadiusM*.5,Math.max(2,sp.dust.dustRadiusM*.4),.7);}
   EA.finishRig(aeroRig,n,st?.t??st?.returnSnap?.t??0);
   aeroReport={instances:n,vapourCone:ea?.vapourCone||null,
@@ -2816,10 +2829,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(!st&&splashRing)splashRing.visible=false;
   const fractions=clipFractions(st);
   let poseChanged=false;
-  for(const name of MISSION_CLIPS)if(pose(name,fractions[name]))poseChanged=true;
+  for(const name of MISSION_CLIPS){
+   // Authoring demonstrations are available to preview only.
+   const procedural=/Ignition_And_Exhaust|Baked_water|Water_visibility|Parachute_compartment/.test(name);
+   if(pose(name,procedural?0:fractions[name]))poseChanged=true;
+  }
   if(poseChanged){mixer.update(0);mixerEvaluations++;}else mixerSkipped++;
   const central=st?.sep&&st?.snap?.booster?.phase==='landingburn';
-  const liveExhaust=L.flame?.userData?.isFlamePlume&&L.flame.userData.glbLoaded;
+  const liveExhaust=L.flame?.userData?.isFlamePlume&&!!L.flame.userData.gasVolume;
   for(const q of exhaustNodes){const _eng=st?.snap?.components?.center?.components?.find(c=>c.id==='merlin-'+q.engine);const _dead=_eng&&(_eng.shutdown||_eng.destroyed||_eng.detached||_eng.actualThrottle<=0);if(!st||st.t<0||st.done||!(st.sep?st.snap?.booster?.throttle>.02:st.snap?.throttle>.02)||liveExhaust||(central&&q.engine!==1)||_dead){q.prior=q.o.visible;q.o.visible=false;}} /*153 per-Merlin fire*/
   landingExhaustReport={landingBurn:!!central,centerEngine:1,matchedNodes:exhaustNodes.length,outerNodesHidden:central?exhaustNodes.filter(q=>q.engine!==1&&!q.o.visible).length:0};
   /* Physics driver wins over any clip root motion (see header). */
@@ -2841,7 +2858,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
   if(st&&st.returnSnap){
    var sp=splashState(st.returnSnap);
-   if(sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
+   if(!window.UniverseRecovery&&sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
   }
   updateAero(st); /*161*/
   applyComponentSummaries(st?.snap?.components||st?.returnSnap?.components||st?.physicalState?.componentSummaries||null);
@@ -2898,7 +2915,7 @@ function flownPose(state){
  const coldKey=clean?coldPoseKey220(snapshot):null; /* realism220 trunk-aware cold cache */
  if(coldKey&&flownPoseKey===coldKey)return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
  flownPoseKey=coldKey;
- if(flownClip){flownClip.enabled=true;flownClip.play();flownClip.paused=true;flownClip.time=fraction*flownClip.getClip().duration;mixer.update(0);}
+ if(flownClip){flownClip.enabled=true;flownClip.play();flownClip.paused=true;flownClip.time=window.UniverseRecovery?0:fraction*flownClip.getClip().duration;mixer.update(0);}
  upper.position.copy(flownBase);updateWorldMatrix98(flownGroup,true,true);applyComponentSummaries(snapshot.components);applyCanopyCount204(upper,snapshot); /*204*/updateCutaway({returnSnap:snapshot,physicalState:state}); /*162*/ returnVisual.set(snapshot);returnVisual.draco?.update(Object.assign({},state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion)||{ports:[]},{ventRateKgS:(state.elapsed||0)<=(state.propulsion?.ventUntilElapsed||-1)?(state.propulsion?.ventRateKgS||0):0}),state.elapsed||0); /* deep-local-160 vent jet */
  localToWorld98(returnVisual.body,flownCenter.copy(returnVisual.capsuleCenter));worldToLocal98(flownGroup,flownCenter);upper.position.sub(flownCenter);updateWorldMatrix98(flownGroup,true,true);
  return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};

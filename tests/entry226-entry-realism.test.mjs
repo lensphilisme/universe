@@ -26,8 +26,8 @@ test('fault 1: shield emissive radial centre-hot/rim-cool + grain, halo cut',()=
  assert.match(rv,/mix\(vec3\(2\.05,0\.72,0\.16\),vec3\(0\.74,0\.20,0\.025\),smoothstep\(0\.0,1\.0,drRad\)\)/);
  assert.match(rv,/\(0\.82\+0\.36\*drGrain\)\*uDragonGlow\*uDragonGlow/);
  assert.doesNotMatch(rv,/vec3\(1\.65,0\.40,0\.045\)\*uDragonGlow/,'flat disc gone');
- assert.match(rv,/halo\.material\.opacity=\.25\*Math\.pow\(k,1\.4\)/,'halo opacity <=.25');
- assert.match(rv,/const base=Math\.max\(1,r\)\*2\.62/,'halo max scale ~3.2r');
+ assert.doesNotMatch(rv,/entryFire198|fire198\.halo/,'no additive halo');
+ assert.match(rv,/smoothstep\(-\.165,-\.095,worldY\)/,'bow stays close to shield as wake lengthens');
  assert.doesNotMatch(rv,/\.62\*Math\.pow\(k,1\.4\)|max\(1,r\)\*5\.4/);
 });
 

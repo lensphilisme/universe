@@ -430,7 +430,7 @@ function attach(T,upper){
  // Ray-integrated emissive gas, not a painted shock surface. Coordinates
  // are capsule-local so the same field follows the actual animated vehicle.
  // The analytical density and interior exclusion remain visual proxies.
- const volumeQuality={value:48};
+ const volumeQuality={value:48},flowState={value:new T.Vector3()};
  /* entry226 fault 2: physics wake length (entryState.wakeLengthM)
   * drives the capsule plasma wake. Default = authored tail
   * 2.87*height, so scale 1 until a snapshot says otherwise. */
@@ -440,7 +440,7 @@ function attach(T,upper){
   volumeGeometry=new T.BoxGeometry(3.6*r,3.45*height,3.6*r);volumeGeometry.translate(0,1.225*height,0);
   volumeMaterial=new T.ShaderMaterial({
    transparent:true,depthWrite:false,side:T.BackSide,blending:T.NormalBlending,toneMapped:false, /*batch45*/
-   uniforms:{strength:u.glow,enthalpy:u.enthalpy,clock,sampleCount:volumeQuality,wakeLengthM:wakeLengthU,dimensions:{value:new T.Vector3(r,height,r)}},
+   uniforms:{strength:u.glow,enthalpy:u.enthalpy,clock,flowState,sampleCount:volumeQuality,wakeLengthM:wakeLengthU,dimensions:{value:new T.Vector3(r,height,r)}},
    vertexShader:`varying vec3 vPoint,vEye;uniform vec3 dimensions;
 #include <common>
 #include <logdepthbuf_pars_vertex>
@@ -448,7 +448,7 @@ void main(){vPoint=position/dimensions;vEye=(inverse(modelMatrix)*vec4(cameraPos
 gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 #include <logdepthbuf_vertex>
 }`,
-   fragmentShader:`varying vec3 vPoint,vEye;uniform float strength,clock,sampleCount,enthalpy,wakeLengthM;uniform vec3 dimensions;
+   fragmentShader:`varying vec3 vPoint,vEye;uniform float strength,clock,sampleCount,enthalpy,wakeLengthM;uniform vec3 dimensions,flowState;
 #include <common>
 #include <logdepthbuf_pars_fragment>
 float gasHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
@@ -467,17 +467,28 @@ void main(){
  for(int i=0;i<64;i++){
   if(float(i)>=sampleCount||trans<.008)break;
   vec3 p=vEye+dir*(t0+(float(i)+.5)*ds);
-  float y=p.y,rad=length(p.xz);
+  // Wake elongation must never stretch the bow shock through the shield.
+  float stretch=clamp(wakeLengthM/(2.87*dimensions.y),.35,2.2);
+  float worldY=p.y*stretch;
+  float y=mix(worldY,p.y,smoothstep(.26,1.7,worldY));
+  if(worldY<-.17)continue;
+  p.y=worldY;
+  float rad=length(p.xz);
+  float damage=flowState.x,wake=flowState.y;
+  float trail=smoothstep(.15,2.1,y);
+  vec2 edgeFlow=p.xz+vec2(flowState.z,.0)*trail;
   // Approximate solid interior prevents rear-side gas glowing through the
   // heat shield. The actual capsule remains the separately depth-tested mesh.
   float bodyR=mix(.94,.25,smoothstep(.08,1.,y));
   if(y>.015&&y<.98&&rad<bodyR)break;
-  float axial=clamp((y-.12)/.48,-1.,0.);float cap=sqrt(max(0.,1.-axial*axial));
-  float shockR=mix(1.29,.36,smoothstep(.20,2.70,y))*cap;
+  rad=length(edgeFlow);
+  float axial=clamp((y-.05)/.205,-1.,0.);float cap=sqrt(max(0.,1.-axial*axial));
+  float shockR=mix(1.15+.09*strength,.26+.22*damage,smoothstep(.18,1.8+.94*wake,y))*cap;
   float flow=gasNoise(p*vec3(5.,3.,5.)-vec3(0.,clock*2.3,0.));
   float detail=gasNoise(p*vec3(11.,6.,11.)-vec3(0.,clock*4.2,0.));
-  float edge=shockR+(.09+.07*smoothstep(.3,2.,y))*(flow-.5);
-  float sigma=.12+.20*smoothstep(.2,2.5,y);
+  float ribbons=gasNoise(vec3(edgeFlow*26.,y*7.-clock*6.)+detail*2.);
+  float edge=shockR+(.08+(.29+.18*damage)*trail)*(flow-.5)+.09*(ribbons-.5);
+  float sigma=.089+.18*trail;
   float q=(rad-edge)/sigma;
   float layer=exp(-q*q*.65);
   // Populate the post-shock gas between the hot outer edge and the
@@ -489,38 +500,74 @@ void main(){
    * wake decays slower inside the Y-stretched volume (set());
    * wakeLengthM=2.87*height reproduces the authored .9 decay. */
   float tail=exp(-max(0.,y)*.9*2.87*dimensions.y/max(1.,wakeLengthM))*(1.-smoothstep(2.05,2.87,y))*smoothstep(-.42,-.23,y);
-  float bow=exp(-pow(abs(y+.15)/.28,2.));
-  float bowFill=bow*exp(-rad*rad*1.15)*smoothstep(-.43,-.20,y)*(1.-smoothstep(-.05,.12,y));
-  float turbulence=mix(.16,1.65,smoothstep(.16,.83,flow*.65+detail*.35));
-  float density=(layer*tail*.58+fill*tail*.46+wakeCore*tail*.32+bowFill*.9)*turbulence;
-  float opacity=1.-exp(-max(0.,density)*strength*strength*4.4*opticalStep);
-  vec3 hot=mix(vec3(1.,.06,.008),vec3(1.,.43,.06),clamp(bow*.65+flow*.34,0.,1.));
-  hot=mix(hot,vec3(1.,.78,.25),bow*pow(detail,3.)*.7);
-  /*batch45 ionisation*/
-  hot=mix(hot,vec3(1.,.96,.90),enthalpy*bow*.55);
-  hot=mix(hot,vec3(.55,.35,1.),enthalpy*layer*(1.-bow)*.45);
+  float bow=exp(-pow(abs(y+.055)/.086,2.));
+  float bowFill=bow*exp(-rad*rad*1.15)*smoothstep(-.16,-.055,y)*(1.-smoothstep(-.05,.12,y));
+  float turbulence=mix(.19,1.94,smoothstep(.24,.77,flow*.35+detail*.32+ribbons*.33));
+  turbulence*=1.+(ribbons-.5)*(.65+damage*.83);
+  float density=smoothstep(-.165,-.095,worldY)*(layer*tail*.58+fill*tail*.46+wakeCore*tail*.32+bowFill*.9)*turbulence;
+  float opacity=1.-exp(-max(0.,density)*strength*strength*3.6*opticalStep);
+  float temp=clamp((bow*.55+.28*layer+.33*ribbons+.14*detail)*(strength+enthalpy*.34),0.,1.);
+  vec3 hot=mix(vec3(.68,.024,.001),vec3(1.,.235,.025),smoothstep(.07,.67,temp));
+  hot=mix(hot,vec3(1.,.925,.79),smoothstep(.58,.995,temp));
   sum+=trans*opacity*hot;trans*=1.-opacity;
  }
  float alpha=1.-trans;if(alpha<.002)discard;
- gl_FragColor=vec4(sum/max(alpha,.0001)*(1.0+strength*1.15),alpha); /*198fire selective HDR plasma, no composer*/
+ gl_FragColor=vec4(sum/max(alpha,.0001)*(1.0+strength*.24),alpha); /*198fire selective HDR plasma, no composer*/
 #include <colorspace_fragment>
 }`
   });
  }
  const plasma=new T.Mesh(volumeGeometry||geo,volumeMaterial||plasmaMat);plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;group.add(plasma);
- const fire198=entryFire198(T,r,height);fire198.halo.position.set(0,height*.12,0);group.add(fire198.halo); /*198fire*/
+ const recovery=root.UniverseRecovery?.create(T,body,frame,height);
+ // The authored canopy/cord exhibit belongs to model inspection only.
+ const exhibit=find98(upper,'V26_Recovery_parachute_visual_FX');
  /* batch101: plasma light is constant-count */
  const light=new T.PointLight(0xff6420,0,r*18,2); /*198fire range reaches canopy (~12m), was r*5=cut off before chute*/light.name='V60_return_plasma_light';light.position.set(frame.x,frame.y-.15*height,frame.z);body.add(light);
  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4);
  const fragmentRoot=new T.Group();fragmentRoot.name='V60_return_original_geometry_fragments';fragmentRoot.visible=false;body.add(fragmentRoot);
  const fragments=[],sources=[],hiddenSet=new Set(hidden.map(a=>a.o)),cutMap=new Map(cut.map(a=>[a.o,a]));
- const wakeMax=mobile?96:256,alpha=new Uint8Array(64*4);
- for(let i=0;i<64;i++){alpha.set([255,255,255,Math.round(225*Math.pow(1-i/63,2.1))],i*4);}
- const wakeMap=new T.DataTexture(alpha,1,64,T.RGBAFormat);wakeMap.needsUpdate=true;wakeMap.magFilter=T.LinearFilter;wakeMap.minFilter=T.LinearFilter;
- const wakeMat=new T.MeshBasicMaterial({map:wakeMap,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,toneMapped:false});
- const wakes=new T.InstancedMesh(new T.ConeGeometry(1,1,10,1,true),wakeMat,wakeMax);
+ const wakeMax=mobile?96:256;
+ // Integrate an approximately Gaussian cross-section on a plane through
+ // each physical trail. Its axis and projected length follow velocity,
+ // including foreshortening. Only its cross-section turns to the eye.
+ const wakeMat=gpu?new T.MeshBasicMaterial({transparent:true,opacity:.16,depthWrite:false}):new T.ShaderMaterial({
+  uniforms:{clock},transparent:true,depthWrite:false,toneMapped:false,side:T.DoubleSide,forceSinglePass:true,
+  vertexShader:`uniform float clock; varying vec2 coord; varying vec3 gas; varying float phase;
+#include <common>
+#include <logdepthbuf_pars_vertex>
+void main(){
+ mat4 modelView=modelViewMatrix*instanceMatrix;
+ vec3 origin=modelView[3].xyz;
+ vec3 along=modelView[1].xyz;
+ vec3 width=cross(along,origin);
+ width=dot(width,width)<1.e-10?modelView[0].xyz:normalize(width)*length(modelView[0].xyz);
+ phase=fract(float(gl_InstanceID)*.618034)*37.;
+ coord=vec2(position.x*2.,position.y+.5);
+ gas=instanceColor;
+ gl_Position=projectionMatrix*vec4(origin+along*position.y+width*coord.x*2.1,1.);
+#include <logdepthbuf_vertex>
+}`,
+  fragmentShader:`uniform float clock; varying vec2 coord; varying vec3 gas; varying float phase;
+#include <common>
+#include <logdepthbuf_pars_fragment>
+void main(){
+#include <logdepthbuf_fragment>
+ float t=coord.y, s=t*11.-clock*4.+phase;
+ float x=coord.x+(.025+.14*t)*(sin(s)+.46*sin(2.31*s+phase));
+ float r=x/(.16+.36*t);
+ float gasColumn=exp(-r*r)*(1.-smoothstep(.18,1.,t))*smoothstep(.0,.12,t);
+ gasColumn*=.72+.20*sin(s*2.+x*5.)+.08*sin(s*5.-x*8.);
+ float alpha=gasColumn*gas.r;
+ if(alpha<.003)discard;
+ gl_FragColor=vec4(mix(gas,vec3(.46,.046,.009),t),alpha);
+#include <colorspace_fragment>
+}`
+ });
+ const wakes=new T.InstancedMesh(gpu?new T.ConeGeometry(1,1,10,1,true):new T.PlaneGeometry(),wakeMat,wakeMax);
+ // Ensure pad warm-up compiles the same vertex attributes as breakup.
+ wakes.setColorAt(0,new T.Color(0,0,0));
  wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
- const dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0),debrisDir=new T.Vector3();
+ const invPose=new T.Quaternion(),wakeAxis=new T.Vector3(),dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0),debrisDir=new T.Vector3();
  let wasActive=false,built=false,_fragHeat=0,_debrisBound=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
  const fineAge={value:0},fineHeat={value:0},fineEject={value:1} /* entry224 eject scale from live speedRel */,fineCount=mobile?4096:24576;
  /* deep-local-159 precompile audit: fine-debris ShaderMaterial and
@@ -528,7 +575,7 @@ void main(){
   * buildFine only fills geometry at breakup, never a new material. */
  let fine=null,fineMaterial=null;
  if(!gpu){
-  fineMaterial=new T.ShaderMaterial({uniforms:{age:fineAge,heat:fineHeat,ejectScale:fineEject},transparent:true,depthWrite:false,blending:T.NormalBlending,vertexShader:'attribute vec3 eject,seedData;uniform float age,heat,ejectScale;varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){float dt=max(0.,age);alive=exp(-dt*(.22+seedData.z*.30));temperature=heat*exp(-dt*(.8+seedData.z));grain=seedData.z;vec3 p=position+eject*ejectScale*(dt+dt*dt*.025);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(seedData.y*55./max(1.,-mv.z),.6,3.5)*step(.015,alive);\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat a=max(0.,1.-length(gl_PointCoord-.5)*2.);if(a<.02||alive<.015)discard;vec3 cold=mix(vec3(.19,.17,.15),vec3(.52,.46,.36),grain);vec3 hot=mix(vec3(.91,.29,.035),vec3(1.,.78,.33),temperature);gl_FragColor=vec4(mix(cold,hot,temperature),a*alive*.67);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
+  fineMaterial=new T.ShaderMaterial({uniforms:{age:fineAge,heat:fineHeat,ejectScale:fineEject,shedding:{value:0}},transparent:true,depthWrite:false,blending:T.NormalBlending,vertexShader:'attribute vec3 eject,seedData;uniform float age,heat,ejectScale,shedding;varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){float dt=shedding>.5?fract(age+seedData.x):max(0.,age);alive=exp(-dt*(.22+seedData.z*.30));if(shedding>.5)alive*=1.-smoothstep(.5,1.,dt);temperature=heat*exp(-dt*(.8+seedData.z));grain=seedData.z;vec3 p=position+eject*ejectScale*(dt+dt*dt*.025);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(seedData.y*55./max(1.,-mv.z),.6,3.5)*step(.015,alive);\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat a=max(0.,1.-length(gl_PointCoord-.5)*2.);if(a<.02||alive<.015)discard;vec3 cold=mix(vec3(.19,.17,.15),vec3(.52,.46,.36),grain);vec3 hot=mix(vec3(.91,.29,.035),vec3(1.,.78,.33),temperature);gl_FragColor=vec4(mix(cold,hot,temperature),a*alive*.67);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
   const _fg=new T.BufferGeometry();
   _fg.setAttribute('position',new T.BufferAttribute(new Float32Array(3),3));
   _fg.setAttribute('eject',new T.BufferAttribute(new Float32Array(3),3));
@@ -610,6 +657,10 @@ void main(){
    * at the surface after a lethal arrival. */
   const active=!!snapshot,broken=snapshot?.failure==='thermal-breakup'||snapshot?.failure==='structural-breakup'||snapshot?.failure==='impact-destruction'||!!snapshot?.destroyed,age=broken?Math.max(0,snapshot.t-(snapshot.failedAt??snapshot.t)):0;
   if(draco)draco.group.visible=!broken;
+  if(recovery){
+   if(exhibit)exhibit.visible=false;
+   recovery.update(broken?null:snapshot);
+  }
   const loss=broken?1:active?clamp((.12-snapshot.shieldRemaining)/.12)*.60:0; /* entry224 loss from breakup/shield state, not a 3 s ramp */
   /* realism220 fault 2: trunk+solar stay on the flown capsule
    * through TEI/coast/deorbit until the physics jettison event
@@ -655,14 +706,15 @@ void main(){
   const _ea=snapshot?.entryAero||(snapshot&&root.UniverseEntryAero?
    root.UniverseEntryAero.entryState({densityKgM3:snapshot.densityKgM3,
     speedMps:snapshot.speedRel,heatWm2:snapshot.heatWm2,qPa:snapshot.qPa,
-    altitudeM:snapshot.altitude,aoaDeg:12,orientation:'shield',
+    altitudeM:snapshot.altitude,aoaDeg:snapshot.aoaDeg??12,orientation:snapshot.orientation||'shield',
     shieldRemaining:snapshot.shieldRemaining}):null);
   /* entry224: plasma/enthalpy are the flux/speed condition target
    * directly — no wall-clock slew timeline (glowSlew removed).
    * Gradual because flux is gradual; entry223 frame sampling bounds
    * solver jumps between painted frames. Inactive/reset clears
    * instantly so no fire can ride back to the pad. */
-  const _now=(typeof performance!=='undefined'?performance.now():Date.now());const _dt=Math.min(.05,Math.max(0,(_now-(set._lastMs??_now))/1000));set._lastMs=_now;
+  const _now=(typeof performance!=='undefined'?performance.now():Date.now());const _dt=active&&snapshot.t!==set._paintedTime?Math.min(.08,Math.max(0,(_now-(set._lastMs??_now))/1000)):0;
+  set._lastMs=_now;set._paintedTime=snapshot?.t;
   const _glowTarget=_ea?clamp(_ea.shockGlow):clamp(snapshot?.glow||0);
   u.glow.value=!active?0:_glowTarget; /* entry223 plasma from heating conditions directly; gradual because flux is, frame sampling bounds solver jumps */
   set._glowTarget=_glowTarget;
@@ -670,6 +722,8 @@ void main(){
   const _enthTarget=clamp(_ea?_ea.enthalpy:((snapshot?.speedRel||0)-7000)/4500);
   u.enthalpy.value=!active?0:_enthTarget;
   set._entryAero=_ea;
+  flowState.value.set(_ea?.shieldDamage||0,clamp((_ea?.wakeLengthM||0)/33),
+   .29*Math.sin((_ea?.aoaDeg||0)*Math.PI/180));
   /* entry226 fault 2: stretch the plasma volume (only the plasma
    * mesh, about the shield plane at group origin — halo/ablation/
    * capsule untouched) so the rendered tail tracks the physics
@@ -687,12 +741,12 @@ void main(){
   u.loss.value=broken?0:loss;u.mode.value=active?1:0;
   if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.30));plasmaMat.opacity=1-Math.exp(-u.glow.value*u.glow.value*1.6);}
   /* batch130 flow clock integrates real dt (sim t strobes at warp); constrained ceiling 24 steps */
-  if(active&&u.glow.value>.01)clock.value+=_dt*(2+6*u.glow.value);
+  if(active&&(broken||u.glow.value>.01))clock.value+=_dt*(2+6*u.glow.value);
   const quality=root.UniverseRuntime?.quality()?.name;volumeQuality.value=Math.min(quality==='low'?20:quality==='balanced'?32:48,root.UniverseRuntime?.constrained?24:48);
-  const phys=snapshot?.debris?.fragments||null;let fragHeat=0;
+  const phys=snapshot?.debris?.fragments?.length?snapshot.debris.fragments:null;let fragHeat=0;
   if(broken&&phys)for(const pf of phys)fragHeat=Math.max(fragHeat,pf.phase==='falling'?clamp(pf.glow||0):wakeStrength(clamp(pf.glow||0),age,1));
   _fragHeat=fragHeat;_debrisBound=!!phys;const heatLight=broken?Math.max(fragHeat,wakeStrength(u.glow.value,age,1)):u.glow.value;
-  group.visible=active&&(u.glow.value>.01||broken);plasma.visible=active&&!broken&&u.glow.value>.01; /*198fire halo survives breakup, intact plasma does not*/
+  group.visible=active&&(u.glow.value>.01||broken);plasma.visible=active&&!broken&&u.glow.value>.01;
   /*197earth entry/chute night: plasma light at peak heat, faint
    * blue-grey earthshine/moonlight fill otherwise so capsule and
    * canopy read against black space (disclosed fill, return only). */
@@ -721,40 +775,43 @@ void main(){
    light.color.setHex(heatLight>.08?0xff6420:0x9fc0e0);
    const _k=Math.min(1,heatLight*3);
    light.position.set(frame.x,frame.y+(-.15*_k+1.9*(1-_k))*height,frame.z);
-   fire198.set(broken?heatLight*.7:u.glow.value);}else{light.intensity=0;fire198.set(0);} /* deep-local-111 plasma light while broken */
+  }else light.intensity=0;
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
   if(broken){
    build();if(!gpu&&!fineBuilt)buildFine();
    for(const a of [...restorable,...cabin]){a.o.visible=false;originalHidden++;}
-   /* entry224: fragments exist from the breakup condition — no
-    * release schedule, no hash spread/lag/tumble timeline. Position
-    * is the solver debris body's actual relative position
-    * (log-scaled into capsule-local metres so km-scale separation
-    * stays framed); tumble angle is that travelled local distance
-    * over fragment size (rolling equivalent), so a fragment that
-    * has not separated has not rotated. Without solver debris the
-    * broken geometry stays at its source centre — no invented
-    * motion — while heat still comes from live glow conditions. */
+   getWorldQuaternion98(body,invPose).invert();
    for(const f of fragments){
     const pf=phys?phys[f.seed%phys.length]:null;
     if(pf&&pf.phase==='burned'){f.mesh.visible=false;continue;}
     const dt=pf&&pf.phase==='impact'?Math.min(age,30):age,id=f.seed;
-    let spread=0,lag=0,dir=f.radial;
-    if(pf&&snapshot.position){const dx=pf.positionM[0]-snapshot.position[0],dy=pf.positionM[1]-snapshot.position[1],dz=pf.positionM[2]-snapshot.position[2],dist=Math.hypot(dx,dy,dz);
-     if(dist>1){spread=Math.log1p(dist)*r*.55;lag=Math.sign(dy||1)*Math.log1p(Math.abs(dy))*height*.18;dir=debrisDir.set(dx/dist,0,dz/dist);if(dir.lengthSq()<.01)dir=f.radial;else dir.normalize();}}
-    f.position.copy(f.center).addScaledVector(dir,spread);f.position.y+=lag;
+    f.position.copy(f.center);
+    if(pf?.positionM&&snapshot.position){
+     debrisDir.set(pf.positionM[0]-snapshot.position[0],pf.positionM[1]-snapshot.position[1],
+      pf.positionM[2]-snapshot.position[2]);
+     f.position.add(debrisDir.applyQuaternion(invPose));
+    }else{
+     // An impact without airborne solver fragments scatters locally.
+     const speed=Math.min(20,(snapshot.contactSpeedMps??snapshot.speedRel??0)*.21);
+     const rise=speed*(.3+hash(id,2)*.5),airTime=Math.min(dt,2*rise/9.81);
+     f.position.addScaledVector(f.radial,airTime*speed*(.27+hash(id,1)*.45));
+     f.position.y+=rise*airTime-4.905*airTime*airTime;
+    }
+    const lag=f.position.y-f.center.y,spread=Math.hypot(f.position.x-f.center.x,f.position.z-f.center.z);
     const tumble=Math.hypot(spread,lag)/Math.max(.05,f.size);
     euler.set(tumble,tumble*.63,tumble*.41);
     rotation.makeRotationFromEuler(euler);
     f.mesh.matrix.makeTranslation(f.position.x,f.position.y,f.position.z).multiply(rotation).multiply(shift.makeTranslation(-f.center.x,-f.center.y,-f.center.z)).multiply(f.source.matrix);
-    f.mesh.matrixWorldNeedsUpdate=true;f.mesh.visible=true;maxTravel=Math.max(maxTravel,f.position.distanceTo(f.center));if(spread>.0001)activeCount++;
+    f.mesh.matrixWorldNeedsUpdate=true;f.mesh.visible=true;maxTravel=Math.max(maxTravel,f.position.distanceTo(f.center));if(tumble>.0001)activeCount++;
     const heat=pf?.phase==='impact'?wakeStrength(clamp(pf.glow||0),dt,f.size):pf?clamp(pf.glow||0):wakeStrength(u.glow.value,dt,f.size);
     const _ke=fragmentEmissive(f.kind,heat,dt);if(f.mesh.material?.emissive)f.mesh.material.emissive.setRGB(_ke[0],_ke[1],_ke[2]);else if(f.mesh.material?.color&&f.baseColor)f.mesh.material.color.copy(f.baseColor).lerp(color.setRGB(1,.35,.05),heat*heat*.8); /* deep-local-111 kind emissive */
-    if(spread>.015&&heat>.025&&activeWakes<wakeMax&&f.size>.035){
+    if(tumble*f.size>.015&&heat>.025&&activeWakes<wakeMax&&f.size>.035){
      const w=Math.min(r*.21,Math.max(.014,f.size*.17)),length=Math.min(height*1.3,Math.max(w*2.2,f.size*(.7+heat*3.3)));
-     tail.copy(f.position).addScaledVector(flow,length*.5);
-     dummy.position.copy(tail);dummy.quaternion.setFromUnitVectors(flow,new T.Vector3(f.radial.x*.17,1,f.radial.z*.17).normalize());dummy.scale.set(w*Math.sqrt(heat),length,w*Math.sqrt(heat));dummy.updateMatrix();
-     wakes.setMatrixAt(activeWakes,dummy.matrix);color.setRGB(Math.min(1,.35+heat),.12+heat*.49,.035+heat*.24);wakes.setColorAt(activeWakes,color);activeWakes++;
+     if(pf?.velocityMps)wakeAxis.fromArray(pf.velocityMps).negate().normalize().applyQuaternion(invPose);
+     if(!pf?.velocityMps||wakeAxis.lengthSq()<.001)wakeAxis.copy(flow);
+     tail.copy(f.position).addScaledVector(wakeAxis,length*.5);
+     dummy.position.copy(tail);dummy.quaternion.setFromUnitVectors(flow,wakeAxis);dummy.scale.set(w*Math.sqrt(heat),length,w*Math.sqrt(heat));dummy.updateMatrix();
+     wakes.setMatrixAt(activeWakes,dummy.matrix);color.setRGB(Math.sqrt(heat),heat*.47,heat*heat*.22);wakes.setColorAt(activeWakes,color);activeWakes++;
     }
    }
    wakes.count=activeWakes;wakes.visible=activeWakes>0;wakes.instanceMatrix.needsUpdate=true;if(wakes.instanceColor)wakes.instanceColor.needsUpdate=true;
@@ -765,8 +822,8 @@ void main(){
   const _abl=set._entryAero?.particleRate||0;
   if(ablation){ablation.visible=!broken&&_abl>0;
    if(ablation.visible){ablation.geometry.setDrawRange(0,
-    Math.max(24,Math.min(ablationCount,Math.round(_abl))));
-    ablation.material.uniforms.age.value=(snapshot?.t||0)%20;
+    Math.max(1,Math.min(ablationCount,Math.round(_abl*u.glow.value))));
+    ablation.material.uniforms.age.value=clock.value*.38;
     ablation.material.uniforms.heat.value=u.glow.value;}}
   if(fine)fine.visible=!!broken&&age>.1;
   wasActive=active;return report();
@@ -776,55 +833,28 @@ void main(){
  let ablation=null;const ablationCount=mobile?1024:4096;
  if(!gpu&&fineMaterial){
   const _ap=new Float32Array(ablationCount*3),_av=new Float32Array(ablationCount*3),_as=new Float32Array(ablationCount*3);
-  for(let i=0;i<ablationCount;i++){const a=hash(i+1,31)*Math.PI*2,rr=Math.sqrt(hash(i+1,32))*r*.92;
-   _ap.set([frame.x+Math.cos(a)*rr,frame.y+.02*height,frame.z+Math.sin(a)*rr],i*3);
-   _av.set([Math.cos(a)*r*.35,(.5+hash(i+1,33)*.8)*height,Math.sin(a)*r*.35],i*3);
+  for(let i=0;i<ablationCount;i++){const a=hash(i+1,31)*Math.PI*2,rr=(.96+.15*hash(i+1,32))*r;
+   _ap.set([Math.cos(a)*rr,-.06*height,Math.sin(a)*rr],i*3);
+   _av.set([Math.cos(a)*r*.35,(1.6+hash(i+1,33)*2.3)*height,Math.sin(a)*r*.35],i*3);
    _as.set([hash(i+1,34)*2.4,.25+hash(i+1,35)*1.15,hash(i+1,36)],i*3);}
   const _ag=new T.BufferGeometry();
   _ag.setAttribute('position',new T.BufferAttribute(_ap,3));
   _ag.setAttribute('eject',new T.BufferAttribute(_av,3));
   _ag.setAttribute('seedData',new T.BufferAttribute(_as,3));
-  const _am=fineMaterial.clone();_am.uniforms={age:{value:0},heat:{value:0}};
+  const _am=fineMaterial.clone();_am.uniforms={age:{value:0},heat:{value:0},ejectScale:{value:1},shedding:{value:1}};
   _am.customProgramCacheKey=fineMaterial.customProgramCacheKey;
   ablation=new T.Points(_ag,_am);ablation.name='V60_return_ablation_particles';
   ablation.frustumCulled=false;ablation.renderOrder=8;ablation.visible=false;
   group.add(ablation);
  }
- const report=()=>({entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,trunk:{..._trunkReport},plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fire198:{haloOpacity:fire198.halo.material.opacity,haloScale:fire198.halo.scale.x,lightDistance:light.distance,lightY:light.position.y},plasmaWake:{lengthM:wakeLengthU.value,scaleY:_wakeScaleY},fillLight:set._fill||{intensity:0,daylight:0,contact:false},fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({recovery:recovery?.report(),entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,trunk:{..._trunkReport},plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fire198:{haloOpacity:0,haloScale:0,lightDistance:light.distance,lightY:light.position.y},plasmaWake:{lengthM:wakeLengthU.value,scaleY:_wakeScaleY},fillLight:set._fill||{intensity:0,daylight:0,contact:false},fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  const draco=root.UniverseDraco?.attach(T,section);
  /* deep-local-159 pad-settle warmup set: plasma volume/shell, wakes,
   * fine debris and every return-weathering clone mesh. */
- const precompileObjects=[plasma,fire198.halo,wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o),...detachedMeshes.map(a=>a.o)]; /*161 + realism220 trunk materials compile at pad settle, not first TEI frame */
+ const precompileObjects=[plasma,...(recovery?.objects||[]),wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o),...detachedMeshes.map(a=>a.o)]; /*161 + realism220 trunk materials compile at pad settle, not first TEI frame */
  return {set,report,section,body,draco,capsuleCenter,precompileObjects,detachedRoot,glowValue:()=>u.glow.value,reset:()=>set(null)};
-}
-/*198fire selective emissive bloom: ONE additive halo sprite (128px
- * canvas, 64KiB GPU) centred on the shield. depthTest on: capsule
- * occludes the core, halo survives only as rim around the fire —
- * bloom on fire only, no composer/RT/full-screen pass, census +0.06MiB.
- * Opacity/scale driven solely by entry glow; zero when cold. */
-let _fireTex198=null;
-function entryFire198(T,r,height){
- if(!_fireTex198&&typeof document!=='undefined'){
-  const c=document.createElement('canvas');c.width=c.height=128;
-  const g=c.getContext('2d'),gr=g.createRadialGradient(64,64,0,64,64,64);
-  gr.addColorStop(0,'rgba(255,214,150,1)');gr.addColorStop(.28,'rgba(255,140,45,.72)');
-  gr.addColorStop(.62,'rgba(255,80,18,.28)');gr.addColorStop(1,'rgba(255,60,10,0)');
-  g.fillStyle=gr;g.fillRect(0,0,128,128);
-  _fireTex198=new T.CanvasTexture(c);
- }
- const halo=new T.Sprite(new T.SpriteMaterial({map:_fireTex198,color:0xffa050,transparent:true,opacity:0,depthWrite:false,depthTest:true,blending:T.AdditiveBlending,toneMapped:false}));
- halo.name='V60_return_fire_halo198';halo.frustumCulled=false;halo.renderOrder=7;
- /* entry226 fault 1: halo cut — opacity .62->.25 max, scale
-  * ~5.4r->3.2r max (base 2.62r x (0.72+0.5k)); the volume plasma
-  * and radial shield emissive carry the fire, halo is rim only. */
- const base=Math.max(1,r)*2.62;
- function set(glow){const k=Math.max(0,Math.min(1,Number.isFinite(glow)?glow:0));
-  halo.material.opacity=.25*Math.pow(k,1.4);
-  const sc=base*(.72+.5*k);halo.scale.set(sc,sc*.82,1);halo.visible=k>.01;
-  return halo.material.opacity;}
- set(0);return {halo,set};
 }
 const KIND_HEAT={shield:[1.25,.36,.05],shell:[1.05,.25,.03],hardware:[.80,.15,.02],interior:[.65,.11,.015]};
 function fragmentEmissive(kind,heat,dt){const exposure=1; /* entry224 breakup exposes every kind at once; heat itself is the live condition, no exposure timeline */const k=KIND_HEAT[kind]||KIND_HEAT.hardware,s=clamp(heat)**2*exposure;return [k[0]*s,k[1]*s,k[2]*s];}
-root.UniverseReturnVisual={attach,entryFire198,clipVisualGeometry,partitionGeometry,wakeStrength,fragmentEmissive,walkStats98};
+root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,wakeStrength,fragmentEmissive,walkStats98};
 })(typeof window!=='undefined'?window:globalThis);

@@ -158,8 +158,9 @@ test('161 spine effects/recorder carry entry-aero; one program, precompile, LOD,
  assert.match(rv,/ablation_particles/);
 });
 
+const buildStamp=r('universe-build.js').match(/var STAMP = '(20[0-9-]+deep-local-[^']+)'/)[1];
 test('161 separation, load order, stamp',()=>{
- assert.ok(r('universe-build.js').includes('2026-12-23-deep-local-188'));
+ assert.ok(shell.includes('universe-entry-aero.js?v='+buildStamp));
  assert.match(r('simulation.html'),/universe-entry-aero\.js/);
  assert.doesNotMatch(r('observation.html'),/universe-entry-aero\.js/);
  assert.doesNotMatch(r('observation-app.js'),/UniverseEntryAero/);
@@ -168,6 +169,6 @@ test('161 separation, load order, stamp',()=>{
   iComp=shell.indexOf('universe-components.js');
  assert.ok(iPlume<iAero&&iAero<iComp,'spine/plumes -> entry-aero -> components');
  assert.match(r('universe-flight-worker.js'),/universe-entry-aero\.js/);
- assert.match(shell,/var TOTAL=78,/); /*162 cutaway script*/
- assert.match(r('simulation.html'),/var TOTAL=69,/);
+ assert.match(shell,/var TOTAL=79,/); /*162 cutaway script*/
+ assert.match(r('simulation.html'),/var TOTAL=70,/);
 });

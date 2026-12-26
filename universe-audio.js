@@ -310,7 +310,7 @@
     var warp = num(o.warp, 1);
     var wGain = warpGain(warp);
     var sources = Array.isArray(o.sources) ? o.sources : [];
-    var engineGain = 0, windGain = 0, heatGain = 0;
+    var engineGain = 0, windGain = 0, heatGain = 0, waterGain = 0, shadow = 0;
     var hasDom = false, domGain = 0, domAmp = 0, domRangeRateMs = 0,
       domQPa = 0, domAbsCutoffHz = 0, domSpeedOfSoundMs = 0,
       domDelayS = 0, domDensityFactor = 0;
@@ -340,6 +340,18 @@
           (prop.structureFactor / CABIN_COUPLING);
         gain = Math.min(num(s.cabinGainCap, MAX_GAIN), cg);
       }
+      // The hull blocks the direct high-frequency path. A detached stage
+      // has no solid acoustic path into the cabin.
+      var occlusion = cabin ? 0 : clamp01(num(s.occlusion,0));
+      if (cabin && s.detached) continue;
+      gain *= 1 - 0.68 * occlusion;
+      // Extended sources do not follow a point-source singularity at
+      // nozzle range. Preserve throttle contrast inside the near field.
+      if(!cabin && prop.distanceM < 300 && amp > 0){
+        var nearLimit = MAX_GAIN * Math.min(1,amp) * (1-.5*occlusion);
+        var crossfade = clamp01((300-prop.distanceM)/175);
+        gain = crossfade===1 ? Math.min(gain,nearLimit) : gain + crossfade * (Math.min(gain,nearLimit)-gain);
+      }
       engineGain += gain;
       /* Aero roar: co-moving listeners only. The ground listener's
        * local wind is not the vehicle's q, so ground gets none. */
@@ -350,12 +362,15 @@
        * density exponent 1/4 not 1/2: q already carries rho, the
        * old factor double-counted it and silenced entry roar for a
        * chase camera at 60 km (rho^1/2 = 0.016). */
-      var localAir = s.local !== false &&
+      var near = cabin ? 1 : Math.min(1, 250 / prop.distanceM);
+      if (s.water && !prop.vacuumSource && !prop.vacuumListener)
+        waterGain = Math.max(waterGain, near * (cabin ? .12 : .28) * clamp01(num(s.water,1)));
+      var localAir = !prop.vacuumSource && !prop.vacuumListener && s.local !== false &&
         (!cabin || num(s.separationM, 0) < 100);
       if (listener !== 'ground' && q > 0 && localAir) {
         var w = WIND_GAIN_AT_QREF * Math.sqrt(q / Q_REF_PA) *
           (cabin ? 1 : clamp(Math.pow(prop.rhoSource / RHO_EARTH_SL, 0.25), 0, 1));
-        if (w > windGain) windGain = w;
+        windGain = Math.max(windGain, w * near);
       }
       /* audio206: reentry heat/plasma channel from live heat flux,
        * independent of thrust (capsule entry has thrust 0). */
@@ -363,10 +378,10 @@
       if (listener !== 'ground' && heat > 0 && localAir) {
         var hg = HEAT_GAIN_AT_REF * Math.sqrt(heat / HEAT_REF_WM2) *
           (cabin ? 1 : clamp(Math.pow(prop.rhoSource / RHO_EARTH_SL, 0.25), 0, 1));
-        if (hg > heatGain) heatGain = hg;
+        heatGain = Math.max(heatGain, hg * near);
       }
       if (!hasDom || gain > domGain) {
-        hasDom = true; domGain = gain; domAmp = amp;
+        shadow = occlusion; hasDom = true; domGain = gain; domAmp = amp;
         domRangeRateMs = num(s.rangeRateMs, 0); domQPa = q;
         domAbsCutoffHz = prop.absorptionCutoffHz;
         domSpeedOfSoundMs = prop.speedOfSoundMs;
@@ -379,7 +394,7 @@
     heatGain = Math.min(MAX_HEAT_GAIN, heatGain) * wGain;
     var cutoff = 420, doppler = 1, delayS = 0;
     if (hasDom) {
-      var baseCutoff = 320 + 240 * Math.min(1, domAmp);
+      var baseCutoff = (cabin ? 132 : 320) + (cabin ? 182 : 240)*Math.min(1,domAmp);
       cutoff = cabin ? baseCutoff
         : clamp(Math.min(baseCutoff, domAbsCutoffHz), 60, 20000);
       var c = domSpeedOfSoundMs;
@@ -396,7 +411,8 @@
     var r = (out && typeof out === 'object') ? out : {};
     r.engineGain = engineGain;
     r.crackleGain = crackleGain; /* shock-associated crackle: thrust x air density, zero in vacuum outside */
-    r.engineCutoffHz = cutoff;
+    r.engineCutoffHz = cutoff * (1 - .63 * shadow);
+    r.waterGain = waterGain * wGain;
     r.windGain = windGain;
     r.heatGain = heatGain; /* audio206 */
     r.windCutoffHz = clamp(350 + 450 * Math.sqrt(
@@ -432,9 +448,11 @@
     deorbit: 0.25, entry: 0.3, 'deorbit-burn-complete': 0.2,
     'deorbit-fuel-exhausted': 0.25, 'propellant-vent': 0.25,
     'stage2-breakup': 0.6, 'capsule-breakup': 0.65, tumble: 0.3,
-    'water-entry': 0.55
+    'water-entry': 0.55, 'draco-puff': 0.19, alarm: 0.22
   };
-  var EVENT_TONE = { boom:{start:55,end:22,dur:0.9}, touchdown:{start:70,end:30,dur:0.5},
+  var EVENT_TONE = {
+    alarm:{start:820,end:810,dur:.38}, 'draco-puff':{start:260,end:92,dur:.115},
+    boom:{start:55,end:22,dur:0.9}, touchdown:{start:70,end:30,dur:0.5},
     impact:{start:60,end:24,dur:0.7}, sep:{start:140,end:60,dur:0.3},
     'side-booster-separation':{start:140,end:60,dur:0.3}, dragonsep:{start:160,end:70,dur:0.3},
     drogue:{start:220,end:110,dur:0.25}, main:{start:180,end:90,dur:0.35},
@@ -458,7 +476,9 @@
     /* Transients compress in duration as well as rate under warp,
      * so their gain falls as warpGain^2: at 10,000x no thump spam. */
     var wg = warpGain(warp);
-    var gain = Math.min(MAX_GAIN, base * factor) * wg * wg;
+    if (type === 'alarm' && (!prop.cabin || o.fault !== true)) factor = 0;
+    if (o.detached && prop.cabin) factor = 0;
+    var gain = Math.min(MAX_GAIN, base * factor * clamp(num(o.strength,1),0,1.8)) * wg * wg;
     var c = prop.speedOfSoundMs;
     var rangeRate = num(o.rangeRateMs, 0);
     var doppler = (!prop.cabin && c > 0 && rangeRate !== 0)
@@ -471,6 +491,7 @@
     r.delayRealS = Number.isFinite(prop.delayS)
       ? Math.min(MAX_DELAY_REAL_S, prop.delayS / Math.max(warp, 0.01))
       : MAX_DELAY_REAL_S;
+    if (type === 'boom' && o.received) r.delayRealS = 0;
     r.cutoffHz = prop.cabin ? 900
       : clamp(Math.min(900, prop.absorptionCutoffHz), 60, 20000);
     r.startHz = (tone ? tone.start : 90) * doppler * warpRate(warp);
@@ -502,9 +523,34 @@
   }
 
   /* ---------------- Web Audio engine (bounded) ---------------- */
+  // Point receiver at the camera. Signed metres behind the instantaneous
+  // Mach cone in the downrange/vertical plane, positive inside. No boom
+  // just for decelerating through Mach one or starting inside the cone.
+  function coneCrossing(history, x, h, mach, crossRange, simT) {
+    var dx = x - history.x, dh = h - history.h, dt = simT - history.t;
+    if (dt === 0) return false;
+    history.x = x; history.h = h; history.t = simT;
+    var step = Math.hypot(dx,dh);
+    if (!(mach > 1 && dt > 0 && dt < 4 && step > 0)) {
+      history.margin = null;
+      return false;
+    }
+    var behind = (x*dx+h*dh)/step;
+    var lateral = Math.hypot((h*dx-x*dh)/step,crossRange);
+    var margin = behind - lateral*Math.sqrt(mach*mach-1);
+    var arrival = history.margin < 0 && margin >= 0 && behind > 0;
+    history.margin = margin;
+    return arrival;
+  }
+
   function createEngine(options) {
     var o = opts(options);
-    var ctx = null, master = null, compressor = null;
+    var ctx = null, master = null, compressor = null, hiss = null, wash = null;
+    var transients = new Set();
+    function stopEvents(){
+      transients.forEach(function(src){ try { src.stop(); } catch(e){} });
+      transients.clear();
+    }
     var engineSrc = null, engineFilter = null, engineGainNode = null;
     var windSrc = null, windFilter = null, windGainNode = null;
     var crackleSrc = null, crackleFilter = null, crackleGainNode = null;
@@ -525,6 +571,7 @@
       dst.engineGain = Math.max(0, num(p.engineGain, 0));
       dst.crackleGain = Math.max(0, num(p.crackleGain, 0));
       dst.engineCutoffHz = num(p.engineCutoffHz, 420);
+      dst.waterGain = Math.max(0, num(p.waterGain, 0));
       dst.windGain = Math.max(0, num(p.windGain, 0));
       dst.heatGain = Math.max(0, num(p.heatGain, 0)); /* audio206 */
       dst.windCutoffHz = num(p.windCutoffHz, 350);
@@ -576,7 +623,7 @@
         last = (last + 0.03 * w) / 1.03;   // brown-ish rumble
         if (i < len) d[i] = last * 3.2; else tail[i - len] = last * 3.2;
       }
-      for (var j = 0; j < fade; j++) { var a = j / fade; d[j] = d[j] * a + tail[j] * (1 - a); }
+      for (var j = 0; j < fade; j++) { var a = j * Math.PI / (2 * fade); d[j] = d[j] * Math.sin(a) + tail[j] * Math.cos(a); }
       bufferBytesTotal += len * 4;
       return buf;
     }
@@ -606,7 +653,12 @@
       master = ctx.createGain();
       master.gain.value = 1;
       master.connect(compressor);
-      compressor.connect(ctx.destination);
+      if (ctx.createWaveShaper) {
+        // Last stage peak ceiling, including simultaneous separation and ignition.
+        var ceiling=ctx.createWaveShaper(), curve=new Float32Array(2049);
+        for (var k=0;k<curve.length;k++) curve[k]=.96*Math.tanh(1.1*(k/1024-1));
+        ceiling.curve=curve; compressor.connect(ceiling); ceiling.connect(ctx.destination);
+      } else compressor.connect(ctx.destination);
       buffer = makeBuffer();
       engineFilter = ctx.createBiquadFilter();
       engineFilter.type = 'lowpass';
@@ -640,8 +692,14 @@
         cd[ci] = Math.random() < 0.02 ? (Math.random() * 2 - 1) : (Math.random() * 2 - 1) * 0.08;
       }
       bufferBytesTotal += cd.length * 4; /* batch129 crackle counted */
-      var _cf = Math.floor(ctx.sampleRate * 0.05);
-      for (var cj = 0; cj < _cf; cj++) { var _ca = cj / _cf; cd[cj] *= _ca; cd[cd.length - 1 - cj] *= _ca; }
+      // The impulses are independent. Blend the seam into a fresh
+      // continuation at constant power so the crackle never ducks on loop.
+      var seam = Math.floor(ctx.sampleRate * .05);
+      for (var cj = 0; cj < seam; cj++) {
+        var theta = cj * Math.PI / (2 * seam);
+        var sample = (Math.random() * 2 - 1) * (Math.random() < .02 ? 1 : .08);
+        cd[cj] = cd[cj] * Math.sin(theta) + sample * Math.cos(theta);
+      }
       crackleFilter = ctx.createBiquadFilter();
       crackleFilter.type = 'highpass'; crackleFilter.frequency.value = 1800;
       crackleGainNode = ctx.createGain(); crackleGainNode.gain.value = 0;
@@ -650,6 +708,15 @@
       crackleSrc.connect(crackleFilter); crackleFilter.connect(crackleGainNode);
       cracklePan = makePan();
       if(cracklePan){crackleGainNode.connect(cracklePan);cracklePan.connect(master);}else crackleGainNode.connect(master);
+      // Two additional spectral bands share the seamless wind buffer.
+      function noiseBand(frequency, rate) {
+        var f=ctx.createBiquadFilter(), g=ctx.createGain(), src=ctx.createBufferSource();
+        src.buffer=windSrc.buffer; src.loop=true; src.playbackRate.value=rate;
+        f.type='bandpass'; f.frequency.value=frequency; f.Q.value=.56;
+        g.gain.value=0; src.connect(f); f.connect(g); g.connect(windPan||master);
+        src.start(); return {source:src,gain:g.gain};
+      }
+      hiss=noiseBand(3550,3.83); wash=noiseBand(790,1.37);
       engineSrc.start();
       windSrc.start();
       crackleSrc.start();
@@ -678,6 +745,9 @@
       if (ctx && engineGainNode) {
         var t = ctx.currentTime;
         engineGainNode.gain.setTargetAtTime(0, t, 0.05);
+        stopEvents();
+        if(hiss)hiss.gain.setTargetAtTime(0,t,.025);
+        if(wash)wash.gain.setTargetAtTime(0,t,.05);
         windGainNode.gain.setTargetAtTime(0, t, 0.05);
         if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(0, t, 0.05);
       }
@@ -695,6 +765,8 @@
       engineFilter.frequency.setTargetAtTime(num(p.engineCutoffHz, 420), t, 0.2);
       windGainNode.gain.setTargetAtTime(Math.max(0, num(p.windGain, 0)), t, 0.15);
       if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(Math.min(0.5, Math.max(0, num(p.crackleGain, 0)) + Math.max(0, num(p.heatGain, 0))), t, 0.1); /* audio206 heat drives plasma crackle */
+      hiss.gain.setTargetAtTime(num(p.heatGain,0)*1.7,t,.08);
+      wash.gain.setTargetAtTime(num(p.waterGain,0),t,.25);
       var _pan=clamp(num(p.pan,0),-1,1)*0.8;
       setPan(enginePan,_pan,t);
       setPan(cracklePan,_pan,t);
@@ -719,6 +791,7 @@
       /* A NaN clock would poison every comparison below: entries
        * never due, queue pinned at the cap forever. */
       if (!Number.isFinite(now)) return false;
+      if (params.warpGain === 0) { silence(); return true; }
       if (now - lastPushAt >= 0.05 || queue.length === 0) {
         var entry = queuePool.pop() || { at: 0, params: {} };
         entry.at = now + Math.max(0, num(params.delayRealS, 0));
@@ -763,6 +836,7 @@
      * for the old listener position are discarded. */
     function setListenerKey(key) {
       if (key !== listenerKey) {
+        if (listenerKey != null) silence();
         listenerKey = key;
         flushQueue();
         lastPushAt = -Infinity;
@@ -774,6 +848,9 @@
       if (ctx && engineGainNode) {
         var t = ctx.currentTime;
         engineGainNode.gain.setTargetAtTime(0, t, 0.15);
+        stopEvents();
+        if(hiss)hiss.gain.setTargetAtTime(0,t,.025);
+        if(wash)wash.gain.setTargetAtTime(0,t,.05);
         windGainNode.gain.setTargetAtTime(0, t, 0.15);
         if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(0, t, 0.15);
       }
@@ -788,40 +865,43 @@
       var osc = ctx.createOscillator();
       var filter = ctx.createBiquadFilter();
       var gain = ctx.createGain();
-      osc.type = 'sine';
+      osc.type = type==='alarm'?'triangle':'sine';
       osc.frequency.setValueAtTime(p.startHz, t);
       osc.frequency.exponentialRampToValueAtTime(p.endHz, t + (p.durationS || 0.4) * 0.9);
       filter.type = 'lowpass';
       filter.frequency.value = p.cutoffHz;
-      gain.gain.setValueAtTime(p.gain, t);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.exponentialRampToValueAtTime(p.gain, t+.004);
       gain.gain.exponentialRampToValueAtTime(0.001, t + (p.durationS || 0.4));
       var panNode = makePan(); setPan(panNode, clamp(num(p.pan,0),-1,1) * 0.8, t); /* batch170 event HRTF */
       osc.connect(filter); filter.connect(gain); if (panNode) { gain.connect(panNode); panNode.connect(master); } else gain.connect(master);
-      voices++;
+      var owner=ctx; transients.add(osc); voices++;
       osc.onended = function () {
-        voices--;
+        transients.delete(osc); if (ctx && owner === ctx) voices = Math.max(0,voices-1);
         try { osc.disconnect(); filter.disconnect(); gain.disconnect(); if (panNode) panNode.disconnect(); }
         catch (e) { /* already gone */ }
       };
       osc.start(t);
       osc.stop(t + (p.durationS || 0.4) + 0.05);
       /* batch58 filtered-noise burst: breakup/impact/separation are */
-      if (buffer && /breakup|impact|sep|splash|touchdown|boom|escape|trunk|kit/.test(type)) {
+      if (buffer && /breakup|impact|sep|splash|touchdown|boom|escape|trunk|kit|drogue|main|draco-puff|parachute/.test(type)) {
         var ns = ctx.createBufferSource(); ns.buffer = buffer;
         ns.playbackRate.value = 3.1;
         var nf = ctx.createBiquadFilter(); nf.type = 'bandpass';
-        nf.frequency.value = Math.max(300, p.cutoffHz * 2); nf.Q.value = 0.6;
+        nf.frequency.value = Math.max(120, p.cutoffHz * (/draco|drogue|main/.test(type)?3.7:type==='boom'?.32:1.45)); nf.Q.value = 0.6;
         var ng = ctx.createGain();
         ng.gain.setValueAtTime(p.gain * 0.8, t);
         ng.gain.exponentialRampToValueAtTime(0.001, t + (p.durationS || 0.4));
         ns.connect(nf); nf.connect(ng); if (panNode) ng.connect(panNode); else ng.connect(master);
-        ns.onended = function () { try { ns.disconnect(); nf.disconnect(); ng.disconnect(); } catch (e) {} };
+        transients.add(ns); ns.onended = function () { transients.delete(ns); try { ns.disconnect(); nf.disconnect(); ng.disconnect(); } catch (e) {} };
         ns.start(t); ns.stop(t + (p.durationS || 0.4) + 0.05);
       }
       return p;
     }
     function release() {
       silence();
+      for(var band of [hiss,wash])if(band)try{band.source.stop();}catch(e){}
+      hiss=wash=null;
       if (engineSrc) { try { engineSrc.stop(); } catch (e) {} }
       if (windSrc) { try { windSrc.stop(); } catch (e) {} }
       if (crackleSrc) { try { crackleSrc.stop(); } catch (e) {} }
@@ -884,7 +964,7 @@
     sourceAmplitude: sourceAmplitude,
     engineParams: engineParams,
     eventParams: eventParams,
-    createBoomDetector: createBoomDetector,
+    createBoomDetector: createBoomDetector, coneCrossing: coneCrossing,
     createEngine: createEngine
   };
 });

@@ -412,9 +412,12 @@ function densityBounds(data,n){
 // lights flat: a coherent branch on a uniform, so every fragment in the
 // volume takes the same path. flatLighting is set only when the governor
 // reports the low effects tier, never for balanced.
-const fragment=`precision highp float;precision highp sampler3D;uniform sampler3D vol;uniform vec3 eye;uniform vec3 glow;uniform float power;uniform float samples;uniform vec3 densityMin;uniform vec3 densityMax;uniform float adaptiveSteps;uniform float flatLighting;in vec3 p;out vec4 color;
+const fragment=`precision highp float;precision highp sampler3D;uniform sampler3D vol;uniform float flowTime;uniform vec3 eye;uniform vec3 glow;uniform float power;uniform float samples;uniform vec3 densityMin;uniform vec3 densityMax;uniform float adaptiveSteps;uniform float flatLighting;in vec3 p;out vec4 color;
 void main(){vec3 r=normalize(p-eye);vec3 safeR=mix(r,mix(vec3(-.00001),vec3(.00001),greaterThanEqual(r,vec3(0.))),lessThan(abs(r),vec3(.00001)));vec3 inv=1./safeR;vec3 a=(densityMin-eye)*inv,b=(densityMax-eye)*inv,l=min(a,b),h=max(a,b);float t=max(0.,max(l.x,max(l.y,l.z))),end=min(h.x,min(h.y,h.z));if(end<=t)discard;float count=mix(samples,clamp(ceil(samples*(end-t)),min(8.,samples),samples),adaptiveSteps);float ds=(end-t)/max(1.,count);vec4 acc=vec4(0.);
-for(int i=0;i<56;i++){if(float(i)>=count)break;vec3 x=eye+r*(t+(float(i)+.5)*ds);float d=texture(vol,x).r;if(d<=0.)continue;float s=d;if(flatLighting<.5){s=texture(vol,clamp(x+vec3(.02,.045,.01),0.,1.)).r;}float lit=clamp(.78+(d-s)*2.,.32,1.);vec3 rgb=mix(vec3(.68,.73,.8)*lit,vec3(1.,.57,.22),clamp(power*exp(-dot(x-glow,x-glow)*170.),0.,.8));float edge=smoothstep(0.,.045,min(min(x.x,1.-x.x),min(x.z,1.-x.z)))*smoothstep(0.,.06,1.-x.y);float alpha=1.-exp(-d*edge*ds*40.);acc.rgb+=(1.-acc.a)*alpha*rgb;acc.a+=(1.-acc.a)*alpha;if(acc.a>.985)break;}if(acc.a<.005)discard;color=vec4(acc.rgb/max(acc.a,.00001),acc.a);}`;
+for(int i=0;i<56;i++){if(float(i)>=count)break;vec3 x=eye+r*(t+(float(i)+.5)*ds);// Break up grid-aligned smoke edges with advected curl at subcell scale.
+vec3 eddy=x*48.-vec3(0.,flowTime*2.5,0.);
+vec3 offset=sin(eddy.yzx+sin(eddy.zxy*1.7))*.006;
+float d=texture(vol,clamp(x+offset,0.,1.)).r;if(d<=0.)continue;float s=d;if(flatLighting<.5){s=texture(vol,clamp(x+vec3(.02,.045,.01),0.,1.)).r;}float lit=clamp(.78+(d-s)*2.,.32,1.);vec3 rgb=mix(vec3(.68,.73,.8)*lit,vec3(1.,.57,.22),clamp(power*exp(-dot(x-glow,x-glow)*170.),0.,.8));float edge=smoothstep(0.,.045,min(min(x.x,1.-x.x),min(x.z,1.-x.z)))*smoothstep(0.,.06,1.-x.y);float alpha=1.-exp(-d*edge*ds*40.);acc.rgb+=(1.-acc.a)*alpha*rgb;acc.a+=(1.-acc.a)*alpha;if(acc.a>.985)break;}if(acc.a<.005)discard;color=vec4(acc.rgb/max(acc.a,.00001),acc.a);}`;
 // Governor grid cap with asymmetric hysteresis: a manual UI pick is
 // respected up to the cap (cinematic's cap is the full 48), shrinking to
 // a lower cap applies immediately, but growing back waits for pre-launch
@@ -456,7 +459,7 @@ function device(){return devicePromise||(devicePromise=(async()=>{if(!navigator.
 class Volume{
  constructor(T,parent,pos,n,extent){this.T=T;this.n=n;this.extent=extent;this.origin=pos.clone().add(new T.Vector3(-extent/2,-2,-extent/2));this.data=new Uint8Array(n**3);this.epoch=0;this.acc=0;this.time=0;this.ready=false;this.busy=false;this.dead=false;this.failed=false;
  const tex=this.tex=new T.Data3DTexture(this.data,n,n,n);tex.format=T.RedFormat;tex.minFilter=tex.magFilter=T.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;
- this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0},samples:{value:56},densityMin:{value:new T.Vector3(0,0,0)},densityMax:{value:new T.Vector3(1,1,1)},adaptiveSteps:{value:0},flatLighting:{value:0}}});
+ this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{flowTime:{value:0},vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0},samples:{value:56},densityMin:{value:new T.Vector3(0,0,0)},densityMax:{value:new T.Vector3(1,1,1)},adaptiveSteps:{value:0},flatLighting:{value:0}}});
  this.mat.userData.sideFlip=true; /* update() flips Front<->Back inside the domain box */
  this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{console.warn('LUNX WebGPU unavailable; trying CPU volume',e);this.release();this.initCPU();});}
  async init(){
@@ -552,8 +555,8 @@ class Volume{
  }
  runCPU(dt,pos,thrust,vent,amount,wind){
   const c=pos.clone().sub(this.origin),sources=[],h=this.extent/this.n;
-  if(thrust>0)sources.push({center:[c.x,c.y+1,c.z],radius:Math.max(10,h*1.8),densityRate:18*thrust*amount,temperatureRate:5*thrust*amount,velocity:[wind,4,1],strength:4});
-  if(vent>0)for(const [x,z] of [[1,0],[-1,0],[0,1],[0,-1]])sources.push({center:[c.x+x*18,c.y+3,c.z+z*18],radius:Math.max(15,h*1.5),densityRate:18*vent*amount,temperatureRate:1.4*vent*amount,velocity:[wind+x*26,5,z*26],strength:4});
+  if(thrust>0)sources.push({center:[c.x,c.y+1,c.z],radius:Math.max(10,h*1.8),densityRate:18*thrust*amount,temperatureRate:5*thrust*amount,velocity:[wind,4,-(this.windNorth||0)],strength:4});
+  if(vent>0)for(const [x,z] of [[1,0],[-1,0],[0,1],[0,-1]])sources.push({center:[c.x+x*18,c.y+3,c.z+z*18],radius:Math.max(15,h*1.5),densityRate:18*vent*amount,temperatureRate:1.4*vent*amount,velocity:[wind+x*26,5,z*26-(this.windNorth||0)],strength:4});
   if(this.cpuWorker){
    this.busy=true;this.cpuTimer=setTimeout(this.failCPUWorker,10000);
    try{this.cpuWorker.postMessage({type:'step',id:++this.cpuJob,epoch:this.epoch,dt,sources,jacobiIterations:this.pressureIterations??16});}catch(e){this.failCPUWorker();}
@@ -576,7 +579,7 @@ class Volume{
    * heat were never read back and are recorded lost. */
   if(!this.dead){this.release();this.initCPU();}
  }finally{this.busy=false;if(this.dead)this.release();}}
- update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;getWorldPosition98(cam,eye);updateMatrixWorld98(this.mesh,true);worldToLocal98(this.mesh,eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
+ update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;getWorldPosition98(cam,eye);updateMatrixWorld98(this.mesh,true);worldToLocal98(this.mesh,eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;this.mat.uniforms.flowTime.value=this.time||0;
  const quality=window.UniverseRuntime?.effects();this.mat.uniforms.samples.value=quality?.smokeSteps||56;this.mat.uniforms.adaptiveSteps.value=quality&&quality.name!=='high'?1:0;this.mat.uniforms.flatLighting.value=quality?.name==='low'?1:0;this.pressureIterations=quality?.pressureIterations;
  if(!this.busy&&this.acc>=Math.max((this.cpu||this.cpuWorker) ? .12 : .08,quality?.fluidInterval||0)&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;if(this.cpu||this.cpuWorker){try{this.runCPU(step,pos,thrust,vent,amount,wind);return true;}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('CPU volume failed',e);return false;}}const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
 }
@@ -627,7 +630,7 @@ function groundEmission(st,thrust,altitude,landing=false){
 }
 function update(T,L,parent,dt,st,thrust,thrust2,cam){
  const ui=L.effectControls??={grid:document.getElementById('lcGrid'),extent:document.getElementById('lcDomain'),amount:document.getElementById('lcVapor'),wind:document.getElementById('lcWind'),status:document.getElementById('lcGpu')};
- const mobileCap=!!window.UniverseRuntime?.constrained; /* batch159 */let extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value);const amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=Number(ui.wind.value);
+ const mobileCap=!!window.UniverseRuntime?.constrained; /* batch159 */let extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value);const amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=st?.snap?.weather?.eastMps??Number(ui.wind.value);
  let n=effectiveGrid(Number(ui.grid.value),window.UniverseRuntime?.effects()?.gridCap,L.fx?.grid,!st||st.t<0),key=n+':'+extent;
  const fxPhase=st?.snap?.booster?.phase||(st?.sep?'separated':st&&st.t>=0?'ascent':'pad');
  if(L.fx&&key!==L.fx.key){
@@ -646,16 +649,20 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
     compile storm behind the separation tab kill (2026-12-12).
     Intensity alone carries thrust; 0 lights nothing. */
  getWorldPosition98(L.s1,L.exhaust.position);L.exhaust.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(getWorldQuaternion98(L.s1,L._exQ??=new T.Quaternion()))); /* batch117 light below bells along vehicle axis, tilted entry too */
- /* batch60 booster entry glow from live thermal flux (physics already
-    computed it; visual was missing). Sprite pre-created at pad. */
- var _heat=st?.snap?.booster?.thermal?.heatWm2||0;
- var _glow=_heat>0?Math.max(0,Math.min(1,(Math.log10(_heat)-4)/1.9)):0;
- if(L.boosterGlow){L.boosterGlow.material.opacity=_glow*0.85;
-  /* batch62 crash fireball: residual propellant burns, scaled by
-     touchdown speed, decays over ~4 s sim time. */
-  if(st?.snap?.booster?.phase==='crashed'){if(L._crashT==null)L._crashT=st.snap.t;var _age=Math.max(0,st.snap.t-L._crashT);var _sp=Math.min(1,(st.snap.booster.touchdownSpeed||30)/60);var _fb=_sp*Math.exp(-_age/1.4);L.boosterGlow.material.opacity=Math.max(L.boosterGlow.material.opacity,_fb);L.boosterGlow.scale.setScalar(9+42*(1-Math.exp(-_age/0.8))*_sp);_glow=Math.max(_glow,_fb);}
-  else{L._crashT=null;L.boosterGlow.scale.setScalar(9);}}
- var _fl=0.85+0.15*Math.sin((st?.t||0)*47.3)+0.08*Math.sin((st?.t||0)*113.7);var _eng=(st?.vehicle==='falcon-heavy'&&!st.sideSep)?27:9;L.exhaust.intensity=(280*thrust*(0.35+0.65*_eng/9))*_fl+_glow*_glow*160; /* batch111 Heavy 27 engines light pad brighter (flame lightFactor) */ getWorldPosition98(/* batch83 exhaust light flickers with plume */L.s2,L.exhaust2.position);L.exhaust2.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(getWorldQuaternion98(L.s2,L._exQ??=new T.Quaternion())));L.exhaust2.intensity=100*thrust2*_fl;
+ // Irradiance on the pad and hull follows the same firing nozzles.
+ if(L.boosterGlow)L.boosterGlow.visible=false;
+ const lightFrom=plume=>{
+  const profile=plume?.userData.lastProfile;
+  if(!plume?.visible||!profile?.visible)return 0;
+  const air=Math.exp(-Math.max(0,profile.altitudeM||0)/10500);
+  return profile.lightFactor*(.06+.94*air)*Math.min(1,plume.userData.spool??1);
+ };
+ const flutter=.95+.045*Math.sin((st?.t||0)*47.3)+.025*Math.sin((st?.t||0)*113.7);
+ const sides=st?.sideSep?0:lightFrom(L.heavyFlames?.['side-left'])+lightFrom(L.heavyFlames?.['side-right']);
+ L.exhaust.intensity=300*(lightFrom(L.flame)+sides)*flutter;
+ getWorldPosition98(L.s2,L.exhaust2.position);
+ L.exhaust2.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(getWorldQuaternion98(L.s2,L._exQ??=new T.Quaternion())));
+ L.exhaust2.intensity=150*lightFrom(L.flame2)*flutter;
  if(!st||st.t<0){
   /* Countdown pre-warm (owner liftoff kill, 2026-12-13): allocate the
      pad fluid domain, spawn its worker and compile its volume shader
@@ -688,6 +695,7 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
   if(action==='release'&&f[id]){f[id].dispose();f[id]=null;f.releases++;}
   if(active&&!f[id]){f[id]=new Volume(T,parent,pos,n,id==='pad'?extent:Math.min(extent,120));f.allocations++;}
   // Analytical smoke stays available if a retired domain is revisited.
+  if(f[id])f[id].windNorth=st?.snap?.weather?.northMps||0;
   return f[id]?f[id].update(dt,pos,thrust,vent,amount,wind,cam):!active;
  }
  const r1=pageDomain('pad',L.padPos,pad.exhaust,pad.steam),r2=pageDomain('land',L.lzPos,land.exhaust,0),domains=[f.pad,f.land].filter(Boolean);

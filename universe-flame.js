@@ -659,8 +659,8 @@ function flameProfile(input) {
        gains that fraction so tip leans downwind, vacuum/no wind = straight. */
     crosswindMps: Number(inp.crosswindMps)||Math.hypot(Number(inp.windEastMps)||0,Number(inp.windNorthMps)||0),
     /*batch41 wind vector, north=-z*/
-    bendX:(Number(inp.windEastMps)||0)/(inp.stage==='s2'?3412:2765)+Math.tan(Math.max(-6,Math.min(6,Number(inp.gimbalDeg)||0))*Math.PI/180)*Math.cos((Number(inp.gimbalAxisDeg)||0)*Math.PI/180), /* batch145 TVC */
-    bendZ:-(Number(inp.windNorthMps)||0)/(inp.stage==='s2'?3412:2765)+Math.tan(Math.max(-6,Math.min(6,Number(inp.gimbalDeg)||0))*Math.PI/180)*Math.sin((Number(inp.gimbalAxisDeg)||0)*Math.PI/180),
+    bendX:(Number(inp.windEastMps)||0)*Math.sqrt(expansion.ambientPressurePa/101325)/(inp.stage==='s2'?3412:2765)+Math.tan(Math.max(-6,Math.min(6,Number(inp.gimbalDeg)||0))*Math.PI/180)*Math.cos((Number(inp.gimbalAxisDeg)||0)*Math.PI/180), /* batch145 TVC */
+    bendZ:-(Number(inp.windNorthMps)||0)*Math.sqrt(expansion.ambientPressurePa/101325)/(inp.stage==='s2'?3412:2765)+Math.tan(Math.max(-6,Math.min(6,Number(inp.gimbalDeg)||0))*Math.PI/180)*Math.sin((Number(inp.gimbalAxisDeg)||0)*Math.PI/180),
     bendDeg: Math.atan2(Math.abs(Number(inp.crosswindMps)||0), inp.stage==='s2'?3412:2765)*180/Math.PI,
     seed: Number(inp.seed)||0,
     billow: 0.06 + 0.30 * throttle + Math.min(.6,Math.abs(Number(inp.crosswindMps)||0)/(inp.stage==='s2'?3412:2765)*8),
@@ -1209,73 +1209,119 @@ function setNozzleAnchors(plume,points){
 /* Real-time emission/absorption approximation: ray-march inside ONE
  * bounding proxy, not overlaid luminous polygon walls. The near field
  * remains the nine source-aligned GPU gas streams. No CFD claim. */
-var VOLUME_VERT=[
- 'varying vec3 vLocal;',
- 'void main(){vLocal=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'
-].join('\n');
-var VOLUME_FRAG=[
- 'precision highp float;',
- 'varying vec3 vLocal;',
- 'uniform vec3 uEye;',
- 'uniform float uAdvect,uDensity,uThrottle,uLength,uWidth,uNear,uSteps,uNozzle,uSeed,uDenseLength;',
- 'uniform float uShockStrength,uShockSpacingM,uVacuum,uExitFrac,uGroundDistM;',
- 'uniform vec2 uBend;',
- 'float field(vec3 p,float a){',
- /* batch118 downstream convection: phase a*k-t, one velocity all
-    octaves; seed rotates xz so engines decorrelate spatially. */
- ' float t=uAdvect*30.0;',
- ' float cs=cos(uSeed*2.39),sn=sin(uSeed*2.39);vec2 q=mat2(cs,-sn,sn,cs)*p.xz;',
- ' float v=sin(q.x*7.0+q.y*5.0+a*48.0-t+uSeed*3.1);',
- ' v+=0.52*sin(q.y*11.0-q.x*6.0+a*103.0-t*2.15);',
- ' v+=0.28*sin(q.x*19.0+q.y*17.0+a*179.0-t*3.73);',
- ' return v/1.8;',
- '}',
- 'void main(){',
- ' vec3 rd=normalize(vLocal-uEye);',
- ' vec3 inv=1.0/(sign(rd+vec3(1e-8))*max(abs(rd),vec3(1e-6)));',
- ' vec3 a=(-vec3(0.5)-uEye)*inv,b=(vec3(0.5)-uEye)*inv;',
- ' vec3 lo=min(a,b),hi=max(a,b);',
- ' float begin=max(0.0,max(lo.x,max(lo.y,lo.z)));',
- ' float end=min(hi.x,min(hi.y,hi.z)); if(end<=begin)discard;',
- ' float ds=(end-begin)/uSteps;',
- ' float opticalStep=ds*length(rd*vec3(uWidth,uLength,uWidth));',
- ' vec3 accum=vec3(0.0);float trans=1.0;',
- ' for(int i=0;i<28;i++){',
- '  if(float(i)>=uSteps || trans<0.012)break;',
- '  vec3 p=uEye+rd*(begin+(float(i)+0.5)*ds);',
- '  float axial=clamp(0.5-p.y,0.0,1.0);float distanceM=axial*uLength;',
- '  float turbulence=field(p,axial);',
- '  float density,hot,r,shock;',
- // One straight plume per lit engine, full luminous length (owner
- // direction 2026-12-12). The radius grows only slightly downstream
- // — straight, never the old widening merged column. Mach diamonds
- // at the pressure-ratio shock-cell spacing (4.7 m measured for a
- // Merlin at sea level; polish29), strength fading at perfect
- // expansion and in vacuum; colour runs white-yellow at the nozzle
- // to deep orange-red at the tip via `hot`, paling as ambient
- // pressure falls (less soot afterburning in thin air).
- '   float radius=0.42*mix(clamp(uExitFrac,0.15,1.0),1.0,smoothstep(0.0,0.30,axial))*(1.0+0.14*turbulence*smoothstep(0.02,0.30,axial));', /* batch118 proxy headroom for sway/bend */
- '   vec2 sway=vec2(sin(axial*14.0-uAdvect*2.2+uSeed),cos(axial*12.0-uAdvect*1.9) )*axial*0.035+uBend*axial*axial*uLength/max(uWidth,0.01);',
- '   r=length(p.xz-sway)/radius;',
- '   shock=uShockStrength*pow(0.5+0.5*sin(distanceM*6.2831853/max(uShockSpacingM,0.5)+0.25*turbulence),7.0)*exp(-distanceM/max(uShockSpacingM*3.4,8.0));',
- /* batch118 radial falloff + axial thinning + shock necking;
-    gain renormalised so interior structure stays visible. */
- '   float tailFade=(1.0/(1.0+2.2*axial))*(1.0-smoothstep(0.72,1.0,axial));',
- '   density=exp(-2.0*r*r)*tailFade*(1.0+0.20*shock);',
- '   density*=uDensity*0.95*(0.72+0.48*turbulence)*mix(1.0,0.22,axial*uVacuum);',
- '   density*=exp(-max(0.0,distanceM-uGroundDistM)/2.5);',
- '   hot=clamp(0.06+0.36*(1.0-r)+0.26*shock+0.58*pow(1.0-axial,2.0)+0.12*turbulence,0.0,1.0);',
- // Temperature proxy with textured hot filaments, not flat orange or white screen glare.
- '  vec3 rgb=mix(vec3(0.83,0.13,0.018),vec3(1.0,0.94,0.72),hot);',
- '  rgb=mix(rgb,vec3(1.0,0.76,0.50)*(0.35+0.65*hot),uVacuum*0.38);',
- '  rgb*= (0.80+0.20*uThrottle)*(0.84+0.16*turbulence);',
- '  float opacity=1.0-exp(-max(0.0,density)*opticalStep*0.72);',
- '  accum+=trans*opacity*rgb;trans*=1.0-opacity;',
- ' }',
- ' float alpha=1.0-trans;if(alpha<0.005)discard;',
- ' gl_FragColor=vec4(accum/max(alpha,0.005),alpha);',
- '}'
-].join('\n');
+// One ray integral per firing bell. The dense core scale stays available
+// to the ground model. The optical envelope follows free expansion. A
+// sheared, tapered box bounds the integral even at large gimbal angles.
+var VOLUME_VERT=`
+varying vec3 vLocal;
+uniform float uExitFrac,uLength,uWidth;
+uniform vec2 uBend;
+#include <common>
+#include <logdepthbuf_pars_vertex>
+void main(){
+ float a=.5-position.y;
+ vLocal=position;
+ vLocal.xz=vLocal.xz*mix(uExitFrac,1.,a)+uBend*(a*uLength/uWidth);
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(vLocal,1.);
+ #include <logdepthbuf_vertex>
+}`;
+var VOLUME_FRAG=`
+precision highp float;
+varying vec3 vLocal;
+uniform vec3 uEye;
+uniform float uAdvect,uDensity,uThrottle,uLength,uWidth,uSteps,uSeed;
+uniform float uShockStrength,uShockSpacingM,uVacuum,uExitFrac,uGroundDistM,uShear;
+uniform vec2 uBend;
+#include <common>
+#include <logdepthbuf_pars_fragment>
+// A continuous convected field. Radial waves and longitudinal eddies
+// have different scales but advect together with the exhaust.
+float hash12(vec2 p){
+ vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+float noise2(vec2 p){
+ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x),
+            mix(hash12(i+vec2(0,1)),hash12(i+1.),f.x),f.y);
+}
+void main(){
+ #include <logdepthbuf_fragment>
+ vec3 rd=normalize(vLocal-uEye);
+ // Intersect six planes in sheared coordinates. A tight integration
+ // interval keeps even a four-step distant sample on the exit plane.
+ vec2 bend=uBend*uLength/uWidth;
+ vec2 o=uEye.xz-bend*(.5-uEye.y),v=rd.xz+bend*rd.y;
+ float taper=.5*(1.-uExitFrac);
+ vec4 dist=vec4(.5*uExitFrac+taper*(.5-uEye.y))-vec4(o,-o);
+ vec4 rate=vec4(v,-v)+taper*rd.y;
+ vec4 hit=dist/(rate+vec4(1.e-8));
+ vec4 nearT=mix(hit,vec4(-1.e7),greaterThanEqual(rate,vec4(0.)));
+ vec4 farT=mix(vec4(1.e7),hit,greaterThanEqual(rate,vec4(0.)));
+ vec2 caps=(vec2(-.5,.5)-uEye.y)/(rd.y+1.e-8);
+ float begin=max(max(0.,min(caps.x,caps.y)),max(max(nearT.x,nearT.y),max(nearT.z,nearT.w)));
+ float end=min(max(caps.x,caps.y),min(min(farT.x,farT.y),min(farT.z,farT.w)));
+ if(end<=begin)discard;
+ float ds=(end-begin)/uSteps;
+ float opticalStep=ds*length(rd*vec3(uWidth,uLength,uWidth));
+ vec3 accum=vec3(0.);float trans=1.;
+ float flow=mod(uAdvect,1024.)*2.7;
+ for(int i=0;i<28;i++){
+  if(float(i)>=uSteps||trans<.012)break;
+  float tRay=begin+(float(i)+.5)*ds;
+  float axial=clamp(.5-uEye.y-rd.y*tRay,0.,1.);
+  float distanceM=axial*uLength;
+  if(distanceM>uGroundDistM+.45)continue;
+  float span=mix(uExitFrac,1.,axial);
+  vec2 uv=(o+v*tRay)*2./span;
+  float shear=(.22+.78*smoothstep(0.,.24,axial))*uShear;
+  float adv=distanceM*1.18-flow*1.85;
+  uv+=.20*shear*vec2(sin(adv*.71+uSeed),cos(adv*.49-uSeed));
+  float r=length(uv); if(r>1.)continue;
+  vec2 eddy=vec2(uv.x*2.5+uv.y*1.7+uSeed*7.,adv+uv.y*.83);
+  float billow=noise2(eddy);
+  float filament=noise2(eddy*vec2(3.9,2.57)+billow*1.95);
+  float shred=noise2(eddy*vec2(13.,5.9)+2.6*filament);
+  float n=.48*billow+.32*filament+.20*shred-.5;
+  // Compression/expansion fronts intersect off axis, giving oblique
+  // cells instead of parallel bands. Pressure matching removes them.
+  float phase=distanceM*6.2831853/max(uShockSpacingM,.5)+n*.7;
+  float shock=uShockStrength*pow(0.5+0.5*sin(distanceM*6.2831853/max(uShockSpacingM,.5)+n*.7+r*3.9),5.);
+  shock=(shock+uShockStrength*pow(.5+.5*sin(phase-r*3.9),5.))*exp(-distanceM/max(3.45*uShockSpacingM,1.))*.72;
+  float radius=.59-.12*axial+.72*shear*n-.16*shock;
+  float rr=r/max(.2,radius);
+  float core=exp(-2.25*rr*rr);
+  float mixGas=core*(1.-smoothstep(.68,1.,r))*(max(.0,1.+2.6*n*shear));
+  float tail=(1.-smoothstep(.47+.23*n,.998,axial))/(1.+1.8*axial);
+  // Conservation of mass in the expanding stream. Integrated column
+  // density falls with radius even when several plumes overlap.
+  float dilution=pow(uExitFrac/span,1.68*uVacuum);
+  float density=uDensity*mixGas*tail*dilution*(1.+1.05*shock);
+  density*=1.-smoothstep(uGroundDistM-.15,uGroundDistM+.45,distanceM);
+  float hot=clamp(.52+core*.51-.84*axial+.59*shock+shear*n*1.12,0.,1.);
+  vec3 ember=vec3(.85,.105,.013);
+  vec3 rgb=mix(ember,vec3(1.,.59,.135),smoothstep(.04,.66,hot));
+  rgb=mix(rgb,vec3(1.,.993,.932),smoothstep(.58,1.,hot));
+  rgb=mix(rgb,vec3(.6,.69,.86)+hot*vec3(.39,.25,.14),uVacuum*.83);
+  float opacity=1.-exp(-max(0.,density)*opticalStep*(.82+1.08*uThrottle));
+  accum+=trans*opacity*rgb;trans*=1.0-opacity;
+ }
+ float alpha=1.-trans;if(alpha<.002)discard;
+ gl_FragColor=vec4(accum/alpha,alpha);
+}`;
+
+// Optical radii in metres. Empirical mixing angles, not a CFD solution.
+function jetEnvelope(d,length,throttle,seed,speedRelMps){
+ var rare=d.vacuumFactor||0,exit=d.exitDiameterM||.92;
+ var edge=exit*1.54;
+ var width=Math.max(edge,d.engineWidthM*1.61+length*(.028+.49*rare*rare));
+ var air=Math.pow(1-rare,4),mach=Math.abs(speedRelMps||0)/310;
+ return {widthM:width,exitFrac:edge/width,
+  density:d.density*(.05+.95*throttle)*(1-.36*rare),
+  shear:Math.min(1.42,(.78+.36*throttle+Math.min(.34,.055*mach*mach*air))*(1-.63*rare)),
+  seed:seed};
+}
 /* Projected-size adaptivity for the raymarched volumes (detail only:
  * thrust, plume dimensions, density and colour are untouched). The
  * governor tier sets the CLOSE-UP step count; when the whole plume is
@@ -1337,7 +1383,7 @@ function projectedPlumePx(mesh,camera,renderer,eyeWorld){
 function createExhaustVolume(T,nozzle,geometry){
  if(!T.BoxGeometry||!T.Vector3||!T.Points||!T.NormalBlending)return null;
  var material=new T.ShaderMaterial({vertexShader:VOLUME_VERT,fragmentShader:VOLUME_FRAG,
- uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uShockStrength:{value:1},uShockSpacingM:{value:4.7},uVacuum:{value:0},uExitFrac:{value:0.42},uGroundDistM:{value:1e6},uDenseLength:{value:1},uBend:{value:new T.Vector2()}},
+ uniforms:{uEye:{value:new T.Vector3()},uShear:{value:1},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uShockStrength:{value:1},uShockSpacingM:{value:4.7},uVacuum:{value:0},uExitFrac:{value:0.42},uGroundDistM:{value:1e6},uDenseLength:{value:1},uBend:{value:new T.Vector2()}},
  transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,fog:false});
  material.userData.sideFlip=true; /* onBeforeRender flips Front<->Back inside the plume: warmup precompiles both, needed-only */
  var mesh=new T.Mesh(geometry||new T.BoxGeometry(1,1,1),material);mesh.name=nozzle?'continuous Merlin nozzle flame':'integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=nozzle?9:0; /* above limb/clouds: no depth write */
@@ -1346,7 +1392,9 @@ function createExhaustVolume(T,nozzle,geometry){
   var eye=material.uniforms.uEye.value;getWorldPosition98(camera,eye);
   var eyeWorld={x:eye.x,y:eye.y,z:eye.z};
   worldToLocal98(mesh,eye);
-  var inside=Math.abs(eye.x)<.5&&Math.abs(eye.y)<.5&&Math.abs(eye.z)<.5;
+  var u=material.uniforms,a=.5-eye.y,r=.5*(u.uExitFrac.value+(1-u.uExitFrac.value)*a);
+  var b=u.uBend.value,k=a*u.uLength.value/u.uWidth.value;
+  var inside=a>0&&a<1&&Math.abs(eye.x-b.x*k)<r&&Math.abs(eye.z-b.y*k)<r;
   var side=inside?T.BackSide:T.FrontSide;if(material.side!==side){material.side=side;material.needsUpdate=true;}
   var mobile=globalThis.UniverseRuntime?.constrained; /* batch159 */
   var quality=globalThis.UniverseRuntime?.effects();
@@ -1402,10 +1450,23 @@ function updateNozzleVolumes(plume,profile,advect,drop,lengthScale,ignitionAge){
   // origin. Each plume runs the full luminous length, straight from
   // its own nozzle, with a per-engine length/width flicker so the
   // nine never pulse in lockstep.
-  /*batch47 staggered ignition*/ var _delay=i===0?0:0.012*i; var _fill=Number.isFinite(ignitionAge)?fill*(0.25+0.75*clamp01((ignitionAge-_delay)*2.8))/(0.25+0.75*clamp01(ignitionAge*2.8)):fill; var _ep=profile.enginePlumes&&profile.enginePlumes[i];var _lenScale=_ep&&d.engineLengthM>0?Math.max(.15,Math.min(1.3,_ep.lengthM/d.engineLengthM)):1; /* deep-local-160 per-engine health/feed length */ var length=d.engineLengthM*_lenScale*_fill*(1+0.035*Math.sin(advect*2.3+i*1.71));
-  var width=d.engineWidthM*(1+0.03*Math.sin(advect*1.9+i*2.39));
+  var ep=profile.enginePlumes?.[i];
+  var throttle=clamp01(Math.min(ep?.throttle??profile.throttle,plume.userData.spool));
+  var length=ep?.lengthM>0?ep.lengthM:d.engineLengthM; // per-engine health/feed length from the solver
+  var seed=(profile.seed||0)*4.79+i*.731;
+  length*=fill*(1+.029*Math.sin(advect*2.3+seed));
+  var cell=ep||d;
+  var dir=ep?.direction;
+  var bendX=profile.bendX||0,bendZ=profile.bendZ||0;
+  if(dir&&dir[1]<-.5){bendX=dir[0]/-dir[1];bendZ=dir[2]/-dir[1];}
+  var optics=jetEnvelope(d,length,throttle,seed,profile.speedRelMps);
+  var width=optics.widthM;
   jet.position.set(p.x,drop+p.y-length/2,p.z);jet.scale.set(width,length,width);
-  setUniforms(jet,{uAdvect:advect,uDensity:d.density,uThrottle:profile.throttle,uLength:length,uWidth:width,uSeed:i*0.73,uDenseLength:length,uShockStrength:d.shockStrength||0,uShockSpacingM:d.diamondSpacingM||4.7,uVacuum:d.vacuumFactor||0,uExitFrac:Math.min(1,(d.exitDiameterM||0.92)/Math.max(width,0.01)),uGroundDistM:Math.min(length+10,(profile.altitudeM||0)+1.7),uBend:[profile.bendX||0,profile.bendZ||0]});
+  setUniforms(jet,{uAdvect:advect,uDensity:optics.density,uShear:optics.shear,uThrottle:throttle,
+    uLength:length,uWidth:width,uSeed:seed,uShockStrength:cell.shockStrength||0,
+    uShockSpacingM:cell.diamondSpacingM||4.7,uVacuum:d.vacuumFactor||0,
+    uExitFrac:optics.exitFrac,uGroundDistM:Math.min(length+10,(profile.altitudeM||0)+1.7),
+    uBend:[bendX,bendZ]});
  }
 }
 function createPlume(T, opts) {
@@ -1426,6 +1487,12 @@ function createPlume(T, opts) {
   var _Plumes=(typeof globalThis!=='undefined'&&globalThis.UniversePlumes)||null;
   var ventRig=_Plumes?_Plumes.createInstancedRig(T,8,'vent/leak gas jets (shared plume family)'):null;
   if(ventRig){group.add(ventRig.mesh);group.userData.ventRig=ventRig;}
+  // Live Three.js has the volume pipeline. Do not allocate the old
+  // texture meshes, glow, ignition ring or nozzle sprites alongside it.
+  if(gasVolume){
+    group.userData.prevVisible=false;group.userData.ignitionT=0;
+    group.visible=false;return group;
+  }
   var nozzleGas=createNozzleParticles(T,o.stage,drop);
   if(nozzleGas){group.add(nozzleGas);group.userData.nozzleGas=nozzleGas;}
   // Width is now the tip DIAMETER (profile.widthM): the cone scales
@@ -1653,7 +1720,7 @@ function updatePlume(plume, profile, time) {
   /* No fake fallback (2026-12-10): when the GLB plume failed to load the
      plume stays hidden — the shader cylinders are never rendered as a
      substitute. updatePlume returns invisible until a real GLB is attached. */
-  if (plume.userData.glbFailed) {
+  if (plume.userData.glbFailed && !plume.userData.gasVolume) {
     plume.visible = false;
     plume.userData.prevVisible = false;
     return { visible: false, lengthM: 0, widthM: 0 };
@@ -1854,10 +1921,15 @@ function updatePlume(plume, profile, time) {
   // raymarch step count adapts.
   if(volume){
     var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM,plume.userData.stage,profile.speedRelMps);
+    // The live volumetric renderer lights the deck with the real point
+    // lights. No billboard, ring of sprites or luminous ground disc.
+    if(sheet)sheet.visible=false;
+    if(spread)spread.visible=false;
+    if(ring)ring.visible=false;
     volume.visible=false;
     var fill=(0.25+0.75*clamp01((t-plume.userData.ignitionT)*2.8))*(1+.035*f1*wob)*Math.min(1,Math.sqrt(_spool/Math.max(profile.throttle,0.01))); /* batch107 spool-scaled fill */
     updateNozzleVolumes(plume,profile,advect,drop,fill,t-plume.userData.ignitionT);
-    plume.userData.liveVolumeDimensions={denseLengthM:dense.lengthM,denseWidthM:dense.widthM,tailM:dense.tailM,proxyLengthM:dense.engineLengthM,proxyWidthM:dense.engineWidthM,density:dense.density,activeNozzles:(plume.userData.nozzleVolumes||[]).filter(j=>j.visible).length};
+    plume.userData.liveVolumeDimensions={denseLengthM:dense.lengthM,denseWidthM:dense.widthM,tailM:dense.tailM,proxyLengthM:dense.engineLengthM,proxyWidthM:jetEnvelope(dense,dense.engineLengthM,profile.throttle,0,profile.speedRelMps).widthM,density:dense.density,activeNozzles:(plume.userData.nozzleVolumes||[]).filter(j=>j.visible).length};
     if(!plume.userData.surfacesHidden){
       for(const m of [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB])if(m)m.visible=false;
       plume.userData.surfacesHidden=true;
@@ -1875,7 +1947,7 @@ function updatePlume(plume, profile, time) {
     machDiamonds: profile.machDiamonds,
     diamondSpacingM: profile.diamondSpacingM || 0,
     baseSpreadM: spreadM, baseSpreadOpacity: spreadOpacity,
-    ringVisible: ringOn };
+    ringVisible: !volume&&ringOn };
 }
 
 /* Engines off (reset / cutoff): hide the plume, or zero a legacy sprite. */
@@ -2157,7 +2229,7 @@ var api = {
   OWNER_BOUND_HALF_ANGLE_DEG:OWNER_BOUND_HALF_ANGLE_DEG,
   adaptVolumeSteps:adaptVolumeSteps,
   projectedPlumePx:projectedPlumePx,
-  volumeFragmentShader: VOLUME_FRAG,
+  jetEnvelope: jetEnvelope, volumeFragmentShader: VOLUME_FRAG,
   nozzleFragmentShader: JET_FRAG,
   plumeGLBSpec: plumeGLBSpec,
   videoTextureParams: videoTextureParams,

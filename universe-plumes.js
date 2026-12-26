@@ -331,9 +331,11 @@
 
   /* ---- Shared shader family (one program, instanced) ---- */
   const VERT = [
+    '#include <common>',
     'varying vec3 vPos;varying float vSeed,vEdge;',
     'varying vec4 vPlume;varying vec2 vShock;',
     'uniform float clock;',
+    '#include <logdepthbuf_pars_vertex>',
     'attribute vec4 aPlume;',   /* power, hot, expansion, turbulence */
     'attribute vec2 aShock;',   /* shockStrength, diamonds along length */
     'void main(){',
@@ -350,37 +352,38 @@
     ' vec3 displaced=position;',
     ' displaced.xy*=1.+z*(aPlume.z*.55+turb*flutter);',
     ' gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(displaced,1.);',
+    '#include <logdepthbuf_vertex>',
     '}'
   ].join('\n');
   const FRAG = [
+    '#include <common>',
     'varying vec3 vPos;varying float vSeed,vEdge;',
     'varying vec4 vPlume;varying vec2 vShock;',
     'uniform float clock;',
+    '#include <logdepthbuf_pars_fragment>',
     'float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
     'float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);',
     ' return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),',
     '  mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}',
     'void main(){',
-    ' float z=clamp(vPos.z,0.,1.);float q=abs(vEdge);',
-    ' float hot=vPlume.y,power=vPlume.x;',
-    ' float arc=atan(vPos.y,vPos.x),t=clock*(13.+hot*7.);',
-    ' float n=noise(vec2(arc*3.+vSeed,z*10.-t))*.63',
-    '  +noise(vec2(arc*8.+vSeed,z*28.-t*1.8))*.37;',
-    ' float tail=pow(1.-z,mix(2.2,1.45,hot)),streak=.42+.92*n;',
-    /* Mach diamonds: shock-cell knots at the physics spacing,
-     * strength from chamber-vs-ambient; zero in vacuum/optimal. */
-    ' float shock=vShock.x*pow(.5+.5*cos(z*vShock.y*6.2831853-n*1.5),3.)',
-    '  *exp(-z*2.2);',
-    ' vec3 cold=mix(vec3(.58,.55,.50),vec3(.99,.96,.90),exp(-z*15.));',
-    ' vec3 flame=mix(vec3(1.,.22,.045),vec3(1.,.83,.43),tail*streak);',
-    ' vec3 tint=mix(cold,flame,hot);',
-    ' float sigma=mix(.78,.53,hot)-.20*z+(n-.5)*mix(.5,.34,hot);',
-    ' float glow=exp(-q*q/(sigma*sigma));',
-    ' float core=exp(-q*q*11.)*exp(-z*5.);',
-    ' float shear=noise(vec2(arc*13.+vSeed,z*42.-t*2.3));',
-    ' float a=tail*streak*(glow*(.57+shock)*mix(.65,1.3,shear)+1.5*core)',
-    '  *sqrt(max(power,0.))*(1.-smoothstep(.79,1.,q));',
-    ' gl_FragColor=vec4(tint,a*mix(.15,2.15,hot));',
+    '#include <logdepthbuf_fragment>',
+    ' float z=clamp(vPos.z,0.,1.),q=abs(vEdge);',
+    ' float hot=max(vPlume.y,0.),power=vPlume.x;',
+    ' float plumeTime=mod(clock,256.)*(11.+hot*6.);',
+    ' vec2 st=vec2(vEdge*2.3+vSeed,z*11.-plumeTime);',
+    ' float n=noise(st)*.61+noise(st*vec2(3.8,2.7))*.39;',
+    ' float tail=pow(1.-z,mix(1.55,1.18,hot));',
+    ' float shock=vShock.x*pow(.5+.5*cos(z*vShock.y*6.2831853+q*3.6-n),4.)*exp(-z*3.1);',
+    ' float sigma=.56-.17*z+(n-.5)*(.34+.23*hot);',
+    ' float gas=exp(-q*q/(sigma*sigma))*(1.-smoothstep(.69,1.,q));',
+    ' float core=exp(-q*q*9.-z*6.);',
+    ' float streak=noise(st*vec2(7.,4.4)+vec2(n*1.3,0.));',
+    ' float rare=clamp(vPlume.z-.25,0.,1.);',
+    ' float tau=tail*power*(gas*(.15+n+streak*.5+shock)+1.9*core);',
+    ' tau*=mix(.58,3.2,hot)/(1.+rare*z*2.6);',
+    ' vec3 tint=mix(vec3(.39,.62,.94),vec3(.94,.978,1.),clamp(core+hot*tail*.89,0.,1.));',
+    ' if(vPlume.y<0.)tint=vec3(.61,.63,.67);',
+    ' gl_FragColor=vec4(tint,1.-exp(-max(0.,tau)));',
     '}'
   ].join('\n');
 
@@ -421,7 +424,7 @@
     if (!rig || !state || index < 0 || index >= rig.capacity) return false;
     const p = rig.plumeAttr.array, s = rig.shockAttr.array;
     p[index * 4] = clamp01(fin(state.brightness, state.throttle));
-    p[index * 4 + 1] = state.hot ? 1 : 0;
+    p[index * 4 + 1] = state.class==='vent' ? -1 : state.hot ? 1 : 0;
     p[index * 4 + 2] = clamp(fin(state.expansion, 0.25), 0, 1.3);
     p[index * 4 + 3] = clamp01(fin(state.turbulence, 0.3));
     s[index * 2] = clamp01(fin(state.shockStrength, 0));
