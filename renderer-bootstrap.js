@@ -15,7 +15,27 @@
   return;
  }
  let started=false;
- const start=()=>{if(started)return;started=true;try{window.UniverseObserver?.syncPhysics();}catch(e){} /* deep-local-72 defer-all: sync after deferred Observer */const s=document.createElement('script');s.src=(lock==='simulation'?'simulation-app.js':'observation-app.js')+(window.UniverseBuild?.stamp?'?v='+window.UniverseBuild.stamp:'');s.onerror=()=>{window.UniverseEntryWatch?.fail('The main Universe program failed to load.');}; /* deep-local-53 own app per world; deep-local-88 no app.js fallback */document.body.appendChild(s);};
+ const start=()=>{if(started)return;started=true;
+  /* fix239-gen fail closed, self-debug: live deep-local-239 shipped
+   * simulation/observation HTML pointing at gen/* modules while the
+   * release snapshot omitted gen/ entirely — every module 404'd and
+   * the world app died on window.UniverseState.create with no named
+   * cause. Deferred modules run before this bootstrap, so a missing
+   * UniverseBuild/UniverseState here means their files failed to
+   * load; name them and load nothing instead of throwing blind. */
+  const missing=[];
+  if(!window.UniverseBuild?.stamp)missing.push('universe-build.js (UniverseBuild)');
+  if(typeof window.UniverseState?.create!=='function')missing.push('universe-state.js (UniverseState)');
+  if(missing.length){
+   const msg='Universe cannot start: required module(s) failed to load — '+missing.join(', ')+'. The served build is incomplete (missing gen/ files); reload will not fix it.';
+   console.error(msg);
+   document.documentElement.dataset.entryLock='missing-modules';
+   try{window.UniverseEntryWatch?.fail(msg);}catch(e){}
+   const banner=document.getElementById('err');
+   if(banner){banner.style.display='block';banner.textContent=msg;}
+   return;
+  }
+  try{window.UniverseObserver?.syncPhysics();}catch(e){} /* deep-local-72 defer-all: sync after deferred Observer */const s=document.createElement('script');s.src=(lock==='simulation'?'simulation-app.js':'observation-app.js')+(window.UniverseBuild?.stamp?'?v='+window.UniverseBuild.stamp:'');s.onerror=()=>{window.UniverseEntryWatch?.fail('The main Universe program failed to load.');}; /* deep-local-53 own app per world; deep-local-88 no app.js fallback */document.body.appendChild(s);};
  /* Polish36: 15 s bound on opt-in WebGPU; late success ignored. */
  const gpuDeadline=setTimeout(()=>{if(!started){console.warn('Native renderer initialization timed out; using original WebGL');document.documentElement.dataset.renderer='webgl-fallback';start();}},15000);
  if(new URLSearchParams(location.search).get('renderer')!=='webgpu'||!navigator.gpu){clearTimeout(gpuDeadline);start();return;}
