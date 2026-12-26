@@ -1727,7 +1727,7 @@ function defer193(kind,load){
 }
 function releaseDeferred193(){
  if(_defer193.released)return;_defer193.released=true;
- try{baseTexScheduler?.trigger('sun','193-first-need');baseTexScheduler?.trigger('moon','193-first-need');}catch(e){}
+ try{const _up193=window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.upfront:-1;baseTexScheduler?.trigger('sun','193-first-need',_up193);baseTexScheduler?.trigger('moon','193-first-need',_up193);}catch(e){} /* moon237 upfront: approach priority was gate/hold-starved, Moon map never fetched in moon236 */
  for(const k of ['sky','night']){const f=_defer193[k];_defer193[k]=null;if(f)try{f();}catch(e){}}
  try{window.UniverseFlightRecorder?.event('defer193-release',{maps:'sky+sun+moon+night'},true);}catch(e){}
 }
@@ -1856,6 +1856,11 @@ function baseTexTick(){
  var entered=!!(window.UniverseEntry&&UniverseEntry.chosen); /* deep-local-52 Stage E picker-only index */
  /*193 first-need release: liftoff/ascent or any off-pad state. */
  if(isSimulationEntry()&&!_defer193.released&&((typeof launchState!=='undefined'&&launchState&&launchState.t>=0)||S.flight.simOrbit||S.flight.physicalTransfer||S.view.surfaceActive||S.view.destinationView))releaseDeferred193();
+ /* moon237: a shed/cancelled first-need job returns to evicted;
+  * re-trigger Sun/Moon at upfront priority while flying so one
+  * shed cannot leave a plain Moon for the whole mission. Trigger
+  * is a no-op unless deferred/evicted. */
+ if(isSimulationEntry()&&_defer193.released&&baseTexScheduler&&((typeof launchState!=='undefined'&&launchState&&launchState.t>=0)||S.flight.simOrbit||S.flight.physicalTransfer)){const _up237=window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.upfront:-1;baseTexScheduler.trigger('sun','237-flight-retry',_up237);baseTexScheduler.trigger('moon','237-flight-retry',_up237);}
  /* Memory residency: idle fill is Observation-only. At the pad, on
     a surface, in transit or in flight the deferred/planet base maps
     are observatory-only imagery the current view cannot see (Earth
@@ -1942,7 +1947,7 @@ function restoreObservatoryHires(){
 window.UniverseBaseTextures={
  state:function(key){return baseTexScheduler?baseTexScheduler.state(key):null;},
  report:function(){return baseTexScheduler?baseTexScheduler.report():null;},
- trigger:function(key){return baseTexScheduler?baseTexScheduler.trigger(key):false;},
+ trigger:function(key,reason,priority){return baseTexScheduler?baseTexScheduler.trigger(key,reason,priority):false;}, /* moon237 priority passthrough */
  evictObservatory:evictObservatoryBaseTextures,restoreHires:restoreObservatoryHires,hiresPending:function(){return observatoryHiresPending.length;},
  tick:baseTexTick
 };
@@ -2185,7 +2190,8 @@ bootLoad(function(){return fetchBounded89('assets/data/stars.json').then(r=>{if(
  * after HYG stars, geometry ~17 KB): true J2000 RA/Dec discs, no
  * labels/lines/pickables. Observation's log-distance chart shell
  * below reuses this geometry and stays Observation-only. */
-bootLoad(function(){return fetchBounded89('assets/data/deepsky.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{
+var _deepskyPromise230=null;function loadDeepsky230(){if(!_deepskyPromise230)_deepskyPromise230=fetchBounded89('assets/data/deepsky.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()});return _deepskyPromise230;} /* integrate230 one deepsky fetch both loaders */
+bootLoad(function(){return loadDeepsky230().then(data=>{
  if(!Array.isArray(data.objects)||!data.objects.length)throw Error('Empty OpenNGC catalogue');
  if(!skyDeepGeometry){skyDeepGeometry=makeDeepSkyGeometry169(data.objects);skyInstances.forEach(fillSimulationSky);}
 }).catch(()=>reportLoadIssue('Deep-sky catalogue','nebulae/galaxies unavailable'));});
@@ -2321,7 +2327,7 @@ function buildBody(el,isDwarf){
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
   if(window.UniverseEnv&&rec.shadowUniforms)UniverseEnv.patchBodyMaterial(cloudMat,{THREE:THREE,uniforms:rec.shadowUniforms}); /* polish25: Moon shadow + disc terminator on the cloud deck too (shared uniforms) */
-  acquireSharedTexture(TEX_CLOUDS,'globe:earth-clouds').then(function(t){var settled=false;queueTextureUpload(t,function(){settled=true;t.colorSpace=THREE.NoColorSpace;raiseAnisotropy(t,governorAnisotropy(16));if(!cloudMat.alphaMap||cloudMat.alphaMap===t||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else releaseSharedTexture(t,'globe:earth-clouds');},{essential:true,tag:'globe:earth-clouds',onCancel:function(){if(settled)return;settled=true;if(cloudMat.alphaMap!==t)releaseSharedTexture(t,'globe:earth-clouds');console.warn('Real Earth clouds upload shed — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;}});},function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;}); /* Polish32: same 2K cloud object the continuous-Earth shell binds (was a second 10.7 MiB GPU copy until the hires atlas replaced both) */
+  acquireSharedTexture(TEX_CLOUDS,'globe:earth-clouds',window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.essential:0) /*moon238 launch-scene clouds essential: hires default was held all flight and blocked continuous-Earth ready via the shared promise*/.then(function(t){var settled=false;queueTextureUpload(t,function(){settled=true;t.colorSpace=THREE.NoColorSpace;raiseAnisotropy(t,governorAnisotropy(16));if(!cloudMat.alphaMap||cloudMat.alphaMap===t||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else releaseSharedTexture(t,'globe:earth-clouds');},{essential:true,tag:'globe:earth-clouds',onCancel:function(){if(settled)return;settled=true;if(cloudMat.alphaMap!==t)releaseSharedTexture(t,'globe:earth-clouds');console.warn('Real Earth clouds upload shed — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;}});},function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;}); /* Polish32: same 2K cloud object the continuous-Earth shell binds (was a second 10.7 MiB GPU copy until the hires atlas replaced both) */
   var cloudGeo=shareSphereTopology(new THREE.SphereGeometry(el.vr,128,96),128,96);cloudGeo.scale((6378.137+6.5)/6371,(6356.752+6.5)/6371,(6378.137+6.5)/6371) /* batch131 one 6.5km cloud layer everywhere */;var clouds=new THREE.Mesh(cloudGeo,cloudMat);mesh.add(clouds);rec.clouds=clouds;
   defer193('night',function(){acquireSharedTexture(TEX_NIGHT,'globe:earth-night').then(function(t){ /*193 night deferred in Simulation*/var settled=false;queueTextureUpload(t,function(){settled=true;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true;},{essential:true,tag:'globe:earth-night',onCancel:function(){if(settled)return;settled=true;if(mat.emissiveMap!==t)releaseSharedTexture(t,'globe:earth-night');}});},function(){});}); /*193*/ /*168 one shared night-map GPU copy: catalogue globe + Simulation Earth*/}
  if(el.rings){/* trimmed */
@@ -2719,7 +2725,7 @@ if(!isSimulationEntry())DEEP.forEach(function(dobj,i){ /* deep-local-50 deep bui
  var el=document.createElement('div');el.className='label';el.textContent=dobj.n;labelsEl&&labelsEl.appendChild(el);labelItems.push({obj:sp,el:el,name:dobj.n,ud:ud,deep:true});
 });
 /* trimmed */
-bootLoad(function(){return fetchBounded89('assets/data/deepsky.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(function(data){
+bootLoad(function(){return loadDeepsky230().then(function(data){
  var objs=data.objects||[]; if(!objs.length)return;
  /*169 OpenNGC nebulae/galaxies in the one sky, both worlds, no
   * labels/lines; the log-distance chart shell below stays
@@ -4328,7 +4334,7 @@ function flightRecorderCensusWalk(){
      identity. */
   var _img=v.image||(v.source&&v.source.data),_bytes=0,_dim=0;
   var imgKey=(_img&&_img.src)||v.source||v.image;
-  if(v.userData&&v.userData.evicted197){_bytes=0;_dim=Math.max(_img?.width||0,_img?.height||0);}else if(v.userData&&v.userData.gpuBytes191){_bytes=v.userData.gpuBytes191;_dim=Math.max(_img?.width||0,_img?.height||0);} /*191 CPU mips released, GPU bytes retained*/
+  if(v.userData&&(v.userData.evicted197||v.userData.coldDisposed234)){_bytes=0;_dim=Math.max(_img?.width||0,_img?.height||0);}else if(v.userData&&v.userData.gpuBytes191){_bytes=v.userData.gpuBytes191;_dim=Math.max(_img?.width||0,_img?.height||0);} /*191 CPU mips released, GPU bytes retained; census234 cold-disposed GPU is freed, CPU copy counted below*/
   else if(Array.isArray(v.mipmaps)&&v.mipmaps.length){var _mipN=Math.min(v.mipmaps.length,64);_frCollectionTruncated+=v.mipmaps.length-_mipN;for(var mp=0;mp<_mipN;mp++){var d=v.mipmaps[mp]&&v.mipmaps[mp].data;if(d){_bytes+=d.byteLength||d.length||0;_dim=Math.max(_dim,v.mipmaps[mp].width||0);}}}
   else if(Array.isArray(v.images)&&v.images.length){var _imgN=Math.min(v.images.length,64);_frCollectionTruncated+=v.images.length-_imgN;for(var im=0;im<_imgN;im++){var ci=v.images[im];if(ci&&ci.width&&ci.height){_bytes+=ci.width*ci.height*4*(v.generateMipmaps===false?1:4/3);_dim=Math.max(_dim,ci.width,ci.height);}}}
   else if(_img&&_img.width&&_img.height){_bytes=_img.width*_img.height*4*(v.generateMipmaps===false?1:4/3);_dim=Math.max(_img.width,_img.height);}
@@ -5248,7 +5254,7 @@ function animateObservatoryRender(dt,prevCamPos){
 function animateLaunchHousekeeping(){
  /*188 deferred warmup release by phase (sep/handoff/coast/return/abort/cutaway)*/
  try{var _L188=lcSurf();if(_L188&&(!_L188.deferredWarmupReleased188||!_L188.cutawayWarmupReleased189)&&(_L188.deferredWarmup188?.length||!_L188.cutawayWarmupReleased189)){var _ls188=typeof launchState!=='undefined'?launchState:null;var _why188=_ls188?.sep?'sep':_ls188?.handedOff?'handoff':_ls188?.returnSnap?'return':_ls188?.snap?.escape?'abort':(_ls188&&_ls188.t>90)?'coast':((!_ls188||_ls188.t<-30)&&window.UniverseLaunchCam?.mode?.()==='cutaway'?'cutaway':null); /*log227a cutaway clone warmup (owner pending1247/first-use77) never releases into powered ascent T-30..T+90; pad-idle/coast/return release it staged*/if(_why188)releaseDeferredWarmup188(_L188,_why188);}}catch(e){}
- if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||(launchState&&launchState.t<0&&launchState.t>=-10) /*maxq228a terminal-count drain: bounded pump (250ms throttle+compile backoff) spreads remaining ignition programs over T-10..0 instead of first-use burst at ignition; t>=0 ascent still blocked*/||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000||lcSurf()?.deferredWarmupPartial219&&launchState.t>90&&S.clock.speed<=10000 /*fps219 partial-release families pump in coast*/) /* deep-local-73 warmup pauses terminal/ascent (late 75-90 window + restore + handoff settle kept) */&&((window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical')||!launchState||launchState.t<-30||launchState.t<0 /*maxq228a countdown drain exempt from pressure block, still throttled/backed-off*/) /* batch52: no sync compiles liftoff-MAXQ; 198perf pad-idle latch break: pressure at pad starved warmup forever, so programs compiled at first draw (owner p95 3152ms, programs 209@128s). One bounded pump per 2 frames before T-30 is the spread cost warmup exists for; t>=-30 protection unchanged */&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&(renderedFrames%2===0||!launchState||launchState.t<-30||performance.now()<(window.__contextRestoreUntil||0))) /*log227a pad-idle/restore pump every frame; powered flight keeps every-2nd-frame*/(function(){var _now198=performance.now();var _padIdle227=!launchState||launchState.t<-30,_restore227=_now198<(window.__contextRestoreUntil||0);if(typeof constrainedDevice==='function'&&constrainedDevice()&&_now198-(window.__warmupPumpAt198||0)<(_restore227?0:_padIdle227?50:250))return; /*log227a 250ms throttle starved warmup (20/69) so programs compiled first-use in ascent; pad-idle 50ms + restore unthrottled, runtime compile-cost backoff still bounds expensive sync compiles*/if(typeof constrainedDevice==='function'&&constrainedDevice()&&launchState&&launchState.t>=0&&typeof perfState!=='undefined'&&perfState.fps<12 /*maxq228a fps yield from liftoff; countdown t<0 keeps bounded drain*/&&performance.now()>=(window.__contextRestoreUntil||0))return; /*fps219 warmup yields when flight fps has collapsed (owner 2.5fps): no added sync compile on a struggling frame; pad-idle t<-30 and context-restore staging unchanged, queue resumes when fps recovers*/window.__warmupPumpAt198=_now198; /*198 idle-pad: at most 1 warmup compile/250ms on constrained, never a burst stacked on pad load*/ var _w=lcSurf()?.effectWarmup;if(_restore227&&_w&&_w.report().queued>0&&_now198-(window.__contextRestoreStart227||_now198)<30000)window.__contextRestoreUntil=_now198+2000; /*log227a restore staging lasts until queue drains, cap 30s, not a fixed 4s*/ /* deep-local-157 warmup compiles the one scene state */ /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
+ if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||(launchState&&launchState.t<0&&launchState.t>=-10) /*maxq228a terminal-count drain: bounded pump (250ms throttle+compile backoff) spreads remaining ignition programs over T-10..0 instead of first-use burst at ignition; t>=0 ascent still blocked*/||launchState.t>75&&launchState.t<90||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000||lcSurf()?.deferredWarmupPartial219&&launchState.t>90&&S.clock.speed<=10000 /*fps219 partial-release families pump in coast*/) /* deep-local-73 warmup pauses terminal/ascent (late 75-90 window + restore + handoff settle kept) */&&((window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical')||!launchState||launchState.t<-30||launchState.t<0 /*maxq228a countdown drain exempt from pressure block, still throttled/backed-off*/) /* batch52: no sync compiles liftoff-MAXQ; 198perf pad-idle latch break: pressure at pad starved warmup forever, so programs compiled at first draw (owner p95 3152ms, programs 209@128s). One bounded pump per 2 frames before T-30 is the spread cost warmup exists for; t>=-30 protection unchanged */&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&(renderedFrames%2===0||!launchState||launchState.t<-30||performance.now()<(window.__contextRestoreUntil||0))) /*log227a pad-idle/restore pump every frame; powered flight keeps every-2nd-frame*/(function(){var _now198=performance.now();var _padIdle227=!launchState||launchState.t<-30,_restore227=_now198<(window.__contextRestoreUntil||0);if(typeof constrainedDevice==='function'&&constrainedDevice()&&_now198-(window.__warmupPumpAt198||0)<(_restore227?0:_padIdle227?50:250))return; /*log227a 250ms throttle starved warmup (20/69) so programs compiled first-use in ascent; pad-idle 50ms + restore unthrottled, runtime compile-cost backoff still bounds expensive sync compiles*/if(launchState&&launchState.t>=-10&&typeof perfState!=='undefined'&&perfState.fps<12 /*route232 fps yield extends into terminal count: at fps0.08-2.5 countdown warmup compiles (programs 228->323 in gate) starved the count itself; drain resumes at fps>=12/coast*/&&performance.now()>=(window.__contextRestoreUntil||0))return; /*fps219 warmup yields when flight fps has collapsed (owner 2.5fps): no added sync compile on a struggling frame; pad-idle t<-30 and context-restore staging unchanged, queue resumes when fps recovers*/window.__warmupPumpAt198=_now198; /*198 idle-pad: at most 1 warmup compile/250ms on constrained, never a burst stacked on pad load*/ var _w=lcSurf()?.effectWarmup;if(_restore227&&_w&&_w.report().queued>0&&_now198-(window.__contextRestoreStart227||_now198)<30000)window.__contextRestoreUntil=_now198+2000; /*log227a restore staging lasts until queue drains, cap 30s, not a fixed 4s*/ /* deep-local-157 warmup compiles the one scene state */ /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
  /* deep-local-159 pad settle: warmup drained before ignition under
   * the one scene/camera/rig — the audit baseline. Igniting with
   * warmup incomplete leaves padSettle null (unknown, never zero). */
@@ -5291,11 +5297,18 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  var dt=credit.creditMs/1000; clockRawDt=credit.gapMs/1000; try{window.UniverseFlightRecorder?.frame(credit.gapMs);}catch(e){}
  if(credit.notableGap){try{window.UniverseFlightRecorder?.event('clock-gap',{gapMs:Math.round(credit.gapMs),creditedMs:credit.creditMs,discardedMs:Math.round(credit.discardedMs),phase:interruptionPhase()},true);}catch(e){}}
  var rawDt=document.hidden?0:credit.gapMs/1000;
+ /*route232 wall-true launch dt: 100ms frame credit dilated the terminal
+  * count/ascent by frame count at low fps (fps0.08 SwiftShader: 0.1 sim-s
+  * per 12.5s frame, T-10 needed ~100 frames; iPhone 2.5fps: 40s wall for
+  * a 10s count). Powered launch credits the real gap capped at 1s/frame;
+  * observatory/surface/camera keep the 100ms anti-jump credit. Hidden tab
+  * still credits nothing (interruption guard returns before this). */
+ var launchDt232=(S.flight.launchActive&&typeof launchState!=='undefined'&&launchState&&!launchState.done&&!document.hidden)?Math.min(credit.gapMs,1000)/1000:dt;
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
 /* deep-local-98/100: Newtonian advance + dead flight guard retired (flight.active never set) */
  if(!S.clock.paused){if(assetParityEpoch===null&&!S.flight.physicalTransfer){
   var poweredLaunch=S.flight.launchActive&&launchState&&((!launchState.done&&!launchState.handedOff)||launchState.handoffStaging||(launchState.returnMission&&!launchState.returnMission.done)); /*151*/ /* deep-local-8: terminal count too — owner warp 86400 at T-5 raced simMs a day/s while mission capped, desync + ascent unseen */ /* batch137 bounded epoch pre-handoff */
-  S.clock.simMs+=(poweredLaunch?launchClockStep(dt):dt*S.clock.speed*S.clock.dirSign)*1000; /* deep-local-25: staging froze clock 11:11-11:14 — one space, clock never pauses for load */ /* staging=load, not flight time: no clock jump */ /* polish37: credited dt only — warp never catches up across an interruption */
+  S.clock.simMs+=(poweredLaunch?launchClockStep(launchDt232):dt*S.clock.speed*S.clock.dirSign)*1000; /*route232*/ /* deep-local-25: staging froze clock 11:11-11:14 — one space, clock never pauses for load */ /* staging=load, not flight time: no clock jump */ /* polish37: credited dt only — warp never catches up across an interruption */
  } visT+=dt;
   /* Polish28: glare does not pulse — the old sin() breathing of the glow sprite was invented motion. Static disclosed glare, observatory only. */}
  const surfaceOnly=!qaMode&&S.view.surfaceActive&&S.flight.launchActive;
@@ -5326,8 +5339,8 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  }
  if(S.flight.travelStep){var _ts=S.flight.travelStep;S.flight.travelStep=null;try{_ts(now);_ts.__attempts=0}catch(_tse){/* deep-local-21: bounded retry killed departure forever — 3 throws and guidance never ran again while the clock raced to T+41d, dv frozen at 29, HUD stale. Physics step must never die: log throttled, always requeue next frame (fresh dt each attempt). */_ts.__attempts=(_ts.__attempts||0)+1;if(_ts.__attempts===1||_ts.__attempts%300===0){try{window.UniverseFlightRecorder?.event('error',{where:'travel-step',attempts:_ts.__attempts,message:String(_tse&&_tse.message||_tse)},true);}catch(e){}}if(typeof S.flight.physicalTransfer!=='undefined'&&S.flight.physicalTransfer&&!S.flight.travelStep)queueTravelStep(_ts);}}
  /* deep-local-100: approach-destination route excised (gated on dead flight.active; _apprCentre always null, so the physicalTransfer branch below was always the taken one) */
- if(S.flight.physicalTransfer&&S.view.destinationView){S.frame.route='destination';hideAllLabels();hideInfoPanel();renderDestinationFrame()} /* batch53: transfer owns render, overlay state cannot fall through to launch scene and re-pose adopted capsule */ else if((S.flight.simOrbit||S.flight.travelAnim)&&S.view.destinationView&&!travelOvHidden()){S.frame.route='destination';hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(S.view.surfaceActive){S.frame.route='surface';updateSurface(dt); if(S.flight.launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=S.flight.launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
- else if(S.flight.launchActive){S.frame.route='launch';updateLaunch(dt);hideAllLabels();hideInfoPanel();if(typeof isSimulationEntry==='function'&&isSimulationEntry()){if(S.view.destinationView)renderDestinationFrame();/* deep-local-34: hold last Simulation frame — observatory scene/camera never render in Simulation */}else renderer.render(scene,camera)}
+ if(S.flight.physicalTransfer&&S.view.destinationView){S.frame.route='destination';hideAllLabels();hideInfoPanel();renderDestinationFrame()} /* batch53: transfer owns render, overlay state cannot fall through to launch scene and re-pose adopted capsule */ else if((S.flight.simOrbit||S.flight.travelAnim)&&S.view.destinationView&&!travelOvHidden()){S.frame.route='destination';hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(S.view.surfaceActive){S.frame.route='surface';updateSurface(dt); if(S.flight.launchActive)updateLaunch(launchDt232); updateSiteTags(); /*route232*/ hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=S.flight.launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ else if(S.flight.launchActive){S.frame.route='launch';updateLaunch(launchDt232); /*route232*/hideAllLabels();hideInfoPanel();if(typeof isSimulationEntry==='function'&&isSimulationEntry()){if(S.view.destinationView)renderDestinationFrame();/* deep-local-34: hold last Simulation frame — observatory scene/camera never render in Simulation */}else renderer.render(scene,camera)}
  else if(typeof isSimulationEntry==='function'&&isSimulationEntry()){
   /* deep-local-33 owner: no Observation view at all in Simulation.
    * Unmatched state must never fall through to observatory
@@ -6205,6 +6218,7 @@ function buildSurfaceGroup(cfg){
   /* Real geometry + real-video skin. Missing modules keep an empty anchor,
      never a sprite. The existing stage/model alignment still uses the anchors. */
   function makeExhaust(drop,stage,parent){
+   if(!window.UniverseFlame){console.warn('UniverseFlame unavailable — no plume shown (no substitute)');const empty=new THREE.Group();empty.visible=false;parent.add(empty);return empty;} /* integrate230 GLB/module fail hides plume, never crashes pad build */
    const flame=UniverseFlame.createPlume(THREE,{drop,stage});
    flame.position.y=-drop;
    parent.add(flame);
@@ -7514,7 +7528,7 @@ var lookDrag=null;
    never fight over the same drag. */
 function lcCamGround(){return !(window.UniverseLaunchCam&&window.UniverseLaunchCam.mode&&window.UniverseLaunchCam.mode()!=='ground');}
 renderer.domElement.addEventListener('pointerdown',function(e){if(S.view.surfaceActive&&lcCamGround()&&!lookDrag){lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY};try{renderer.domElement.setPointerCapture(e.pointerId)}catch(_){}}});
-window.addEventListener('pointermove',function(e){if(lookDrag&&e.pointerId===lookDrag.id&&S.view.surfaceActive&&lcCamGround()){const dx=e.clientX-lookDrag.x,dy=e.clientY-lookDrag.y;if(Math.hypot(e.clientX-lookDrag.ox,e.clientY-lookDrag.oy)>2&&S.flight.launchActive){lcUserLookT=performance.now();lcPadUserLook=true;}surfYawT=surfYaw=Math.atan2(Math.sin(surfYaw-dx*.0075),Math.cos(surfYaw-dx*.0075));surfPitchT=surfPitch=Math.max(-1.52,Math.min(1.52,surfPitch-dy*.0075));lookDrag.x=e.clientX;lookDrag.y=e.clientY;}});
+window.addEventListener('pointermove',function(e){if(lookDrag&&e.pointerId===lookDrag.id&&S.view.surfaceActive&&lcCamGround()){const dx=e.clientX-lookDrag.x,dy=e.clientY-lookDrag.y;if(Math.hypot(e.clientX-lookDrag.ox,e.clientY-lookDrag.oy)>2&&S.flight.launchActive){lcUserLookT=performance.now();lcPadUserLook=true;}surfYawT=surfYaw=Math.atan2(Math.sin(surfYaw-dx*.0075),Math.cos(surfYaw-dx*.0075));surfPitchT=surfPitch=Math.max(-1.25,Math.min(1.35,surfPitch-dy*.0075)) /* integrate230 restore polish39 ground pitch -71.6/+77.3 */;lookDrag.x=e.clientX;lookDrag.y=e.clientY;}});
 /* zoom with your eyes on the ground: wheel / pinch narrows the surface
    camera's field of view, so you can lean in close on the Falcon, a rover,
    a lander — the close look the orbital zoom used to deny you */
@@ -9050,6 +9064,41 @@ function poseDestinationVehicle(view,terrainApi,targetBody,sdir){ /* deep-local-
  }
  if(transfer?.state.returnVehicle&&(destinationReturnModel||destinationDragonX)){ /* deep-local-113 */
   const P=UniversePhysics,st=transfer.state,M=st.returnVehicle.kitDryKg?destinationDragonX:destinationReturnModel;if(!M)return false;const group=M.group,up=_poseUp.set(view.offset[0],view.offset[1],view.offset[2]);
+  /* moon237 TEI framing: view.offset is Earth-radial once return
+   * retargets f.to='earth', so at TEI (Moon alt ~1,395 km, Earth
+   * 388,612 km away) the chase base looked Earth-down and the Moon
+   * was out of frame entirely (moon236 tei-depart: dark capsule,
+   * small Earth below, no Moon). Up is now the nearest-body radial
+   * like the clean chase below, blended by Moon altitude alone
+   * (distance condition, never phase): full Moon-radial below
+   * 50,000 km Moon altitude, full Earth-radial above 200,000 km,
+   * rotating through the flow-perpendicular between (the two
+   * radials are near-opposite mid-coast, a plain lerp would pass
+   * through zero and flip the camera in one frame). Entry/chute/
+   * splash Moon altitude ~355,000 km: Earth-radial exact, canopy
+   * nose=up and water heave unchanged. Chosen drag/eye orbit still
+   * applies on top; capsule nose stays thrust/flow physics. */
+  if(view.id==='earth'&&transfer.state.p){
+   const _mc237=physicalBodyInto('moon',S.clock.simMs,_pbScratchB);
+   if(_mc237){
+    const _mx237=st.p[0]-_mc237[0],_my237=st.p[1]-_mc237[1],_mz237=st.p[2]-_mc237[2];
+    const _mr237=Math.hypot(_mx237,_my237,_mz237),_mAlt237=_mr237/1000-(UniverseRealism.BODIES.moon.radiusKm||1737.4);
+    if(_mr237>0&&_mAlt237<200000){
+     const _w237=Math.max(0,Math.min(1,(Math.log10(Math.max(1,_mAlt237))-4.7)/0.6));
+     const _ws237=_w237*_w237*(3-2*_w237);
+     const _mu237=[_mx237/_mr237,_my237/_mr237,_mz237/_mr237];
+     /* flow-perpendicular detour so opposite radials rotate, never flip */
+     let _px237=_mu237[1]*up.z-_mu237[2]*up.y,_py237=_mu237[2]*up.x-_mu237[0]*up.z,_pz237=_mu237[0]*up.y-_mu237[1]*up.x;
+     const _pl237=Math.hypot(_px237,_py237,_pz237);
+     if(_pl237>1e-9){_px237/=_pl237;_py237/=_pl237;_pz237/=_pl237;}else{_px237=0;_py237=0;_pz237=0;}
+     const _det237=Math.sin(Math.PI*_ws237)*0.75;
+     up.set(_mu237[0]*(1-_ws237)+up.x*_ws237+_px237*_det237,
+            _mu237[1]*(1-_ws237)+up.y*_ws237+_py237*_det237,
+            _mu237[2]*(1-_ws237)+up.z*_ws237+_pz237*_det237).normalize();
+     transfer._upBlend237={moonAltKm:Math.round(_mAlt237),wEarth:+_ws237.toFixed(3),up:[+up.x.toFixed(4),+up.y.toFixed(4),+up.z.toFixed(4)]};
+    }else transfer._upBlend237={moonAltKm:Math.round(_mAlt237),wEarth:1,up:null};
+   }
+  }
   let flow=st.air?.relative;
   if(!flow){bodyVelocityMpsInto('earth',S.clock.simMs,_velScratch);
    _poseFlow[0]=st.v[0]-_velScratch[0];_poseFlow[1]=st.v[1]-_velScratch[1];
@@ -9293,7 +9342,15 @@ function renderDestinationFrame(){
      observatory band poller measures the parked observatory camera
      and would never trigger this during flight. Trigger is a no-op
      unless the map is deferred/evicted. */
-  if(id===view.id||angle>0.002)window.UniverseBaseTextures?.trigger(id); if(id==='earth'&&range-b.radiusKm<2500)prepareDestinationDetail('earth',range); /* pre-group copy only; group atlas promotes in continuous Earth */
+  if(id===view.id||angle>0.002)window.UniverseBaseTextures?.trigger(id,'approach',(id==='moon'||id==='sun')&&window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.upfront:undefined); /* moon237 Sun/Moon first-need maps upfront, never gate-starved */
+  /* moon237 destination copy material is a snapshot clone (_simMat):
+   * a body copied before its deferred base map landed (Moon copied
+   * at pad prebuild while sky-borrowed, map deferred193) kept
+   * map=null forever even after the catalogue material received
+   * the real map — plain white/grey Moon disc at capture. Sync the
+   * same real texture object onto the copy when it lands; detail
+   * material (hires) is never overwritten. */
+  if(r.src?.material?.map&&r.mesh?.material&&!Array.isArray(r.mesh.material)&&r.mesh.material!==r.src.material&&r.mesh.material.map!==r.src.material.map&&!(typeof destinationDetail!=='undefined'&&destinationDetail&&destinationDetail.id===id&&r.mesh.material===destinationDetail.material)){r.mesh.material.map=r.src.material.map;if(r.mesh.material.color)r.mesh.material.color.set(0xffffff);r.mesh.material.needsUpdate=true;if(r.baseMaterial&&r.baseMaterial!==r.mesh.material&&r.baseMaterial.map!==r.src.material.map){r.baseMaterial.map=r.src.material.map;if(r.baseMaterial.color)r.baseMaterial.color.set(0xffffff);r.baseMaterial.needsUpdate=true;}} if(id==='earth'&&range-b.radiusKm<2500)prepareDestinationDetail('earth',range); /* pre-group copy only; group atlas promotes in continuous Earth */
   if(id===view.id)targetPoint=_destTargetPoint.copy(r.mesh.position); /* deep-local-155 absolute metres */
  }
  if(!targetPoint)return false;
@@ -9955,7 +10012,7 @@ function physicalGuidanceLabel(f){
  const name=to?to[0].toUpperCase()+to.slice(1):'destination';
  if(f?.parking)return 'Earth parking orbit'+(f.requestedDestination&&f.requestedDestination!=='earth'?' — '+f.requestedDestination+' departure not armed (no declared fuel)':'');
  switch(phase){
-  case 'upper-stage-tli-wait':{const _us=f.state.propulsion.upperStage;return 'Upper stage retained — waiting for Moon plane/node window · plane '+(_us&&Number.isFinite(_us.planeDeg)?_us.planeDeg.toFixed(1):'?')+'° · stage 2 fuel '+Math.round(_us?.fuelKg||0).toLocaleString()+' kg for TLI';}
+  case 'upper-stage-tli-wait':{const _us=f.state.propulsion.upperStage;const _w=f.state.propulsion._tliWaitWarning||_us?.waitWarning;return 'Upper stage retained — waiting for Moon plane/node window · plane '+(_us&&Number.isFinite(_us.planeDeg)?_us.planeDeg.toFixed(1):'?')+'° · stage 2 fuel '+Math.round(_us?.fuelKg||0).toLocaleString()+' kg for TLI'+(_w?' · ⚠ '+_w:'');}
   case 'upper-stage-tli':{const _us=f.state.propulsion.upperStage;return 'Trans-lunar injection — MVac burning · stage 2 fuel '+Math.round(_us?.fuelKg||0).toLocaleString()+' kg · Δv '+Math.round(_us?.usedDvMps||0).toLocaleString()+' m/s';}
   case 'departure':{const _dp=f.state.propulsion._departureProgress;return 'Departure burns — apoapsis '+Math.round(_dp?.apoAltKm||0).toLocaleString()+' / '+(_dp?.targetApoKm??100000).toLocaleString()+' km · plane '+(_dp?_dp.planeDeg.toFixed(1):'?')+'° · Δv used '+Math.round(_dp?.usedDvMps||0)+' m/s · real Draco thrust — warp ×86400 to watch days pass';}
   case 'phasing':{const _dp=f.state.propulsion._departureProgress;return 'Phasing orbit — aligning plane and timing for '+name+' window · plane '+(_dp?_dp.planeDeg.toFixed(1):'?')+'° · Δv used '+Math.round(_dp?.usedDvMps||0)+' m/s'+(_dp?.warning?' · ⚠ '+_dp.warning:'');}
@@ -9964,7 +10021,7 @@ function physicalGuidanceLabel(f){
   case 'arrival':return 'Arrival / capture burn at '+name;
   case 'lunar-orbit':
   case 'return-wait':{
-   const label=phase==='lunar-orbit'?'Lunar orbit captured':'Lunar orbit — waiting for Earth return window';
+   const label=phase==='lunar-orbit'?'Lunar orbit captured':'RETURNING — in lunar orbit, waiting for TEI window';
    const price=f.state.propulsion._captureTeiPrice;
    if(!price||!Number.isFinite(price.availDvMps)||!Number.isFinite(price.teiNeedMps))return label;
    return label+' · At capture '+Math.floor(price.availDvMps)+' m/s left · estimated return burn '+Math.ceil(price.teiNeedMps)+' m/s before corrections';
@@ -9973,10 +10030,10 @@ function physicalGuidanceLabel(f){
   case 'rephase':return 'Re-phasing for '+name+' window';
   case 'return-tei-armed':return 'Return burn armed — next perilune';
   case 'return-tei':return 'Trans-Earth injection burn';
-  case 'return-deorbit':return 'Return to Earth — deorbit burn';
-  case 'return-transfer':return 'Transfer abort — coasting to apoapsis for the return burn';
+  case 'return-deorbit':{const _rw=f.state.propulsion._returnWarning;return 'Return to Earth — deorbit burn'+(_rw?' · ⚠ '+_rw:'');}
+  case 'return-transfer':{const _rw=f.state.propulsion._returnWarning;return 'RETURNING — transfer coast toward Earth'+(_rw?' · ⚠ '+_rw:'');}
   case 'return-mars':return 'Return to Earth — Mars departure window / heliocentric cruise';
-  case 'return-coast':return 'Return coast to Earth';
+  case 'return-coast':{const _rw=f.state.propulsion._returnWarning;return 'Return coast to Earth'+(_rw?' · ⚠ '+_rw:'');}
   case 'return-correction':return 'Return correction burn';
   case 'earth-entry':return 'Earth entry';
   case 'coast-dry':return 'Out of fuel — coasting, physics decides'; /* batch98 */
@@ -12820,9 +12877,27 @@ const _mapMoonNow=[0,0,0],_mapMoonArrival=[0,0,0],_mapShipRel=[0,0,0];
  * synchronously (drawLive + labels) before the next call, and
  * liveGeometry retains none of the input. geometry() and
  * projectNorthPole() have no app.js call site to wire. */
-const _mapLiveInput={planeDeg:0,moonNowRel:null,moonArrivalRel:null,shipRel:null,phase:'pad',dvAvailableMps:null,parkingAltKm:200,targetLunarOrbitKm:0,orbitSpeedMps:0};
+const _mapLiveInput={planeDeg:0,moonNowRel:null,moonArrivalRel:null,shipRel:null,phase:'pad',dvAvailableMps:null,parkingAltKm:200,targetLunarOrbitKm:0,orbitSpeedMps:0,upperStageTli:false};
+/* moon229 handoff: pad/window map priced Dragon against the S2
+ * TLI total (FUEL SHORT on the correct preset) because no caller
+ * passed upperStageTli. Architecture selector is the same one
+ * that flies (UniverseVehicles.moonFlightArchitecture); in flight
+ * an attached upper stage is the truth. */
+function lcUpperStageTli(){
+ try{
+  const f=(typeof S.flight.physicalTransfer!=='undefined')?S.flight.physicalTransfer:null;
+  if(f&&f.state&&f.state.propulsion&&f.state.propulsion.upperStage)
+   return !!f.state.propulsion.upperStage.attached;
+  const arch=window.UniverseVehicles&&window.UniverseVehicles.moonFlightArchitecture&&
+   window.UniverseVehicles.moonFlightArchitecture({vehicle:lcIsHeavy()?'falcon-heavy':'falcon9',
+    destination:lcVal('lcMissionDestination')||'earth',
+    spacecraft:lcVal('lcSpacecraft')||'crew-dragon',
+    kitKg:lcNumInput('lcDragonFuel',0)});
+  return !!(arch&&arch.id==='upper-stage-tli');
+ }catch(e){return false;}
+}
 const _mapLiveGeom={};
-const _mapWindowInput={planeDeg:0,moonNowRel:null,moonArrivalRel:null,shipRel:null,phase:'pad',dvAvailableMps:null,parkingAltKm:200,targetLunarOrbitKm:0,orbitSpeedMps:0};
+const _mapWindowInput={planeDeg:0,moonNowRel:null,moonArrivalRel:null,shipRel:null,phase:'pad',dvAvailableMps:null,parkingAltKm:200,targetLunarOrbitKm:0,orbitSpeedMps:0,upperStageTli:false};
 const _mapWindowGeom={};
 let _mapUp=null,_mapEast=null,_mapNorth=null,_mapVdir=null,_mapShipN=null,
  _mapR=null,_mapV=null,_mapMr=null,_mapMv2=null;
@@ -12978,7 +13053,19 @@ function _lwAssess(ms,ctx,deps){
  const lighting=lcMoonLighting(arrivalMs,ctx.lunarOrbitAltKm,deps);
  const returnDays=_lwHohmannDays(LC_WINDOW.earthRadiusKm+ctx.parkingAltKm,lighting?lighting.moonDistKm:moon.distKm);
  const splashMs=arrivalMs+(LC_WINDOW.lunarOrbitDays+returnDays)*86400000;
- const recovery=lcSunAtSite(splashMs,LC_CAPE.latDeg,LC_CAPE.lonDeg,deps);
+ /* moon238 flown-duration splash daylight: recovery was scored at
+  * the Hohmann lower-bound splash (~12 d, Sun +19 daylight est)
+  * while the flown feasible mission splashes at 52.65-52.9 d
+  * (moon236/237, plane ~1deg, capture 39.6 d, TEI 45.3 d) with
+  * measured splash Sun -41.8deg night. Score recovery at the
+  * calibrated flown duration for feasible planes; infeasible
+  * epochs keep the flown-range midpoint (no proven capture, so
+  * the estimate is labelled as such). Cape is the recovery
+  * reference only: the ballistic splash site varies, so this
+  * ranks windows, it does not promise splash daylight. */
+ const flownSplashDays238=planeDeg<=LC_WINDOW.thresholdDeg?52.8:55.5;
+ const flownSplashMs=ms+flownSplashDays238*86400000;
+ const recovery=lcSunAtSite(flownSplashMs,LC_CAPE.latDeg,LC_CAPE.lonDeg,deps);
  const waitH=Math.max(0,(ms-ctx.nowMs)/3600000);
  const feasible=planeDeg<=LC_WINDOW.thresholdDeg;
  const planeExcessDeg=Math.max(0,planeDeg-LC_WINDOW.thresholdDeg);
@@ -13006,12 +13093,19 @@ function _lwAssess(ms,ctx,deps){
   * 1.5/deg excess + 2/day est. TLI plane-wait past 35deg at the
   * observed ~1.8deg/day) plus an honest no-proven-capture warning.
   * Daylight epochs still compete/list, warn-and-allow unchanged. */
+ /* moon238 epoch-choice correction: flat plane term (25*exp(-(p/18)^2),
+  * 24.9 at 1.2deg vs 23.1 at 5deg) let the 10-pt recovery term pull
+  * the chosen epoch to the window-open edge (plane 5.0deg, splash
+  * Sun +2 est) and phasing ran past T+62d without capture, vs
+  * plane 1.2deg capture 39.6d in moon237. Plane/phasing duration
+  * dominates epoch choice inside a feasible window; recovery
+  * daylight is a tie-break (3 pts), daylight pad preference kept. */
  const parts={
-  plane:25*Math.exp(-Math.pow(planeDeg/18,2)),
+  plane:35*Math.exp(-Math.pow(planeDeg/4,2)),
   daylight:40*daylight01,
   moonIllum:10*(lighting?lighting.illum:0),
   lunarOrbit:5*(1-_lwClamp((lighting?lighting.eclipseFraction:0)/0.45,0,1)),
-  recovery:10*recovery01,
+  recovery:3*recovery01, /*moon238 tie-break only*/
   waitPenalty:-Math.min(20,waitH*0.5),
   phasingPenalty:feasible?0:-(30+1.5*planeExcessDeg+2*tliWaitDaysEst) /* daylight219: today daylight beats tomorrow */
  };
@@ -13023,12 +13117,21 @@ function _lwAssess(ms,ctx,deps){
  else warnings.push((sun.label==='NIGHT'?'NIGHT launch':'twilight launch')+', Sun '+sun.elevDeg.toFixed(0)+'°');
  if(lighting)reasons.push('Moon '+Math.round(lighting.illum*100)+'% lit at arrival');
  if(lighting&&lighting.eclipseFraction>0.02)warnings.push('lunar-orbit eclipse '+Math.round(lighting.eclipseFraction*100)+'% of each orbit');
- if(recovery&&recovery.daylight)reasons.push('splashdown daylight, Sun +'+recovery.elevDeg.toFixed(0)+'° (est)');
- else if(recovery)warnings.push('splashdown '+recovery.label+', Sun '+recovery.elevDeg.toFixed(0)+'° (est)');
+ if(recovery&&recovery.daylight)reasons.push('splashdown daylight, Sun +'+recovery.elevDeg.toFixed(0)+'° (flown-duration est)');
+ else if(recovery)warnings.push('splashdown '+recovery.label+', Sun '+recovery.elevDeg.toFixed(0)+'° (flown-duration est)');
  if(!feasible)warnings.push('plane '+planeDeg.toFixed(1)+'° > '+LC_WINDOW.thresholdDeg+'° feasible threshold — NO proven capture: TLI/departure waits for plane ≤35°'+(tliWaitDaysEst>0?' (~'+tliWaitDaysEst.toFixed(0)+' d parking, est)':'')+', phasing apoapsis alignment (~'+Math.round(phasingAlignDvMps)+' m/s) stalls at the apoapsis off-plane floor and the 2.9° final gate never opens (moon220: 53.5° daylight launch, phasing stuck 9.8–10.3° T+21–53 d, no burns, Moon min 278,358 km). Daylight does not make this feasible; direct plane-change Δv '+Math.round(planeDvMps)+' m/s priced above');
  return{ms,waitH,planeDeg,planeDvMps,parkingSpeedMps,sun,solarTimeH:sun.solarTimeH,
   moonDistKm:moon.distKm,outboundDays,arrivalMs,returnDays,splashMs,
   missionDays:outboundDays+LC_WINDOW.lunarOrbitDays+returnDays,
+  /* moon229: missionDays is the Hohmann lower bound (~12 d), NOT
+   * the flown phasing duration (capture 18-67 d, splash 29-82 d
+   * in moon210/217/222 logs). Carry the flown range explicitly
+   * so no surface presents 12 d as the mission duration. */
+  hohmannMissionDays:outboundDays+LC_WINDOW.lunarOrbitDays+returnDays,
+  flownCaptureDaysRange:(globalThis.UniverseTrajectoryMap&&globalThis.UniverseTrajectoryMap.GUIDANCE_ESTIMATE_RANGE_DAYS)||[18,67],
+  flownSplashDaysRange:(globalThis.UniverseTrajectoryMap&&globalThis.UniverseTrajectoryMap.MISSION_ESTIMATE_RANGE_DAYS)||[29,82],
+  flownSplashDays:flownSplashDays238,flownSplashMs,
+  recoverySite:'Cape reference; ballistic splash site varies',
   lighting,recovery,score,rawScore,scoreParts:parts,reasons,warnings,
   feasible,captureFeasible:feasible,planeExcessDeg,
   phasingAlignDvMps,tliWaitDaysEst};
@@ -13113,7 +13216,10 @@ function lcMoonWindowSolve(opts){
   now,best,windows:candidates,thresholdDeg:LC_WINDOW.thresholdDeg,horizonH,
   estimate:{outboundDays:best.outboundDays,lunarOrbitDays:LC_WINDOW.lunarOrbitDays,
    returnDays:best.returnDays,missionDays:best.missionDays,
-   model:'Hohmann half-ellipse out/back from actual Moon distance + 2 d lunar orbit; splashdown Sun is an estimate'}};
+   hohmannMissionDays:best.hohmannMissionDays,
+   flownCaptureDaysRange:best.flownCaptureDaysRange,
+   flownSplashDaysRange:best.flownSplashDaysRange,
+   model:'Hohmann half-ellipse out/back from actual Moon distance + 2 d lunar orbit is a lower bound only; flown phasing capture/splash ranges from moon210/217/222 logs; splashdown Sun is an estimate'}};
 }
 function lcMoonWindowData(opts){return lcMoonWindowSolve(opts);}
 function lcMoonLaunchWindow(){
@@ -13249,6 +13355,7 @@ function lcLiveMapState(epochMs){
  _mapLiveInput.moonArrivalRel=moonArrivalRel;_mapLiveInput.shipRel=shipRel;
  _mapLiveInput.phase=phase;_mapLiveInput.dvAvailableMps=dvAvailableMps;
  _mapLiveInput.dvRequiredMps=(lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).requiredDvMps||3132)+950; /* deep-local-124 departure lower bound + capture/TEI/correction allowance (estimate, labelled in map text) */
+ _mapLiveInput.upperStageTli=lcUpperStageTli(); /* moon229 pad pricing */
  _mapLiveInput.parkingAltKm=lcNumInput('lcTargetAlt',200);
  _mapLiveInput.targetLunarOrbitKm=targetLunarOrbitKm;
  _mapLiveInput.orbitSpeedMps=(flying&&f.state.v)?(function(){const _ev=bodyVelocityMpsInto('earth',epochMs,_mapEv);return Math.hypot(f.state.v[0]-_ev[0],f.state.v[1]-_ev[1],f.state.v[2]-_ev[2]);})():M.parkingSpeedMps(lcNumInput('lcTargetAlt',200)); /* deep-local-30 dv-to-turn at ship speed, not parking speed; deep-local-74 single velocity scratch (was 3 fresh calls) */
@@ -13281,15 +13388,20 @@ function lcTrajectoryBubbleInit(){
   txt.textContent='Δv to turn '+Math.round(g.dvMps).toLocaleString()+' m/s'
    +(g.dvAvailableMps!=null?' · Δv available '+Math.round(g.dvAvailableMps).toLocaleString()+' m/s':'')+(g.dvMarginMps!=null?' · round-trip margin '+(g.dvMarginMps>=0?'+':'')+Math.round(g.dvMarginMps).toLocaleString()+' m/s (est.)':'');
  };
- const setOpen=(open)=>{
+ const setOpen=(open,refocus)=>{
   panel.hidden=!open;b.textContent=open?'✕':'🗺️';
+  if(!open&&refocus&&b.focus)b.focus(); /* laneD229 focus return */
   b.setAttribute('aria-expanded',String(open));
   b.setAttribute('aria-label',open?'Live 2D trajectory map — hide':'Live 2D trajectory map — show');
   if(lcMapTimer){clearInterval(lcMapTimer);lcMapTimer=null;}
   if(open){renderLive();lcMapTimer=setInterval(()=>{if(panel.hidden){clearInterval(lcMapTimer);lcMapTimer=null;return;}renderLive();},250);}
  };
  b.onclick=()=>setOpen(panel.hidden);
- panel.querySelector('#lcLiveMapClose').onclick=()=>setOpen(false);
+ panel.querySelector('#lcLiveMapClose').onclick=()=>setOpen(false,true);
+ /* laneD229: Escape closes the map like every other panel. */
+ document.addEventListener('keydown',(e)=>{
+  if(e.key==='Escape'&&!panel.hidden){e.stopPropagation();setOpen(false,true);}
+ });
  panel.querySelector('#lcLiveMapInfo').onclick=()=>{try{document.dispatchEvent(new CustomEvent('universe-evidence',{detail:{topic:'plane-window'}}));}catch(e){}}; /*163 tiny i*/
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',lcTrajectoryBubbleInit);
@@ -13374,6 +13486,7 @@ function lcShowWindowChoice(win){
     _mapWindowInput.phase=mode==='hold'?'hold-preview':'pad';
     const _wp=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield'));
     _mapWindowInput.dvAvailableMps=_wp.dvMps;_mapWindowInput.dvRequiredMps=(_wp.requiredDvMps||3132)+950; /* deep-local-124 window verdict fuel-priced, was plane-only */
+    _mapWindowInput.upperStageTli=lcUpperStageTli(); /* moon229 window pricing */
     _mapWindowInput.parkingAltKm=lcNumInput('lcTargetAlt',200);
     _mapWindowInput.targetLunarOrbitKm=parseFloat(lcVal('lcLunarOrbit'))||0;
     _mapWindowInput.orbitSpeedMps=M.parkingSpeedMps(lcNumInput('lcTargetAlt',200));
@@ -13391,7 +13504,7 @@ function lcShowWindowChoice(win){
   title.style.color=a.feasible&&a.sun.daylight?'#34d399':'#fb923c';
   const ranked=(win.windows||[]).slice(0,3).map(w=>'#'+w.rank+' '+lcFmtCape(w.ms)+' Cape · score '+Math.round(w.score)+' · plane '+w.planeDeg.toFixed(1)+'° · Sun '+(w.sun.elevDeg>=0?'+':'')+w.sun.elevDeg.toFixed(0)+'° '+w.sun.label+' · '+(w.feasible?'feasible':'INFEASIBLE — no proven capture')+(w.durationMin>0?' · '+(w.kind==='daylight'?'daylight ':'window ')+Math.round(w.durationMin)+' min':' · no ≤'+win.thresholdDeg+'° window')).join('\n');
   txt.textContent=(mode==='hold'
-   ?(win.best.kind==='daylight'?(win.best.feasible?'Daylight feasible window ':'Daylight epoch, INFEASIBLE plane — no proven capture (see warning) ')+lcFmtCape(win.best.openMs)+'–'+lcFmtCape(win.best.closeMs)+' Cape ('+Math.round(win.best.durationMin)+' min Sun above horizon; plane '+win.best.planeDeg.toFixed(1)+'°)':'Window '+(win.best.durationMin>0?lcFmtCape(win.best.openMs)+'–'+lcFmtCape(win.best.closeMs)+' Cape ('+Math.round(win.best.durationMin)+' min, plane ≤'+win.thresholdDeg+'°, feasible)':'none ≤'+win.thresholdDeg+'° in '+win.horizonH+' h — best epoch shown, infeasible plane, no proven capture'))+'\nLiftoff '+lcWindowAssessLine(win.best)+'\nIn '+lcFmtHold(win.ms-S.clock.simMs)+' · arrival '+lcFmtCape(win.best.arrivalMs)+' Cape · splash '+lcFmtCape(win.best.splashMs)+' Cape (est '+win.best.missionDays.toFixed(1)+' d mission). Hold advances the clock visibly to liftoff.'
+   ?(win.best.kind==='daylight'?(win.best.feasible?'Daylight feasible window ':'Daylight epoch, INFEASIBLE plane — no proven capture (see warning) ')+lcFmtCape(win.best.openMs)+'–'+lcFmtCape(win.best.closeMs)+' Cape ('+Math.round(win.best.durationMin)+' min Sun above horizon; plane '+win.best.planeDeg.toFixed(1)+'°)':'Window '+(win.best.durationMin>0?lcFmtCape(win.best.openMs)+'–'+lcFmtCape(win.best.closeMs)+' Cape ('+Math.round(win.best.durationMin)+' min, plane ≤'+win.thresholdDeg+'°, feasible)':'none ≤'+win.thresholdDeg+'° in '+win.horizonH+' h — best epoch shown, infeasible plane, no proven capture'))+'\nLiftoff '+lcWindowAssessLine(win.best)+'\nIn '+lcFmtHold(win.ms-S.clock.simMs)+' · Hohmann lower bound '+win.best.missionDays.toFixed(1)+' d (arrival '+lcFmtCape(win.best.arrivalMs)+' Cape, splash '+lcFmtCape(win.best.splashMs)+' Cape at that bound) · flown phasing est: capture '+(win.best.flownCaptureDaysRange||[18,67]).join('–')+' d, splash '+(win.best.flownSplashDaysRange||[29,82]).join('–')+' d. Hold advances the clock visibly to liftoff.'
    :'Now '+lcWindowAssessLine(win.now)+'\nBest window in '+lcFmtHold(win.ms-S.clock.simMs)+' ('+cape+' Cape) at plane '+win.bestDeg.toFixed(1)+'°, score '+Math.round(win.best.score)+' vs now '+Math.round(win.now.score)+'.')
    +'\n'+(a.warnings.length?'⚠ '+a.warnings.join(' · ')+'\n':'')+(a.reasons.length?'✓ '+a.reasons.join(' · ')+'\n':'')
    +'Ranked windows:\n'+ranked
@@ -13465,7 +13578,7 @@ function startLaunch(){
  lcPadUserLook=false;lcUserLookT=0;
  /* Package 2, item 3 — a fresh cue engine per flight. The "do it"
     inputs call the real commands; nothing here renders prompts. */
- const preparingLaunch=launchState;preparingLaunch.surfacePreparing=true;preparingLaunch.weatherEpochMs=S.clock.simMs;
+ const preparingLaunch=launchState;preparingLaunch.surfacePreparing=true;preparingLaunch.surfaceDeadlineMs=performance.now()+8000;preparingLaunch.weatherEpochMs=S.clock.simMs; /*route232 DEM/weather prepare has a deadline: countdown never waits on it (was unbounded T-10 freeze; DEM fetch alone allows 60s)*/
  Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(S.clock.simMs)]).then(([d,weatherPack])=>{preparingLaunch.weatherPack=weatherPack;return d;}).then(d=>{preparingLaunch.returnSurface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:d?{width:d.width,height:d.height,heights:d.heights,source:d.source,spacingDegrees:d.spacingDegrees,missingPolarCoverageBeyondDegrees:d.missingPolarCoverageBeyondDegrees}:null};}).finally(()=>{preparingLaunch.surfacePreparing=false;});
  launchState.missionDestination=lcVal('lcMissionDestination')||'earth';
  if(typeof anticipatePreflight==='function')anticipatePreflight('ignition');try{var _wi227=assetL?.effectWarmup?.report?.();if(_wi227&&!_wi227.complete)window.UniverseFlightRecorder?.event('warmup-ignition227',{compiled:_wi227.compiled,total:_wi227.total,queued:_wi227.queued},true);}catch(e){} /*log227a ignition never refused; incomplete warmup is recorded, completion is gate/pad-idle work*/
@@ -13541,6 +13654,25 @@ function finishLaunchFirstFrame(L){
   }
   try{var _wf227=_wg227?_wg227.report():null;window.UniverseFlightRecorder?.event('warmup-gate227',{compiled:_wf227?_wf227.compiled:null,total:_wf227?_wf227.total:null,complete:!!(_wf227&&_wf227.complete),ms:Math.round(performance.now()-_wgT0),capped:!!(_wf227&&!_wf227.complete&&_wgCap227>0)},true);}catch(e){}
   if(!S.flight.launchActive||lcSurf()!==L)return;
+  /* pad233 black pad: gate lifted on submit, not presentation — on a
+   * slow/software renderer the first pad frame was still rasterising
+   * behind the gate, so the revealed canvas presented black for
+   * seconds (route232 pad/liftoff shots; camera/lighting were fine,
+   * padNDC centred, daylight). Hold the honest 'First frame' gate
+   * until the GPU fence for a submitted pad frame signals, bounded
+   * 15 s so entry never traps; skipped in countdown/QA like warmup. */
+  if(!qaMode&&!(typeof launchState!=='undefined'&&launchState)&&!renderer.isWebGPURenderer){
+   try{var _gl233=renderer.getContext?.(),_fence233=_gl233?.fenceSync?.(_gl233.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(_fence233){_gl233.flush?.();var _ft233=performance.now(),_sig233=false;
+     while(performance.now()-_ft233<15000&&S.flight.launchActive&&lcSurf()===L&&!document.hidden){
+      var _ws233=_gl233.clientWaitSync(_fence233,0,0);
+      if(_ws233===_gl233.ALREADY_SIGNALED||_ws233===_gl233.CONDITION_SATISFIED){_sig233=true;break;}
+      await new Promise(function(r){requestAnimationFrame(r);});}
+     try{_gl233.deleteSync?.(_fence233);}catch(e){}
+     try{window.UniverseFlightRecorder?.event('first-frame-present233',{waitMs:Math.round(performance.now()-_ft233),signaled:_sig233},true);}catch(e){}}
+   }catch(e){}
+   if(!S.flight.launchActive||lcSurf()!==L)return;
+  }
   L.firstFramePending=false;window.LunxAssets?.finishStartup?.();setLaunchAssetGate('ready');
   /* Gate->pad separation (deferred-crash item 15): capsule
    * preload, shader warmup creation and destination prebuild
@@ -13723,6 +13855,7 @@ function beginLaunchAtPad(){
  if(!window.LunxAssets){setLaunchAssetGate('error','Original V60 asset loader unavailable.');return;}
  if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(S.flight.launchActive&&!qaMode){L.firstFramePending=true;setLaunchAssetGate('loading','Preparing the first live simulator frame.');window.UniverseLaunchProgress({label:'First frame',detail:'Uploading original visible geometry and materials to the renderer.'});}if(S.flight.launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,worldScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(S.flight.launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
  if(!qaMode&&L.assetsAttempted&&!L.assetLoading)window.UniverseCinematic?.live(THREE,renderer,worldScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));
+ try{loadGlobalDem('earth');}catch(e){} /*route232 anticipate: warm global DEM cache at pad entry so ignition prepare is a cache hit, not a fetch+local-survey chain inside terminal count*/
  worldScene.fog.far=6000; /* deep-local-157 one fog */          // a clear launch day: the rocket stays in sight high into the blue
  resetSurfaceFalcon();
  /* stand on the land with the pad in view — unless you are already near
@@ -14062,8 +14195,15 @@ function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.
   const _alt228=Number.isFinite(launchState.snap?.altitude)?launchState.snap.altitude:null;
   const _cap=_ph==='dragon-coast'?5:_ph==='orbit'?20:(typeof launchState.t==='number'&&launchState.t<0)?1:((_ph==='ascent-s1'||(_alt228!==null&&_alt228<30000))?4:((_ph==='ascent-s2'||(_alt228!==null&&_alt228<100000))?10:20));
   requested=Math.min(requested,dt*_cap);
-  if(_cap<=4)requested=Math.min(requested,0.25);
-  requested=Math.min(requested,sep229LaunchCapS(_ph)); /*sep229a per-painted-frame bound, stall/warp-proof*/
+  /*route232: at low fps dt is wall-true (<=1s); countdown/ascent-s1/s2 may
+   * advance up to 1 sim-s/painted frame so sim time tracks wall time.
+   * Separation-adjacent phases (sep-coast/ses-coast/orbit/dragon-coast)
+   * keep the sep229 0.25 bound, so disconnect is still first painted
+   * <=0.25 sim-s after it occurs. At >=10fps dt<=0.1 and rate caps bind
+   * first, unchanged. */
+  var _fb232=((typeof launchState.t==='number'&&launchState.t<0)||_ph==='ascent-s1'||_ph==='ascent-s2'||!_ph)?Math.max(0.25,Math.min(1,dt)):0.25;
+  if(_cap<=4)requested=Math.min(requested,_fb232);
+  requested=Math.min(requested,Math.max(sep229LaunchCapS(_ph),_cap<=4?_fb232:0)); /*sep229a per-painted-frame bound, stall/warp-proof*/
   /*sep229a unsent solver backlog (checkpoint-lag submit refused
    * while not busy) must drain in painted slices, not accumulate
    * behind a running clock and land as one snapshot jump: freeze
@@ -14168,8 +14308,14 @@ function updateLaunch(dt){
  var st=launchState;
  var thrust=0, thrust2=0, smokeAmt=0;
  if(st&&!st.done){
-  if(!st.mission&&st.surfacePreparing)return;
-  if(!st.mission&&window.UniverseFalcon){
+  /*route232: terminal count advances while DEM/weather prepare; mission
+   * creation waits only until T-2.2 or the 8s prepare deadline, then flies
+   * with reference-sphere surface + calm weather (options already support
+   * null surface/archive) instead of freezing at T-10 indefinitely. Late
+   * DEM still lands in returnSurface for the return solver. Pad escape
+   * (t=0) never waits. */
+  if(!st.mission&&window.UniverseFalcon&&(!st.surfacePreparing||st.t>=-2.2||performance.now()>(st.surfaceDeadlineMs||Infinity))){
+   if(st.surfacePreparing&&!st._surfaceFallback232){st._surfaceFallback232=true;try{window.UniverseFlightRecorder?.event('surface-prepare-fallback232',{t:st.t,deadlineMs:st.surfaceDeadlineMs||null},true);}catch(e){}lcSetMsg('Surface data still preparing — launching on reference terrain and calm weather; measured surface joins for return.');}
    /* Pre-launch flight plan from the Flight control panel (defaults
       match the module defaults); every value stays live-editable
       mid-flight through mission.command. */
@@ -14226,10 +14372,10 @@ function updateLaunch(dt){
    if(st.mission.advance){
     const wasSkipping=st.mission.skipping||st.workerSkip;st.mission.drain(next=>{snap=next;});
     if(wasSkipping){const jump=Math.max(0,snap.t-st.t);st.t+=jump;S.clock.simMs+=jump*1000;st.workerSkip=st.mission.skipping;}
-    if(!st.mission.busy&&!st.mission.done){const n=st.mission.skipping?120:Math.min(6,Math.floor((st.acc+1e-9)/.1)) /*sep229a batch span <=0.6 sim-s: drain paints latest only, wider batch crosses separation unseen*/;if(n>0){const sent=st.mission.advance(n);if(!st.mission.skipping&&!wasSkipping)st.acc=Math.max(0,st.acc-sent*.1);}}
+    if(!st.mission.busy&&!st.mission.done){const n=st.mission.skipping?120:Math.min(12,Math.floor((st.acc+1e-9)/.1)) /*route232 batch <=1.2 sim-s drains wall-true low-fps backlog; sep-adjacent clock bound 0.25 keeps separation crossing narrow*/;if(n>0){const sent=st.mission.advance(n);if(!st.mission.skipping&&!wasSkipping)st.acc=Math.max(0,st.acc-sent*.1);}}
     // Synchronous recovery may complete immediately; consume it too.
     st.mission.drain(next=>{snap=next;});
-   }else{let _sync229=6;while(st.acc>=0.1&&!st.mission.done&&_sync229-->0){snap=st.mission.step(0.1);st.acc-=0.1;}} /*sep229a sync path same 0.6 sim-s painted bound*/
+   }else{let _sync229=12;while(st.acc>=0.1&&!st.mission.done&&_sync229-->0){snap=st.mission.step(0.1);st.acc-=0.1;}} /*route232 sync path same 1.2 sim-s painted bound*/
    st.snap=snap;lcSyncFlightState(st,snap); /* deep-local-154 canonical state follows every snapshot until guidance owns it */
    lcCueTick(snap,st.returnSnap||null);
    var evs=st.mission.events;
@@ -14411,6 +14557,13 @@ function updateLaunch(dt){
    m.drain(next=>{const last=st.returnSnap.t;st.returnSnap=next;if(skipping)S.clock.simMs+=Math.max(0,next.t-last)*1000;});
   }else while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;}
   const rs=st.returnSnap;L.s2.visible=true;
+  /* integrate229 daylight producer for the standalone return
+   * solver snapshot (guidance route stamps rv in guidance):
+   * Sun elevation at the Florida recovery reference from the
+   * same ephemeris as the launch-window solver. */
+  try{const _sun=lcSunAtSite(S.clock.simMs,LC_CAPE.latDeg,LC_CAPE.lonDeg);
+   if(_sun){rs.sunDotUp=Math.sin(_sun.elevDeg*D2R);
+    rs.daylight01=Math.max(0,Math.min(1,(_sun.elevDeg+2)/17));}}catch(e){}
   let visualDown=rs.downrangeM,visualCross=rs.position?.[2]||0,visualAlt=rs.altitude,visualImmersion=rs.waterMotion?.finalDepthBelowContactM??rs.waterMotion?.finalImmersionM??0,visualTiltE=rs.waterMotion?.rotation?.tiltEastRad||0,visualTiltN=rs.waterMotion?.rotation?.tiltNorthRad||0,visualWaterE=rs.waterMotion?.eastDisplacementM||0,visualWaterN=rs.waterMotion?.northDisplacementM||0,visualWaterT=rs.waterMotion?.elapsedS||0;
   if(rs.waterMotion&&!qaMode&&window.UniverseRuntime?.createPoseSmoother){
    st.waterPoseSmoother??=UniverseRuntime.createPoseSmoother();
@@ -15446,7 +15599,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
   };
  }
 /*@/world*/
- window.UniverseStatus=function(){var L=lcSurf();return { /* deep-local-100 dead flight status fields excised below */runtimeBudget:window.UniverseRuntime?.report()||null,ephemeris:window.UniverseEphemeris?.report?.()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:displayGovernor?.get().scale||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,renderGraph:Object.assign({},renderGuardStats98),renderGraph100:window.UniverseRenderGuard100?.stats?Object.assign({},window.UniverseRenderGuard100.stats):null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:S.flight.launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{terrainCache:window.UniverseTerrain?.terrainCacheStats?.()||null,earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null,fluidStateLoss:v.fluidStateLoss||null,workerFailures:v.cpuWorkerFailures||0,checkpointAgeSteps:v.fluidCheckpointAgeSteps||0}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused:S.clock.paused,speed:S.clock.speed,profile:clockProfile,direction:S.clock.dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:S.view.currentSurf?.id||null,terrain:S.view.currentSurf?.customTerrain?S.view.currentSurf.customTerrain.source:(S.view.currentSurf?.realDem?.source||null),customSite:S.view.currentSurf?.customTerrain?{name:S.view.currentSurf.customTerrain.name,lat:S.view.currentSurf.customTerrain.lat,lon:S.view.currentSurf.customTerrain.lon,baseElevationM:S.view.currentSurf.customTerrain.baseElevationM}:null,launch:S.flight.launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,padBatchStats:L?.padBatchStats||null,transmissionGate:L?.transmissionGate||null,vehicleBatch:L?.vehicleBatch?.report()||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,/* Summed over all surface passes when available; renderer.info alone is last-pass only (info resets per render). scope says which. */drawCalls:lastSurfaceRenderStats?.calls??renderer.info?.render?.calls??null,triangles:lastSurfaceRenderStats?.triangles??renderer.info?.render?.triangles??null,scope:lastSurfaceRenderStats?'all-surface-passes':'last-pass',geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,heavy:L?.model?.heavy?.report?.()||null,heavyVehicle:L?.heavyVehicle||null,followCore:launchState?.followCore||null,cores:launchState?.snap?.cores?.map(c=>({id:c.id,phase:c.phase,throttle:c.throttle,enginesLit:c.enginesLit,altitude:c.altitude,downrangeM:c.downrangeM,landingSite:c.landingSite?.name}))||null,launch:S.flight.launchActive,launchActive:S.flight.launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* deep-local-100: dead interplanetary flight/flightElapsed/flightRange/flightG/flightDiag status excised (constants false/0/0/0/null since 98; Falcon flight is launchActive/launchPhase/launchClock). */simDate:S.clock.simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:S.view.surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+worldCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(S.view.currentSurf.id)||0)).toFixed(3)}:null,simLocation:simLocationId,orbit:S.flight.simOrbit?{id:S.flight.simOrbit.id,orbitKm:S.flight.simOrbit.orbitKm}:null,destinationPicker:!!document.getElementById('destPicker')?.hidden===false,interruption:interruptionGuard?interruptionGuard.report():null};};
+ window.UniverseStatus=function(){var L=lcSurf();return { /* deep-local-100 dead flight status fields excised below */runtimeBudget:window.UniverseRuntime?.report()||null,ephemeris:window.UniverseEphemeris?.report?.()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:displayGovernor?.get().scale||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,renderGraph:Object.assign({},renderGuardStats98),renderGraph100:window.UniverseRenderGuard100?.stats?Object.assign({},window.UniverseRenderGuard100.stats):null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:S.flight.launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{terrainCache:window.UniverseTerrain?.terrainCacheStats?.()||null,earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null,fluidStateLoss:v.fluidStateLoss||null,workerFailures:v.cpuWorkerFailures||0,checkpointAgeSteps:v.fluidCheckpointAgeSteps||0}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused:S.clock.paused,speed:S.clock.speed,profile:clockProfile,direction:S.clock.dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:S.view.currentSurf?.id||null,terrain:S.view.currentSurf?.customTerrain?S.view.currentSurf.customTerrain.source:(S.view.currentSurf?.realDem?.source||null),customSite:S.view.currentSurf?.customTerrain?{name:S.view.currentSurf.customTerrain.name,lat:S.view.currentSurf.customTerrain.lat,lon:S.view.currentSurf.customTerrain.lon,baseElevationM:S.view.currentSurf.customTerrain.baseElevationM}:null,launch:S.flight.launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,padBatchStats:L?.padBatchStats||null,transmissionGate:L?.transmissionGate||null,vehicleBatch:L?.vehicleBatch?.report()||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,gpuFallback:L?.gpuFallback||null,gpuAdmission:window.LunxAssets?.gpuAdmissionReport235?.()||null,assetAssemblies:L?.assetAssemblies||null, /*census235 admission honesty in status/log*/renderBudget:L?.model?.renderBudget?.()||null,frameGate236:(typeof launchFrameGate!=='undefined'&&launchFrameGate)?launchFrameGate.report():null,frameRoute236:S.frame?.route??null,renderPerformance:{fps:perfState.fps??null,/* Summed over all surface passes when available; renderer.info alone is last-pass only (info resets per render). scope says which. */drawCalls:lastSurfaceRenderStats?.calls??renderer.info?.render?.calls??null,triangles:lastSurfaceRenderStats?.triangles??renderer.info?.render?.triangles??null,scope:lastSurfaceRenderStats?'all-surface-passes':'last-pass',geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,heavy:L?.model?.heavy?.report?.()||null,heavyVehicle:L?.heavyVehicle||null,followCore:launchState?.followCore||null,cores:launchState?.snap?.cores?.map(c=>({id:c.id,phase:c.phase,throttle:c.throttle,enginesLit:c.enginesLit,altitude:c.altitude,downrangeM:c.downrangeM,landingSite:c.landingSite?.name}))||null,launch:S.flight.launchActive,launchActive:S.flight.launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* deep-local-100: dead interplanetary flight/flightElapsed/flightRange/flightG/flightDiag status excised (constants false/0/0/0/null since 98; Falcon flight is launchActive/launchPhase/launchClock). */simDate:S.clock.simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:S.view.surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+worldCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(S.view.currentSurf.id)||0)).toFixed(3)}:null,simLocation:simLocationId,orbit:S.flight.simOrbit?{id:S.flight.simOrbit.id,orbitKm:S.flight.simOrbit.orbitKm}:null,destinationPicker:!!document.getElementById('destPicker')?.hidden===false,interruption:interruptionGuard?interruptionGuard.report():null};};
 /* Read-only live scene census (LOD diagnostic): bucket every mesh by its
  * top-level scene child, counting meshes and triangles (instanced meshes
  * multiplied by instance count) and effective visibility (an object is

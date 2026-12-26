@@ -456,6 +456,15 @@ function validateGPURelease(m){
  const byKind=new Map(m.packages.map(p=>[p?.kind,p]));
  return GPU_RELEASE_KINDS.every(k=>{const p=byKind.get(k+'-gpu-candidate'),v=GPU_CANDIDATES[k];return p?.sha256===v.sha&&p.bytes===v.bytes&&p.sourceSHA256===v.source;});
 }
+/*census235: admission failure used to be silent — auto() loaded the
+ * original RGBA packages (11x4096 maps, census ~2.4 GiB, tier/CPU
+ * release never registered) with gpuFallback null. Root measured:
+ * an insecure origin (http://universe.local diag harness) has no
+ * crypto.subtle, so pinned-package hash verification cannot run and
+ * admission correctly refuses; https/localhost admits and pad wider
+ * census is ~405 MiB. Every refusal now names its reason. */
+let gpuAdmission235={admitted:null,reason:'not-checked'};
+function gpuAdmissionReport235(){return {...gpuAdmission235};}
 async function approvedGPURelease(params,previous){
  /*190 GPU-compressed packages ship in-tree (pinned SHA-256 in
    GPU_CANDIDATES, manifest-validated in readParts, full-package hash
@@ -464,10 +473,15 @@ async function approvedGPURelease(params,previous){
    compressed format; any package failure falls back to originals in
    auto(). v60gpu=0 opts out. Approval marker, when present, must
    still validate; absence no longer blocks the pinned packages. */
- if(params.get('v60gpu')==='0'||params.has('launchqa')||params.has('startupqa')||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
+ const refuse235=reason=>{gpuAdmission235={admitted:false,reason};return false;};
+ if(params.get('v60gpu')==='0')return refuse235('v60gpu=0 opt-out');
+ if(params.has('launchqa')||params.has('startupqa'))return refuse235('qa-variant');
+ if(!globalThis.crypto?.subtle)return refuse235('crypto.subtle unavailable (insecure origin?) — pinned KTX2 package hashes cannot be verified');
+ if(!activeRenderer?.isWebGLRenderer)return refuse235('no WebGL renderer');
  const extensions=activeRenderer.extensions;
- if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return false;
- try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.ok)return validateGPURelease(await r.json());}catch{}
+ if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return refuse235('no ASTC/ETC/S3TC/BPTC compressed-texture extension');
+ try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.ok){const ok=validateGPURelease(await r.json());gpuAdmission235={admitted:ok,reason:ok?'approval-marker':'approval-marker-invalid'};return ok;}}catch{}
+ gpuAdmission235={admitted:true,reason:'pinned in-tree packages'};
  return true; /*190 pinned in-tree packages*/
 }
 function validatePartitionManifest(m,id){
@@ -835,6 +849,28 @@ function releaseOrdinary192(tex,url){
  tex.version=0; /*201 see releaseCpuMips191*/
  guardReleased191(tex);return bytes;
 }
+/*census235 ordinary (RGBA fallback) CPU release: releaseCpuMips191
+ * only covered compressed mips, so an admission/package fallback
+ * kept every decoded bitmap resident (~980 MiB CPU at pad) beside
+ * its GPU copy. Same restore-address contract as 191/192: upload
+ * first (caller/stage), drop the bitmap, price GPU bytes in
+ * gpuBytes191, version 0, needsUpdate guard refills from the
+ * package kind+image hash. No address = only copy, kept. */
+function releaseCpuOrdinary235(tex,address){
+ if(!tex?.isTexture||tex.isCompressedTexture||!address?.kind||(!address.hash&&!Number.isInteger(address.imageIndex235)))return 0; /*census235 index address*/
+ const img=tex.image||tex.source?.data,w=img?.width,h=img?.height;
+ if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return 0;
+ const drawable=img.src||img.tagName||(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap);
+ if(!drawable&&!img.data)return 0; /* placeholder already released */
+ const bytes=Math.round(w*h*4*(tex.generateMipmaps===false?1:4/3));
+ (tex.userData??={}).gpuBytes191=bytes;
+ tex.userData.restore191={kind:address.kind,hash:address.hash||null,imageIndex235:address.imageIndex235,ordinary235:true,width:w,height:h,format:tex.format,type:tex.type,colorSpace:tex.colorSpace||''};
+ released191.set(tex,tex.userData.restore191);
+ if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)try{img.close();}catch(e){}
+ tex.image={width:w,height:h};if(tex.source)tex.source.data=tex.image;
+ tex.version=0; /*201 empty payload must never re-upload*/
+ guardReleased191(tex);return bytes;
+}
 /*196 vehicle texture distance tiers. Census gt2048 bucket is
  * 128-160 MiB: six booster/upper 4096 maps at 21.3 MiB transcoded
  * each. At pad ground (55 m) / chase (300 m) / booster (125 m)
@@ -887,7 +923,36 @@ function vehicleTier197Todo(){
   return a.level!==want||dim>target||(want===0&&dim>0&&dim<target);});
 }
 const vehicleTier196Stats={sliced:0,upgrades:0,downgrades:0,upgradeFailures:0,bytesSaved:0};
+/*census235 ordinary tier slice: an RGBA fallback texture has one
+ * bitmap, no mip chain to slice, so tier registration refused it
+ * (198) and 4096 maps stayed GPU-resident at every distance.
+ * Canvas-downscale the same authored image to the far tier before
+ * upload (capSceneTextures/capDataMap precedent, flipY unchanged);
+ * close view restores the full bitmap from the package address.
+ * Target derives from authored fullWidth, so a re-slice of an
+ * already-sliced resident never over-slices. */
+function ordinaryTierSlice235(tex,level){
+ const img=tex.image||tex.source?.data;
+ const a=tex.userData?.tier196;
+ if(!img?.width||!img?.height||typeof document==='undefined')return 0;
+ if(!(img.src||img.tagName||(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)))return 0;
+ const fullW=a?.fullWidth||img.width,fullH=a?.fullHeight||img.height;
+ const tw=Math.max(1,fullW>>level),th=Math.max(1,fullH>>level);
+ if(img.width<=tw&&img.height<=th)return Math.round(img.width*img.height*4*4/3);
+ const canvas=document.createElement('canvas');canvas.width=tw;canvas.height=th;
+ canvas.getContext('2d').drawImage(img,0,0,tw,th);
+ /*census235 never close here: a sibling texture may share this
+  * bitmap (shareCanonicalImages) and still need to slice/upload;
+  * CPU release after staged upload closes it once. */
+ tex.image=canvas;if(tex.source)tex.source.data=canvas;
+ const tierBytes=Math.round(tw*th*4*(tex.generateMipmaps===false?1:4/3));
+ if(tex.userData?.gpuBytes191)tex.userData.gpuBytes191=tierBytes;
+ vehicleTier196Stats.sliced++;
+ vehicleTier196Stats.bytesSaved+=Math.max(0,Math.round(fullW*fullH*4*4/3)-tierBytes);
+ return tierBytes;
+}
 function vehicleTier196Slice(tex,level=1){
+ if(!tex.isCompressedTexture)return ordinaryTierSlice235(tex,level); /*census235*/
  const mips=tex.mipmaps;
  if(!Array.isArray(mips)||mips.length<=level||!mips[0]?.width)return 0; /*197 merge booster small maps slice too*/
  const fullBytes=mips.reduce((n,m)=>n+(m?.data?.byteLength||0),0);
@@ -923,17 +988,22 @@ function vehicleTier196Register(tex,address){
   * re-read + re-parse the whole upper package every second at idle
   * pad (owner refresh 4-5 s, no clicks). Same for a compressed
   * chain shorter than the far level. */
- if(isBooster){if(dim<256||!tex.isCompressedTexture||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<=(dim>=4096?2:1))return false;}
- else if(!/lunx-upper-v60/.test(address.kind)||dim<4096||!tex.isCompressedTexture||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<=1)return false;
+ /*census235: ordinary RGBA fallback registers too when its bitmap
+  * is drawable to a canvas tier slice; a placeholder/non-drawable
+  * image still refuses, preserving the 198 no-reparse-loop rule. */
+ const ordinary235=!tex.isCompressedTexture;
+ const drawable235=ordinary235&&typeof document!=='undefined'&&(()=>{const im=tex.image||tex.source?.data;return !!(im&&(im.src||im.tagName||(typeof ImageBitmap!=='undefined'&&im instanceof ImageBitmap)));})();
+ if(isBooster){if(dim<256||(!drawable235&&(!tex.isCompressedTexture||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<=(dim>=4096?2:1))))return false;}
+ else if(!/lunx-upper-v60/.test(address.kind)||dim<4096||(!drawable235&&(!tex.isCompressedTexture||!Array.isArray(tex.mipmaps)||tex.mipmaps.length<=1)))return false;
  /*197 re-staging an already tiered texture must not reset its
   * level or re-slice resident mips without a resized re-upload. */
  if(vehicleTier196Tex.has(tex)&&tex.userData?.tier196)return true;
  const farLevel=isBooster?(dim>=4096?2:1):1;
- (tex.userData??={}).tier196={kind:address.kind,hash:address.hash,fullWidth:d.width,fullHeight:d.height,level:0,farLevel};
+ (tex.userData??={}).tier196={kind:address.kind,hash:address.hash||null,imageIndex235:address.imageIndex235,fullWidth:d.width,fullHeight:d.height,level:0,farLevel}; /*census235*/
  vehicleTier196Tex.add(tex);
  const level197=vehicleTier197Want(tex);
  tex.userData.tier196.level=level197;
- if(level197>=1&&tex.mipmaps?.length>level197)vehicleTier196Slice(tex,level197);
+ if(level197>=1&&(ordinary235||tex.mipmaps?.length>level197))vehicleTier196Slice(tex,level197); /*census235*/
  return true;
 }
 async function setVehicleTextureTier196(level,assembly){
@@ -967,15 +1037,20 @@ async function setVehicleTextureTier196(level,assembly){
     const blob=await readParts(kind);
     const fresh=await load(blob,null,{restoreParse191:true});
     try{
-     const byHash=new Map();
+     const byHash=new Map(),byIndex235=new Map();
      for(const tex of collectTextures191(fresh.scene)){
-      const link=fresh.parser?.associations?.get(tex),def=fresh.parser?.json?.textures?.[link?.textures],hash=fresh.__imageHashes?.[texDefSource190(def)];
-      if(hash&&tex.mipmaps?.length&&!byHash.has(hash))byHash.set(hash,tex);
+      const link=fresh.parser?.associations?.get(tex),def=fresh.parser?.json?.textures?.[link?.textures],srcIdx235=texDefSource190(def),hash=fresh.__imageHashes?.[srcIdx235];
+      /*census235 ordinary fallback src carries a bitmap, no mips;
+       * index address works when dedupe hashes are unavailable
+       * (no crypto.subtle on an insecure origin) */
+      if(tex.mipmaps?.length||(!tex.isCompressedTexture&&(tex.image||tex.source?.data)?.width)){
+       if(hash&&!byHash.has(hash))byHash.set(hash,tex);
+       if(Number.isInteger(srcIdx235)&&!byIndex235.has(srcIdx235))byIndex235.set(srcIdx235,tex);}
      }
      for(const tex of list){
-      const src=byHash.get(tex.userData.tier196.hash);
-      if(!src?.mipmaps?.length){tex.userData.tier196.failedWant=vehicleTier197Want(tex);vehicleTier196Stats.upgradeFailures++;continue;} /*198 idle-pad: never reparse for a hash that is not there*/
-      tex.mipmaps=src.mipmaps;tex.image=src.image;
+      const src=byHash.get(tex.userData.tier196.hash)||byIndex235.get(tex.userData.tier196.imageIndex235);
+      if(!src||(!src.mipmaps?.length&&!(src.image||src.source?.data)?.width)){tex.userData.tier196.failedWant=vehicleTier197Want(tex);vehicleTier196Stats.upgradeFailures++;continue;} /*198 idle-pad: never reparse for a hash that is not there*/
+      tex.mipmaps=src.mipmaps||[];tex.image=src.image;
       if(tex.source)tex.source.data=src.source?.data||src.image;
       const texLevel=vehicleTier197Want(tex);
       if(texLevel>=1)vehicleTier196Slice(tex,texLevel);
@@ -983,8 +1058,8 @@ async function setVehicleTextureTier196(level,assembly){
        * then release CPU mips; release re-prices gpuBytes191 from
        * the resident chain, so census moves with the tier. */
       reuploadResized197(tex);
-      const address={kind,hash:tex.userData.tier196.hash};
-      releaseCpuMips191(tex,address);
+      const address={kind,hash:tex.userData.tier196.hash,imageIndex235:tex.userData.tier196.imageIndex235}; /*census235*/
+      if(tex.isCompressedTexture)releaseCpuMips191(tex,address);else releaseCpuOrdinary235(tex,address); /*census235*/
       tex.userData.tier196.level=texLevel;
       delete tex.userData.tier196.failedWant;
       changed++;
@@ -1025,14 +1100,22 @@ function vehicleTextureTierReport196(){
 async function stageUpload191(textures,addressFor){
  if(!activeRenderer?.initTexture)return {uploaded:0,bytes:0,releasedBytes:0,batches:0};
  let uploaded=0,bytes=0,releasedBytes=0,batches=0,batchBytes=0;
+ /*census235 two-phase: upload every texture before releasing any
+  * CPU payload — sibling textures can share one decoded bitmap
+  * (shareCanonicalImages), and releasing/closing it after the
+  * first upload would leave the sibling uploading a closed image.
+  * Ordinary RGBA fallback textures now CPU-release too. */
+ const staged235=[];
  for(const tex of textures){
   const b=texBytes191(tex);
   if(batchBytes>0&&batchBytes+b>16*1048576){batches++;batchBytes=0;await new Promise(r=>setTimeout(r,0));}
   const address=addressFor?.(tex);
   if(address)vehicleTier196Register(tex,address); /*196 far tier slices before first upload*/
   try{activeRenderer.initTexture(tex);uploaded++;bytes+=texBytes191(tex);batchBytes+=b;}catch(e){console.warn('191 staged upload',e.message);continue;}
-  if(address)releasedBytes+=releaseCpuMips191(tex,address);
+  if(address)staged235.push([tex,address]);
  }
+ for(const [tex,address] of staged235)
+  releasedBytes+=tex.isCompressedTexture?releaseCpuMips191(tex,address):releaseCpuOrdinary235(tex,address);
  if(batchBytes)batches++;
  return {uploaded,bytes,releasedBytes,batches};
 }
@@ -1063,7 +1146,8 @@ async function restoreReleased191(onlyEvicted197,onlyTex199){
    reuploadResized197(tex);
    released191.delete(tex);
    if(address.ordinary192)releaseOrdinary192(tex,address.url);
-   else releaseCpuMips191(tex,address);
+   else if(tex.isCompressedTexture)releaseCpuMips191(tex,address);
+   else releaseCpuOrdinary235(tex,address); /*census235*/
    restored++;
   };
   for(const [url,list] of byUrl){
@@ -1081,12 +1165,15 @@ async function restoreReleased191(onlyEvicted197,onlyTex199){
    try{
     const blob=await readParts(kind);const fresh=await load(blob,null,{restoreParse191:true});
     try{
-     const byHash=new Map();
+     const byHash=new Map(),byIndex235=new Map();
      for(const tex of collectTextures191(fresh.scene)){
-      const link=fresh.parser?.associations?.get(tex),def=fresh.parser?.json?.textures?.[link?.textures],hash=fresh.__imageHashes?.[texDefSource190(def)];
-      if(hash&&tex.mipmaps?.length&&!byHash.has(hash))byHash.set(hash,tex);
+      const link=fresh.parser?.associations?.get(tex),def=fresh.parser?.json?.textures?.[link?.textures],srcIdx235=texDefSource190(def),hash=fresh.__imageHashes?.[srcIdx235];
+      /*census235 ordinary bitmap src; index address without hashes*/
+      if(tex.mipmaps?.length||(!tex.isCompressedTexture&&(tex.image||tex.source?.data)?.width)){
+       if(hash&&!byHash.has(hash))byHash.set(hash,tex);
+       if(Number.isInteger(srcIdx235)&&!byIndex235.has(srcIdx235))byIndex235.set(srcIdx235,tex);}
      }
-     for(const [tex,a] of list){const src=byHash.get(a.hash);if(!src)continue;tex.mipmaps=src.mipmaps;tex.image=src.image;if(tex.source)tex.source.data=src.source?.data||src.image;finish197(tex,{kind,hash:a.hash});}
+     for(const [tex,a] of list){const src=byHash.get(a.hash)||byIndex235.get(a.imageIndex235);if(!src)continue;tex.mipmaps=src.mipmaps||[];tex.image=src.image;if(tex.source)tex.source.data=src.source?.data||src.image;finish197(tex,{kind,hash:a.hash,imageIndex235:a.imageIndex235,ordinary235:a.ordinary235});}
     }finally{disposeAssetScenes([fresh.scene]);}
    }catch(e){console.warn('197 texture restore',kind,e.message);}
   }
@@ -1125,6 +1212,33 @@ function evictRootTextures197(root,kindRe197){
   evicted++;
  }
  return {evicted,kept,miB:Math.round(bytes/10485.76)/100};
+}
+/*census234 cold-texture CPU eviction: the cold manager GPU-disposes
+ * exclusive distance-hidden textures, but CPU payload (decoded
+ * bitmap / mip chain) stayed resident and census kept pricing the
+ * GPU copy too — separation census 2,371 MiB. With a 191 restore
+ * address (package kind+hash or URL) the CPU copy is droppable:
+ * restoreReleased191 refills it via the needsUpdate guard when the
+ * mesh is wanted again. No address = only copy, kept untouched.
+ * Caller (cold manager) guarantees exclusive-cold (not shared with
+ * any used mesh). Returns dropped CPU bytes. */
+function evictColdTexture234(tex){
+ const addr=tex?.userData?.restore191;
+ if(!tex?.isTexture||!addr||(!addr.kind&&!addr.url)||tex.userData.evicted197)return 0;
+ let bytes=0;const d=texDim190(tex);
+ if(Array.isArray(tex.mipmaps)&&tex.mipmaps.length){
+  bytes=tex.mipmaps.reduce((n,m)=>n+(m?.data?.byteLength||0),0);tex.mipmaps=[];}
+ const img=tex.image||tex.source?.data;
+ if(img&&(img.src||img.tagName||(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap))){
+  bytes+=Math.round((img.width||0)*(img.height||0)*4);
+  if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)try{img.close();}catch(e){}
+  tex.image={width:d?.width||img.width,height:d?.height||img.height};
+  if(tex.source)tex.source.data=tex.image;
+ }
+ tex.version=0; /*201 empty payload must never re-upload*/
+ tex.userData.evicted197=true;
+ released191.set(tex,addr);guardReleased191(tex);
+ return bytes;
 }
 /*195b geometry CPU array release after GPU upload. Census wider
  * counted geometry twice (GPU buffers + retained CPU attribute
@@ -1901,6 +2015,7 @@ function shareIdenticalTextures(gltf,capData){ /*187 capData only constrained; s
   const tex=holder[key],src=tex?.isTexture?tex.source:null,data=src?.data;
   if(tex?.isCompressedTexture)return; /*190 never canvas-cap KTX2*/
   if(!src||!data||cappedSources.has(src)||!Number.isFinite(data.width)||Math.max(data.width,data.height)<=512)return;
+  if(!(data.src||data.tagName||(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)))return; /*census235 CPU-released placeholder is not drawable*/
   const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
   if(colorHashes.has(hashes[texDefSource190(texDef)]))return;
   cappedSources.add(src);
@@ -1954,6 +2069,10 @@ function capSceneTextures(root,maxDimension){
    const src=tex?.isTexture?tex.source:null;
    if(tex?.isCompressedTexture)continue; /*190 KTX2 scenery already GPU-compressed; canvas cap would break it*/
    if(!src?.data||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
+   /*census235 CPU-released ordinary placeholder {width,height} is
+    * not drawable; its GPU copy is resident and restore-addressed,
+    * capping it here would throw drawImage and fail the load. */
+   if(!(src.data.src||src.data.tagName||(typeof ImageBitmap!=='undefined'&&src.data instanceof ImageBitmap)))continue;
    if(!sources.has(src))sources.set(src,new Set());
    sources.get(src).add(tex);
   }
@@ -2208,7 +2327,7 @@ function adopt(T,obj){const seen=new WeakSet();walk98(obj,o=>{
   else{if(g.boundingSphere){proto(g.boundingSphere,T.Sphere);proto(g.boundingSphere.center,T.Vector3);}
   if(g.boundingBox){proto(g.boundingBox,T.Box3);proto(g.boundingBox.min,T.Vector3);proto(g.boundingBox.max,T.Vector3);}}}
 });return obj;}
-async function load(blob,T,opts191={}){if(T)geom195T=T; /*195-B geometry restore needs renderer THREE*/const prepared=await dedupeGLBImages(blob); /*187 canonical sharing every device: duplicate GPU uploads were desktop-only residency (2610MiB pad, context lost); same image/params/resolution, data-map cap stays constrained-only*/const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;if(!opts191.restoreParse191){shareCanonicalImages(g);g.__sharedTextures=shareIdenticalTextures(g,memoryConstrainedDevice());}if(T&&g.scene)adopt(T,g.scene);if(!opts191.restoreParse191&&opts191.kind191&&g.scene)g.__stage191=await stageUpload191(collectTextures191(g.scene),tex=>{const link=g.parser?.associations?.get(tex),def=g.parser?.json?.textures?.[link?.textures],hash=prepared.hashes[texDefSource190(def)];return hash?{kind:opts191.kind191,hash}:null;});return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
+async function load(blob,T,opts191={}){if(T)geom195T=T; /*195-B geometry restore needs renderer THREE*/const prepared=await dedupeGLBImages(blob); /*187 canonical sharing every device: duplicate GPU uploads were desktop-only residency (2610MiB pad, context lost); same image/params/resolution, data-map cap stays constrained-only*/const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;if(!opts191.restoreParse191){shareCanonicalImages(g);g.__sharedTextures=shareIdenticalTextures(g,memoryConstrainedDevice());}if(T&&g.scene)adopt(T,g.scene);if(!opts191.restoreParse191&&opts191.kind191&&g.scene)g.__stage191=await stageUpload191(collectTextures191(g.scene),tex=>{const link=g.parser?.associations?.get(tex),def=g.parser?.json?.textures?.[link?.textures],srcIdx235=texDefSource190(def),hash=prepared.hashes[srcIdx235];return Number.isInteger(srcIdx235)?{kind:opts191.kind191,hash:hash||null,imageIndex235:srcIdx235}:(hash?{kind:opts191.kind191,hash}:null);}); /*census235 index restore address when hashes unavailable*/return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
 /*195-D owner suggestion: remove pad frill, keep tower/essential.
   Audit (far1024 pad GLB, 2875 nodes/1423 draws/2.76M tris authored):
   vegetation/scatter 547 roots/801 draws/2.45M tris, fence/gate walls
@@ -2435,6 +2554,9 @@ async function auto(T,L,parent,onReady){
   const productionGPU=stream&&!diagnosticGPU&&await approvedGPURelease(params,previous);
   let gpuCandidate=diagnosticGPU||productionGPU;
   L.gpuFallback=null;
+  /*census235: a refused admission loads original RGBA packages —
+   * name it in status/log instead of silently inflating census. */
+  if(stream&&!gpuCandidate&&!diagnosticGPU){L.gpuFallback='admission: '+gpuAdmission235.reason;console.warn('KTX2 admission refused, original RGBA packages:',gpuAdmission235.reason);}
   const journalMode=()=>gpuCandidate?'partitioned-gpu-candidate':stream?'partitioned':'master';
   // A phone must not repeatedly decode a monolithic 349 MB GLB after a
   // browser process restart. Never silently fall back from approved parts.
@@ -2485,7 +2607,7 @@ async function auto(T,L,parent,onReady){
     try{g=await loadPartitioned(T,progress,gpuCandidate);}
     catch(e){
      if(!productionGPU||!gpuCandidate)throw e;
-     L.gpuFallback='spacecraft: '+e.message;gpuCandidate=false;
+     L.gpuFallback='spacecraft: '+e.message;gpuCandidate=false;console.warn('KTX2 spacecraft admission failed, original RGBA packages:',e.message); /*census235*/
      startupJournal({phase:'decode',mode:journalMode()});
      g=await loadPartitioned(T,progress,false);
     }
@@ -2527,5 +2649,5 @@ async function auto(T,L,parent,onReady){
   if(button&&!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadKTX2Texture,ktx2For192,proceduralSet192,bindProcedural192,registerProceduralClone192,proceduralReport192,releaseOrdinary192,restoreReleased191,releasedReport191,evictRootTextures197,stageUpload191,stageGeometryCpu195,restoreGeometryCpu195,geometryCpuReport195,geometryEligible195,geometryAudit196,setVehicleTextureTier196,vehicleTextureTierReport196,meshoptGeometry195,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract,walkStats98,sceneryFar1024_195,sceneryKind195,assemblyKind195,textureAdmission195,padFrillKind195d,prunePadFrill195d,deferSiteFrill195d};
+window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadKTX2Texture,ktx2For192,proceduralSet192,bindProcedural192,registerProceduralClone192,proceduralReport192,releaseOrdinary192,restoreReleased191,releasedReport191,evictRootTextures197,evictColdTexture234,stageUpload191,releaseCpuOrdinary235,gpuAdmissionReport235,stageGeometryCpu195,restoreGeometryCpu195,geometryCpuReport195,geometryEligible195,geometryAudit196,setVehicleTextureTier196,vehicleTextureTierReport196,meshoptGeometry195,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract,walkStats98,sceneryFar1024_195,sceneryKind195,assemblyKind195,textureAdmission195,padFrillKind195d,prunePadFrill195d,deferSiteFrill195d};
 })();
