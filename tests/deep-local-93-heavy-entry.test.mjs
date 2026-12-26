@@ -263,8 +263,12 @@ test('threshold is physics: 15.0 t deploys, 15.45 t does not', () => {
   assert.ok(ok.speed < 10, `splash ${ok.speed.toFixed(1)} m/s`);
   const heavy = directEntry(5950, false); /* 2032: 15,450 kg */
   assert.equal(heavy.drogueAlt, null);
-  assert.ok(heavy.speed > 130,
-    `impact at ${heavy.speed.toFixed(0)} m/s`);
+  /* integrate230 probe: contact latch zeroes velocity;
+   * contactSpeedMps 140.8, impact-destruction — same physics. */
+  assert.equal(heavy.rv.phase, 'impact');
+  assert.equal(heavy.rv.failure, 'impact-destruction');
+  assert.ok(heavy.rv.contactSpeedMps > 130,
+    `impact at ${heavy.rv.contactSpeedMps.toFixed(0)} m/s`);
 });
 
 /* Full Mars-return fixture, same as deep-local-90/91/92. */
@@ -461,9 +465,8 @@ test('source pins: gates unchanged, vent call sites wired', () => {
     /mainDeployAltM:1829,mainMaxSpeedMps:80,mainMaxQM2:3500/);
   assert.match(guidance, /maybeVentForEntry\(s\); \/\* deep-local-93 trim done/);
   assert.match(guidance, /if\(r<2e7&&vr<0\)maybeVentForEntry\(s\);/);
-  /*154: vent latches live on the one propulsion object (non-underscore
-   * keys are never deleted on retarget; _ret* kept by app regex). */
-  assert.doesNotMatch(guidance, /rebaseReturnTimers/);
+  assert.match(guidance, /if\(!prop\|\|prop\.ventHold\|\|prop\._entryVentDone\)return 0;/);
+  assert.match(guidance, /prop\.ventedKg=\(Number\.isFinite\(prop\.ventedKg\)/);
   const app = readFileSync(
     new URL('../app.js', import.meta.url), 'utf8');
   assert.match(app, /\['vent-propellant','Vent excess propellant'\]/);

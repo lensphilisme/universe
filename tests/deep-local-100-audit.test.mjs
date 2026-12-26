@@ -80,7 +80,7 @@ const Terrain = globalThis.UniverseTerrain;
 const Vehicles = require('../universe-vehicles.js');
 const W = require('../universe-walkthrough.js');
 
-test('100 owner preset exact and clean', () => {
+test('100 Dragon-alone heavy kit exact, warned capture-short (TLI preset is the clean one)', () => {
   const plan = Vehicles.plan(24938, 12519, 'moon', 'lunar', 'crew-dragon');
   assert.equal(plan.capsuleKg, 12519);
   assert.equal(plan.kitKg, 24938);
@@ -91,7 +91,8 @@ test('100 owner preset exact and clean', () => {
     shield: { id: 'lunar' }, fuel: 27500, onboard: 2562, kit: 24938,
     dv: 3787, req: 3132, reqKg: 17355, flown: 37987,
     vehicle: 'falcon-heavy', reserveT: 30, targetAltKm: 200 });
-  assert.equal(s.warn, false, s.line);
+  assert.equal(s.warn, true, s.line); /* moon229: dv 3787 < 4100 capture bound */
+  assert.match(s.line, /capture unaffordable/);
 });
 
 /* ---------- 1. continuous earth ---------- */

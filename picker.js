@@ -98,7 +98,11 @@ var PICKER_PARAMS={
  common:['renderer','realearth'],
  simulation:['launchqa','startupqa','assetparity','destinationqa','dragonqa',
   'altitudeqa','surfaceqa','v60','v60batch','v60stream','v60gpu',
-  'vehiclelod','vehiclebatch','cinematic','fresh'],
+  'vehiclelod','vehiclebatch','cinematic','fresh',
+  /* LaneD229: load-time opt-outs read by lunx-assets/cinematic
+   * (Simulation-only shell) were dropped at the picker, so
+   * index.html?padfull=1 silently flew the deferred pad. */
+  'padfull','vehiclefull','geomcpu','padfrill','envfull'],
  observation:['surfaceqa','farqa']
 };
 function pickerHref(href,search,stamp){

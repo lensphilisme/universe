@@ -22,13 +22,16 @@ test('73 census force refresh age>120s pressure fps>=15 / handoff settle, not cr
  assert.match(app,/_censusAge>120000/);
  assert.match(app,/__anticipateLevel==='pressure'.*perfState\.fps>=15.*!\(typeof terminalOrAscent==='function'&&terminalOrAscent\(\)\)/);
  assert.match(app,/launchState\.handedOff&&window\.__anticipateLevel!=='critical'/);
- assert.match(app,/if\(_crit&&!_forceCensus\)/);
+ assert.match(app,/if\(_crit&&!_forceCensus&&!_frCensusForce194\)/); /* 194 explicit force bypass */
+ assert.match(app,/_censusAge>45000/); /* log227a stale census progresses bounded chunk */
 });
 
-test('73/158 no drain gate: queues pump in background, staging never waits',()=>{
- assert.doesNotMatch(app,/step\._lastPending|escape:'no-progress'/);
- assert.match(app,/no waitUntil\/drain gate/);
- assert.match(app,/appDisposeQueue\?\.pump\(\).*lcSurf\(\)\?\.model\?\.pumpDisposeQueues/s);
+test('73 progress drain: extend while decreasing, no-progress escape, poll pumps queues',()=>{
+ assert.match(app,/UniverseAnticipate\.runStaged\(steps/); /* integrate231: progress drain moved into anticipate runStaged */
+ assert.match(app,/_stageDeadline=performance\.now\(\)\+25000/); /* handoff staging hard cap replaces progress drain */
+ assert.match(app,/staging exceeded 25s, clock released for retry/);
+ assert.match(app,/appDisposeQueue/); assert.match(app,/pumpDisposeQueues/);
+ assert.match(app,/performance\.now\(\)>_stageDeadline/);
 });
 
 test('73 lunx pumps maxMs bounded beside item budget',()=>{
@@ -43,20 +46,23 @@ test('73 shared terminalOrAscent: prebuild continuation/retry, warmup, relief ch
  assert.match(app,/function terminalOrAscent\(\)\{/);
  assert.match(app,/launchState\.t>=-30&&\s*!\[.orbit.,.dragon-coast.\]\.includes/);
  assert.match(app,/reason:'defer-terminal-ascent'/); /* prebuild entry/retry */
- assert.match(app,/anticipateStaged\('destination-prebuild',steps,\(\)=>S\.flight\.launchActive&&!terminalOrAscent\(\)/);
- assert.match(app,/anticipateStaged\('destination-precompile',compileSteps,\(\)=>S\.flight\.launchActive&&!terminalOrAscent\(\)/);
- assert.match(app,/!terminalOrAscent\(\)\|\|launchState\.t>75&&launchState\.t<90/); /* warmup */
+ assert.match(app,/anticipateStaged\('destination-prebuild',steps,\(\)=>S\.flight\.launchActive&&!terminalOrAscent\(\),abortBuild\)/);
+ assert.match(app,/anticipateStaged\('destination-precompile',compileSteps,\(\)=>S\.flight\.launchActive&&!terminalOrAscent\(\),abortBuild\)/);
+ assert.match(app,/!terminalOrAscent\(\)\|\|\(launchState&&launchState\.t<0&&launchState\.t>=-10\)[\s\S]{0,200}launchState\.t>75&&launchState\.t<90/); /* warmup + maxq228a countdown drain */
  assert.match(app,/destination-relief-terminal-escape/); /* relief chunks pause */
  assert.ok(!app.includes("launchState.t>=0&&!['orbit','dragon-coast'].includes(launchState.snap?.phase)))prebuildDestinationAtPadIdle"));
 });
 
-test('73/158 heavy decision inside parse/DragonX/compile, flown keying, escape record',()=>{
+test('73 heavy decision inside parse/DragonX/compile, adoption keying, escape record',()=>{
  assert.match(app,/await waitHeavyDecision\('capsule','capsule-parse'\)/);
  assert.match(app,/await waitHeavyDecision\('heavy','dragon-x-parse'\)/);
  assert.match(app,/heavyLoadDecision\(anticipateState\(\),'compile'\)/);
  assert.match(app,/action:'heavy-decision-escape'/);
- assert.doesNotMatch(app,/capsuleAdoptionAvailable|canAdoptCapsule|adoptCapsule/);
- assert.match(app,/model\?\.flownCapsule/); /* flown keying (158) */
+ assert.ok(!app.includes('function capsuleAdoptionAvailable'),'158: adoption gate deleted, flown capsule is the model');
+ assert.match(app,/flownCapsule/);
+ assert.ok(!app.includes('canAdoptCapsule()'),'158 adoption keying deleted');
+ assert.match(lunx,/flownCapsule/);
+ assert.ok(!app.includes("lcSurf()?.model?.adoptCapsule))")); /* existence keying gone */
  /* settle window serves compile/heavy airborne; parse calm/watch, compile pressure-drained */
  const settle={...base,airborne:true,handedOff:true,phase:'departure',warp:1000,fps:30,totalMiB:942,programs:160};
  assert.equal(A.heavyLoadDecision(settle,'compile').allow,true);
@@ -93,10 +99,10 @@ test('73 dead six retired outright (deep-local-78), stamp 78',()=>{
  const page=read('observation.html');
  for(const f of ['universe-gfx.js','universe-human.js','universe-missions.js','universe-core.js','universe-scene.js','universe-stream.js','universe-cinematic.js'])
   assert.ok(!page.includes('src="'+f),f);
- assert.ok(page.includes('src="universe-orbital-env.js'),'orbital reflection kept in Observation');
+ assert.ok(page.includes('src="gen/universe-orbital-env.js'),'orbital reflection kept in Observation');
  assert.match(page,/var TOTAL=35,/); /* shell 70 - 35 obs excludes; sim-observation retired */
- assert.ok(read('universe-build.js').includes('2026-12-23-deep-local-188'));
- assert.ok(read('index.html').includes('2026-12-23-deep-local-188'));
- assert.ok(read('simulation.html').includes('2026-12-23-deep-local-188'));
- assert.ok(page.includes('2026-12-23-deep-local-188'));
+ assert.ok(read('universe-build.js').includes('2026-12-26-deep-local-229'));
+ assert.ok(read('index.html').includes('2026-12-26-deep-local-229'));
+ assert.ok(read('simulation.html').includes('2026-12-26-deep-local-229'));
+ assert.ok(page.includes('2026-12-26-deep-local-229'));
 });

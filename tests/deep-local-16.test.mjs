@@ -53,7 +53,7 @@ test('draw renders round trip, side-view wedge at actual angle', () => {
     orbitSpeedMps: M.parkingSpeedMps(200)
   });
   M.draw(ctx, 390, 250, g);
-  for (const s of ['Earth', 'Moon now', 'Moon at arrival', '✕ MISS', '51.9°'])
+  for (const s of ['Earth', 'Moon now', 'Moon at arrival (est. ~46 d)', '✕ MISS', '51.9°'])
     assert.ok(texts.includes(s), `label ${s}: ${texts.join('|')}`);
 });
 

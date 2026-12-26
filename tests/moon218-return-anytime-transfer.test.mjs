@@ -201,8 +201,9 @@ test('moon218 pricing: outbound + inbound ellipse, free return', () => {
   const dryShallowPlan = price(ellipse(Re + 65e3, Re + 380e6, 240, 0).s);
   assert.equal(dryShallowPlan.mode, 'correction-corridor');
   assert.equal(dryShallowPlan.dvMps, 0); /* dry collapse */
-  assert.equal(dryShallowPlan.neededMps, 0); /* misreported */
-  assert.equal(dryShallowPlan.affordable, true); /* misreported */
+  assert.ok(dryShallowPlan.neededMps > 10 && dryShallowPlan.neededMps <= 12.01,
+    `dry needed honest ${dryShallowPlan.neededMps}`); /* moon229 priceBurn */
+  assert.equal(dryShallowPlan.affordable, false); /* moon229 honest */
 });
 
 test('moon218 pricing: hyperbolic flyby outbound and inbound', () => {
@@ -332,14 +333,15 @@ test('moon218 step gaps pinned: deferral, dry, moon-impact', () => {
     `deferred perigee ` +
     `${high.s.propulsion._returnPlan.perigeeKm.toFixed(0)} km`);
 
-  /* GAP: dry outbound — pricing misreports need (0 m/s,
-   * affordable) and step coasts in return-transfer. */
+  /* Dry outbound — moon229 pricing reports need honestly
+   * (~20.8 m/s, unaffordable); step coasts return-transfer. */
   const dry = ellipse(Re + 200e3, Re + 380e6, 150, 0);
   const dryPlan = price(dry.s);
   assertPlanShape(dryPlan, 'dry');
   assert.equal(dryPlan.dvMps, 0);
-  assert.equal(dryPlan.neededMps, 0); /* misreported need */
-  assert.equal(dryPlan.affordable, true); /* misreported */
+  assert.ok(dryPlan.neededMps > 15 && dryPlan.neededMps < 30,
+    `dry needed honest ${dryPlan.neededMps}`); /* moon229 */
+  assert.equal(dryPlan.affordable, false); /* moon229 */
   assert.equal(dryPlan.availMps, 0);
   const dryRun = stepReturn(dry.s);
   assert.deepEqual(dryRun.phases, ['return-transfer']);

@@ -21,7 +21,7 @@ test('owner log 1 settle state: warmup incomplete after handoff no longer deadlo
     earthTiles: { resident: 50, cap: 112 } };
   const d = A.heavyLoadDecision(state, 'capsule');
   assert.equal(d.allow, true, d.reason);
-  assert.equal(d.reason, 'airborne-settle-window'); /* 158 */
+  assert.equal(d.reason, 'airborne-settle-window'); /* integrate229 renamed settle window */
   assert.ok(!A.assess(state).reasons.some(r => r.includes('warmup')), 'no warmup score after handoff');
 });
 
@@ -32,20 +32,22 @@ test('settle waiver is narrow: fps collapse, queue running, or pre-handoff still
     earthTiles: { resident: 50, cap: 112 } };
   assert.equal(A.heavyLoadDecision({ ...base, fps: 6.3 }, 'capsule').allow, false, 'fps collapse defers');
   assert.equal(A.heavyLoadDecision({ ...base, queue: { running: 1, queued: 19 } }, 'capsule').allow, false, 'queue running defers');
-  assert.equal(A.heavyLoadDecision({ ...base, handedOff: false }, 'capsule').allow, false, 'settle waiver stays narrow');
+  assert.equal(A.heavyLoadDecision({ ...base, handedOff: false }, 'capsule').allow, false, 'pre-handoff warmup still gates');
 });
 
-test('handoff clears a frozen streaming gate; no upper duplicate (158)', () => {
+test('handoff clears a frozen streaming gate; one flown capsule, no duplicate', () => {
   assert.match(app, /st\.handedOff=true;st\.orbitTarget=target;\/\* deep-local-15: stage2 stays visible through disconnect[\s\S]*?\*\/try\{const _g=document\.getElementById\('launchAssetGate'\);if\(_g&&_g\.dataset\.state==='streaming'\)\{_g\.dataset\.state='ready';_g\.style\.display='none';\}\}/);
-  assert.doesNotMatch(app, /releaseLaunchDuplicate|launchDuplicateReleased/);
-  assert.match(app, /flown capsule reference/, 'flown model is the model');
+  /* deep-local-158: duplicate upper release deleted — the flown
+   * capsule is the destination capsule, nothing to release. */
+  assert.doesNotMatch(app, /releaseLaunchDuplicate/);
+  assert.match(model, /deep-local-158 no duplicate upper release/);
 });
 
-test('no upper duplicate: flown wrapper permanent, reset re-homes (158)', () => {
-  assert.doesNotMatch(model, /upperDuplicateReleased|releaseUpperDuplicate|sharedImagesReleased/);
-  assert.match(model, /Flown Crew Dragon \(one model\)/);
-  assert.match(model, /clearRetired\(\)\{retiredAssemblies\.clear\(\);wantedColdDirty=true;\}/);
-  assert.match(model, /resetFlownCapsule\(\)/);
+test('one flown capsule: no upper duplicate release machinery remains', () => {
+  assert.match(model, /const stage2Policy=\(g,source\)=>source\.assembly!=='upper'\|\|stage2Only\.has\(g\); \/\* deep-local-158 no duplicate upper release \*\//);
+  assert.doesNotMatch(model, /releaseUpperDuplicate|upperDuplicateReleased/);
+  assert.match(model, /deep-local-158 one flown capsule/);
+  assert.match(model, /flownCapsule:flownCapsuleModel,resetFlownCapsule/);
 });
 
 test('Watch booster uses the real camera select so culling targets the booster', () => {
@@ -81,9 +83,9 @@ test('defaults load proven Moon setting; Step5 layout cannot overlap', () => {
   const html = readFileSync('tools/shell.html', 'utf8');
   assert.match(html, /<option value="falcon-heavy" selected>Falcon Heavy<\/option>/);
   assert.match(html, /<option value="moon" selected>Moon orbit<\/option>/);
-  assert.match(html, /id="lcDragonFuel"[^>]*step="1" value="24938"/); /* deep-local-52: 24938 kit + 2562 onboard = 27500 total round-trip declaration */
+  assert.match(html, /id="lcDragonFuel"[^>]*step="1" value="1683"/); /* moon204 TLI preset kit */
   assert.match(html, /<option value="lunar" selected>Lunar-return shield/);
-  assert.match(html, /id="lcReserve"[^>]*value="30"/);
+  assert.match(html, /id="lcReserve"[^>]*value="18"/); /* TLI preset reserve */
   assert.ok(!html.includes('id="lcReserve" type="number" min="0" max="395" step="1" value="60"'));
   assert.match(css, /\.wt-step>button\{grid-column:1\/-1\}/);
   assert.match(css, /\.wt-step label,\.wt-step>button\{overflow-wrap:anywhere;box-sizing:border-box\}/);

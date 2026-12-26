@@ -28,7 +28,7 @@
  *    flightDiag). flight/shipGroup state stays: shared guards,
  *    approach camera and UniverseStatus still read it.
  * Stamp not bumped; worlds not regenerated in this slice
- * (coordinator regen: shell TOTAL 71, Simulation 62, Observation 35). */
+ * (coordinator regen: shell TOTAL 70, Simulation 61, Observation 35). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -47,10 +47,10 @@ const obsManifest = JSON.parse(read('observation/manifest.json'));
 test('98 sim-observation deleted: file, shell tag, manifest, Node require', () => {
   assert.equal(existsSync(new URL('../universe-sim-observation.js', import.meta.url)), false);
   assert.doesNotMatch(shell, /src="universe-sim-observation\.js/);
-  assert.match(shell, /var TOTAL=78,/ /* deep-local-159 spine script */); /* 71 - sim-observation */
+  assert.match(shell, /var TOTAL=79,/); /* integrate231 shell TOTAL */ /* 71 - sim-observation */
   assert.equal(simManifest.excludeScripts.includes('universe-sim-observation.js'), false);
   assert.equal(simManifest.excludeScripts.length, 9);
-  assert.equal(obsManifest.excludeScripts.length, 43); /*165 sever-debris excluded*/
+  assert.equal(obsManifest.excludeScripts.length, 44); /* 79 shell - 35 obs TOTAL */
   const sim = read('universe-sim.js');
   assert.doesNotMatch(sim, /require\('\.\/universe-sim-observation\.js'\)/);
   assert.doesNotMatch(sim, /_registerObservation:/);
@@ -119,5 +119,5 @@ test('98 live Observation teleport/fly + owner preset + stamp intact', () => {
   const walkthrough = read('universe-walkthrough.js');
   assert.match(walkthrough, /24,938/);
   assert.match(walkthrough, /Reserve 30/);
-  assert.match(read('universe-build.js'), /2026-12-23-deep-local-188/);
+  assert.match(read('universe-build.js'), /2026-12-26-deep-local-229/);
 });

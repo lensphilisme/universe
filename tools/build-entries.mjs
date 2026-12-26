@@ -5,7 +5,7 @@
  * observation-app.js/.css): CSS rules for DOM absent from that
  * world are stripped; app bundle bakes the entry lock. Shared core
  * extraction from app.js remains staged, honestly not complete. */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -826,6 +826,24 @@ for (const bad of ['entryPicker','entryHeroCanvas','picker.js','picker.css']) if
    * fault cannot leave a half-generated world on disk. Corpus
    * above deliberately reads the unstripped bundle (CSS evidence). */
   const bundleApp=strippedBundle(worldApp,mode);
+  /* integrate230 cold-entry: module scripts shipped ~809 KB of
+   * block comments cold (guidance alone 133 KB) while only the
+   * app bundle was comment-stripped (162). Ship generated
+   * comment-stripped copies under gen/ for every non-lib page
+   * script, same stripper/validation (parse, fixed point, line
+   * count preserved); source modules keep comments for readers
+   * and workers/dynamic loads still read source. No code or
+   * quality change: comments only. */
+  mkdirSync(join(root,'gen'),{recursive:true});
+  page=page.replace(/<script([^>]*\bsrc=")((?:universe-|lunx-|renderer-bootstrap)[^"?]+\.js)(\?[^"]*)?"/g,(m,pre,file,q)=>{
+    const src=readFileSync(join(root,file),'utf8');
+    const stripped=stripComments(src,mode).replace(/[ \t]+\n/g,'\n');
+    if(stripComments(stripped,mode)!==stripped)throw new Error(mode+': gen strip not fixed point '+file);
+    if((stripped.match(/\n/g)||[]).length!==(src.match(/\n/g)||[]).length)throw new Error(mode+': gen strip line count '+file);
+    try{new Script(stripped,{filename:'gen/'+file});}catch(e){throw new Error(mode+': gen stripped '+file+' does not parse: '+e.message);}
+    writeFileSync(join(root,'gen',file),stripped);
+    return '<script'+pre+'gen/'+file+(q||'')+'"';
+  });
   writeFileSync(join(root,`${mode}.css`),`/* ${mode} generated */\n`+filterCss(sharedCss,page,corpus,mode).replace(/\n{2,}/g,'\n'));
   writeFileSync(join(root,`${mode}-app.js`),`/* ${mode} generated; do not edit. */\nwindow.__UNIVERSE_ENTRY_LOCK='${mode}';\n`+bundleApp);
   writeFileSync(join(root, manifest.page), page);

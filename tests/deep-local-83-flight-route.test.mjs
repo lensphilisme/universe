@@ -35,16 +35,16 @@ function summaryFor(kitKg, shieldId) {
     targetAltKm: 200 }) };
 }
 
-test('owner exact round-trip setup is not judged short', () => {
+test('Dragon-alone round-trip setup judged capture-short (moon229 pricing)', () => {
   const { plan, sum } = summaryFor(24938, 'lunar');
   assert.equal(plan.fuelKg, 27500);
   assert.equal(plan.flownMassKg, 37987);
   // Independent rocket equation: dry 12,519-2,562+530 = 10,487 kg.
   const dv = 300 * 9.80665 * Math.log((10487 + 27500) / 10487);
   assert.ok(Math.abs(plan.dvMps - dv) < 0.5, `${plan.dvMps} vs ${dv}`);
-  assert.match(sum.line, /enough for the total, thin margin/);
-  assert.match(sum.line, /kit 24,938 kg \(27,500 kg total/);
-  assert.equal(sum.warn, false);
+  assert.match(sum.line, /capture total short/);
+  assert.match(sum.line, /fuel 27,500 kg total \(24,938 kit/);
+  assert.equal(sum.warn, true);
 });
 
 test('27,000 total + lunar shield still reads short (captures, no return)', () => {
@@ -53,11 +53,11 @@ test('27,000 total + lunar shield still reads short (captures, no return)', () =
   assert.equal(sum.warn, true);
 });
 
-test('owner one-way setup reads enough; kit/total both stated', () => {
+test('Dragon-alone one-way setup still capture-short; kit/total both stated', () => {
   const { plan, sum } = summaryFor(24438, 'leo');
   assert.equal(plan.fuelKg, 27000);
-  assert.match(sum.line, /enough for the total/);
-  assert.match(sum.line, /kit 24,438 kg \(27,000 kg total/);
+  assert.match(sum.line, /capture total short/);
+  assert.match(sum.line, /fuel 27,000 kg total \(24,438 kit/);
 });
 
 test('chute teaching copy matches solver gates 180/80', () => {

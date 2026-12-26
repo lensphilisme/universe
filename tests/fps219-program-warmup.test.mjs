@@ -76,7 +76,7 @@ test('fps219 warmup queue: cache-hit variants queue once', () => {
   assert.equal(w.report().queued, 2, '5 objects, 2 distinct programs');
 });
 
-test('fps219 backoff: expensive sync compile defers next pump, queue intact', () => {
+test('fps219 backoff: expensive sync compile defers next pump, queue intact', async () => {
   let now = 0, compiles = 0;
   const renderer = { compile() { compiles++; now += 300; },
     getContext: () => ({ getExtension: () => null }) };
@@ -90,11 +90,15 @@ test('fps219 backoff: expensive sync compile defers next pump, queue intact', ()
   assert.equal(rep.compileMsMax, 300);
   assert.equal(rep.backoffs, 1);
   assert.equal(rep.queued, 2, 'nothing dropped');
-  w.pump(); w.pump();
+  /* perf229: synchronous multi-pump is the gate burst (drain-now
+   * behind the opaque gate); visible duty pumps once per frame,
+   * so yield a frame between pumps to pin the backoff. */
+  await Promise.resolve(); w.pump();
+  await Promise.resolve(); w.pump();
   assert.equal(compiles, 1, 'pumps inside backoff window do not compile');
   assert.equal(w.report().backoffSkips, 2);
   now += 600; /* 2x the 300 ms compile */
-  w.pump();
+  await Promise.resolve(); w.pump();
   assert.equal(compiles, 2, 'queue resumes after backoff');
   rep = w.report();
   assert.equal(rep.compileMsTotal, 600);

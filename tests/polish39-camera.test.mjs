@@ -18,8 +18,8 @@ test('polish39 FOV table: vertical fov per view, horizontal by aspect (productio
   // launch orbit 60, cabin 70 / screens 55 / window 70 (direct
   // window pose 65), destination 60.
   assert.match(app, /function fitFov\(\)\{var a=innerWidth\/innerHeight;return a<0\.7\?80:a<1\.2\?66:55\}/);
-  assert.match(app, /var surfCamera=_simF\?_simF\.createCamera\(THREE,74,innerWidth\/innerHeight,0\.3,12000\):new THREE\.PerspectiveCamera\(74,/); /* deep-local-52 factory in Simulation */
-  assert.match(app, /destinationCamera\.fov=60;/);
+  assert.match(app, /var worldCamera=_simF\?_simF\.createCamera\(THREE,74,innerWidth\/innerHeight,0\.3,12000\):new THREE\.PerspectiveCamera\(74,innerWidth\/innerHeight,0\.3,12000\)/); /* deep-local-155 one worldCamera, same 74/0.3/12000 */
+  assert.match(app, /if\(!\(S\.flight\.physicalTransfer\|\|S\.flight\.simOrbit\)\)worldCamera\.fov=60;/); /* 157 plain destination default 60, chosen flight fov kept */
   for (const v of ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon']) assert.equal(Cam.DEFAULTS[v].fov, 60, v);
   assert.equal(Cam.DEFAULTS.cabin.fov, 70);
   assert.equal(Cam.DEFAULTS.screens.fov, 55);
@@ -52,7 +52,7 @@ test('polish39 angular truth: Moon/Sun/Earth-from-Moon at stated fov', () => {
   // D*sin(ang/2)/(geoR*extF), so the rendered disc subtends exactly
   // ang; the destination scene scales radius and range by one unit.
   assert.match(app, /b\.mesh\.scale\.setScalar\(SKY_MESH_D\*Math\.sin\(ang\/2\)\/\(b\.geoR\*b\.extF\)\)/);
-  assert.match(app, /const unit=100\/view\.rangeKm;/);
+  assert.match(app, /one floating-origin metre frame/); assert.match(app, /r\.mesh\.position\.set\(pm\[0\],pm\[1\],pm\[2\]\)/); /* 155 absolute metres: radius/range identity unchanged */
   assert.match(app, /r\.mesh\.scale\.setScalar\(r\.ratio\*1000\)/); /* deep-local-63 Step B metre local, root unit/1000 */
   near(R.apparentPx(moon, 844, 74), 5.1, 0.15, 'Moon px on phone surface view');
   near(R.apparentPx(earth, 844, 74), 18.6, 0.4, 'Earth-from-Moon px on phone');
@@ -67,8 +67,8 @@ test('polish39 angular truth: Moon/Sun/Earth-from-Moon at stated fov', () => {
 });
 
 test('polish39 near/far: destination near is 40% of clearance, 8x depth precision', () => {
-  assert.match(app, /\(range-\(b\.equatorialRadiusKm\|\|b\.radiusKm\)\*1\.02\)\*unit\*\.4/);
-  assert.doesNotMatch(app, /1\.02\)\*unit\*\.05\)/);
+  assert.match(app, /\(range-\(b\.equatorialRadiusKm\|\|b\.radiusKm\)\*1\.02\)\*400/); /* 155 metres: km clearance x1000 x0.4 */
+  assert.doesNotMatch(app, /1\.02\)\*50\)/);
   // 24-bit depth resolution d^2/(near*2^24) at the target (100 units).
   const res = near_ => 100 * 100 / (near_ * 16777216);
   const unit = 100 / 384400;
@@ -90,15 +90,15 @@ test('polish39 eye cycle: every launch view reachable, order stable, wraps', () 
   Cam.reset();
   const seen = [];
   for (let i = 0; i < Cam.VIEWS.length; i++) seen.push(Cam.cycle());
-  assert.deepEqual(seen, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'ground']);
+  assert.deepEqual(seen, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side']); /* 162 cutaway inspection returns to prior stop */ assert.equal(Cam.cycle(), 'ground');
   // Destination cycle reaches every preserved stop in launch
   // order (deep-local-114: top/bottom/chase/orbit/booster/dragon
   // distinct, then cabin stops).
   const dest = [];
   let cur = 'observer';
   for (let i = 0; i < Cam.DESTINATION_VIEWS.length; i++) { cur = Cam.destinationEyeNext(cur); dest.push(cur); }
-  assert.deepEqual(dest, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'observer']);
-  assert.match(app, /destinationEyeNext\(cur\)/);
+  assert.deepEqual(dest, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cutaway', 'cabin', 'screens', 'window-fwd', 'window-side', 'observer']); /* 162 */
+  assert.match(app, /destinationEyeNext\(/);
   Cam.reset();
 });
 
@@ -110,7 +110,7 @@ test('polish39 pitch limits: launch orbit +-83.1deg, cabin 68.8deg, destination 
   Cam.drag(0, -100000); near(Cam.debug().pitch, -1.45, 1e-9, 'orbit pitch low');
   assert.match(app, /cabin pitch clamp, chase 360/);
   // Ground look pitch range (disclosed asymmetric): -71.6..+77.3.
-  assert.match(app, /surfPitchT=Math\.max\(-1\.25,Math\.min\(1\.35,/);
+  assert.match(app, /surfPitchT=surfPitch=Math\.max\(-1\.25,Math\.min\(1\.35,surfPitch-dy\*\.0075\)/);
   Cam.reset();
 });
 
@@ -119,7 +119,7 @@ test('polish39 cabin head state survives cycling away and back', () => {
   Cam.drag(120, -80); Cam.zoomPinch(1.4);
   const before = Cam.debug();
   Cam.cycle(); Cam.cycle(); // window-side -> ground
-  for (let i = 0; i < 9; i++) Cam.cycle(); // back to window-fwd
+  for (let i = 0; i < 20 && Cam.mode() !== 'window-fwd'; i++) Cam.cycle(); // back to window-fwd (162 cutaway return-to-prior)
   assert.equal(Cam.mode(), 'window-fwd');
   const after = Cam.debug();
   near(after.yaw, before.yaw, 1e-12, 'yaw preserved');
@@ -164,7 +164,7 @@ test('polish39 phase-transition persistence matrix (wiring)', () => {
   assert.doesNotMatch(read('lunx-launch.js'), /UniverseLaunchCam\.(reset|set)\(/);
   // Destination change / return / deorbit: carried view applied.
   assert.match(app, /const _carriedView=/);
-  assert.match(app, /if\(_carriedView&&!opts\.launchHandoff\)/);
+  assert.match(app, /if\(_carriedView&&!opts\.flightState\)/); /* carried unless launch handoff state supplied */
   assert.match(app, /S\.flight\.physicalTransfer\.cabinOrbit=_carriedView\.cabinOrbit/);
   // Return button: no forced chase.
   assert.doesNotMatch(app, /lcTrackS2=true;if\(window\.UniverseLaunchCam\)window\.UniverseLaunchCam\.set\('chase'\)/);
@@ -222,7 +222,7 @@ test('polish39 drag direction: head views drag-down look-down, chase orbit rises
 
 test('polish39 arrival framing + observatory controls cannot fight destination drag', () => {
   assert.match(app, /function enterOrbit\(id,orbitKm,phaseDeg\)\{\s*\n(?:.*\n)*?\s*observerCam=\{yaw:0,pitch:0,zoom:1\};/);
-  assert.match(app, /if\(destinationCameraKind\(\)\)controls\.enabled=false;/);
+  assert.match(app, /if\(worldCameraKind\(\)\)controls\.enabled=false;/); /* 155 rename */
   assert.match(app, /if\(observerTransit\)\{observerTransit=null;clearTravelStep\(\);document\.getElementById\('travelOv'\)&&\(document\.getElementById\('travelOv'\)\.hidden=true\);controls\.enabled=!\(typeof isSimulationEntry==='function'&&isSimulationEntry\(\)\)/); /* split-DOM guard; observatory controls never re-enabled in Simulation */
 });
 
@@ -262,7 +262,7 @@ test('polish39 orbit camera never under terrain following a landing booster', ()
   Cam.reset();
   // Destination chase terrain clearance wiring.
   assert.match(app, /Chase terrain clearance \(polish39\)/);
-  assert.match(app, /if\(_camAltM<2\)destinationCamera\.position\.addScaledVector/);
+  assert.match(app, /if\(_camAltM<2\)worldCamera\.position\.addScaledVector\(_up,\(2-_camAltM\)\)/); /* 155 metres */
 });
 
 /* ---------- Cabin / windows / screens ---------- */
@@ -325,8 +325,8 @@ test('one continuous space at handoff: clock, state epoch, camera direction, cap
   // rebuilt at activate epoch; capsule ready before surface releases;
   // camera direction carried, not raw launch yaw/pitch.
   assert.match(app, /S\.clock\.simMs\+=\(poweredLaunch\?launchClockStep\(dt\):dt\*S\.clock\.speed\*S\.clock\.dirSign\)\*1000/);
-  assert.match(app, /var launchStep=st\.handoffStaging\?0:launchClockStep\(dt\)/);
-  assert.match(app, /handoff=buildHandoff\(\);availableDv=/);
-  assert.match(app, /name:'capsule-ready',maxWaitMs:1500/); /* deep-local-32 adopt in activate frame, parse-only staging */
-  assert.match(app, /orbitSolveInto\(_hv\.cameraOrbit,_desired\.toArray\(\),_base\.toArray\(\),_upR\.toArray\(\)/); /* deep-local-114 pole-safe handoff solver on the stop object */
+  assert.match(app, /var launchStep=launchClockStep\(dt\),previousClock=st\.t; \/\* deep-local-154 staging is residency\/UI work only; flight time never freezes/); /* 154 supersedes staging freeze: one clock, no T+ jump */
+  assert.match(app, /const liveState=lcSyncFlightState\(st,snap\);/); assert.match(app, /startPhysicalTransfer\(target,\{flightState:liveState,fromLaunch:true/); /* same live state crosses handoff, no rebuilt epoch */
+  assert.match(app, /prepareCleanDragon\(\)\.catch/); /* capsule preload in activate stage, same flown capsule adopted */
+  assert.match(app, /_lc\.orbitSolveInto\(_hv\.cameraOrbit,_desired\.toArray\(\),_base\.toArray\(\),_upR\.toArray\(\)/); /* deep-local-114 pole-safe handoff solver on the stop object */
 });

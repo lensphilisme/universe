@@ -18,6 +18,6 @@ test('84 Node require yields full API; augment only in Simulation page',()=>{
  assert.ok(R.PLACES.some(p=>p.id==='ksc'));
  const obsMan=JSON.parse(read('observation/manifest.json'));
  assert.ok(obsMan.excludeScripts.includes('universe-realism-flight.js'));
- assert.ok(read('simulation.html').includes('src="universe-realism-flight.js'));
- assert.ok(!read('observation.html').includes('src="universe-realism-flight.js'));
+ assert.ok(read('simulation.html').includes('src="gen/universe-realism-flight.js'));
+ assert.ok(!read('observation.html').includes('src="gen/universe-realism-flight.js'));
 });

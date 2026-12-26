@@ -42,16 +42,10 @@ const P = globalThis.UniversePhysics;
  *    not restart the burn, re-price, or reset latches.
  *
  * GAPS pinned as-is (not endorsed):
- *  G1 Dry needed-price collapse: the predictor's finite burn
- *     cannot move perigee with fuelKg=0, so Newton stalls and
- *     needed understates the real price (same 200 Mm state:
- *     needed 23.74 m/s at 60 kg, 1.07 m/s at 0 kg; 100 Mm
- *     circular: 41.02 at 30 kg, 30.0 at 0 kg). The dry warning
- *     therefore understates the shortfall, and dry shallow
- *     entries collapse to needed 0 / affordable=true although
- *     gamma is outside the free corridor (65 km perigee alt:
- *     gamma -5.39 deg, mode 'correction-corridor' at dv 0;
- *     90 km alt: gamma -4.09 deg).
+ *  G1 FIXED moon229: needed is priced priceBurn (finite burn
+ *     at current mass regardless of tank), so dry needed =
+ *     funded needed (23.74 m/s), dry shallow trim needed
+ *     0.5625 / affordable=false. Flown burn still fuel-gated.
  *  G2 needed is dvCap-limited, not a true corridor price:
  *     full-fuel 100 Mm circular needed = dv = 90 m/s cap with
  *     perigee still 77,339 km; mode stays 'correction'.
@@ -63,9 +57,9 @@ const P = globalThis.UniversePhysics;
  *     a far-miss partial is deferred and re-priced every 3 h
  *     with only the warning latched. (Not flown here; the
  *     200 Mm state improves 996 -> 526 km and does burn.)
- *  G5 return-deorbit sets no _returnWarning on short fuel.
- *  G6 fuelKg=NaN propagates NaN avail/dv (no throw, but no
- *     honest number either); negative fuel clamps to avail 0.
+ *  G5 FIXED moon229: return-deorbit warns on short fuel.
+ *  G6 FIXED moon229: NaN fuel sanitises to avail/dv 0 with
+ *     needed still priced; negative fuel clamps to avail 0.
  */
 
 const muE = P.bodies.earth[1], RE = P.bodies.earth[0];
@@ -117,10 +111,13 @@ const near = (x, y, tol, msg) =>
 test('tiny fuel: plan scales dv to avail-5, affordable=false, needed>avail, never throws', () => {
   const cases = [
     // [fuelKg, dvMps, neededMps] measured on state A
-    [60, 11.784271063656725, 41.016494030286665],
-    [30, 3.4041049341002, 41.01645362812594],
-    [10, 0, 41.016443423757], // G3: reserve floor eats avail 2.80
-    [0, 0, 30], // G1: dry price collapse 41.02 -> 30.0
+    /* moon229: needed priced priceBurn = 90 cap (G2) at every
+     * tank level; the old 41.02 was a truncated-burn artefact
+     * (Newton vec 41, only ~16 could actually burn). */
+    [60, 11.784271063656725, 90],
+    [30, 3.4041049341002, 90],
+    [10, 0, 90], // G3: reserve floor eats avail 2.80
+    [0, 0, 90],
   ];
   const dirs = [];
   for (const [fuelKg, dv, needed] of cases) {
@@ -181,8 +178,8 @@ test('full fuel affords the capped plan; free-return zero even dry; shallow trim
 
   /* Shallow of the corridor (gamma -5.39 deg): 1-D
    * along-track trim to the -6.3 deg target, 0.56 m/s.
-   * Dry, the same state collapses to dv 0 / affordable
-   * (G1) and is mislabelled 'correction-corridor'. */
+   * Dry (moon229): needed priced honestly, dv scaled to 0,
+   * affordable=false — warn, never block. */
   const trim = planOf(apoState(65000, { fuelKg: 60 }));
   assert.equal(trim.mode, 'correction-corridor');
   assert.equal(trim.trim, true);
@@ -195,20 +192,20 @@ test('full fuel affords the capped plan; free-return zero even dry; shallow trim
   const dryTrim = planOf(apoState(65000, { fuelKg: 0 }));
   assert.equal(dryTrim.mode, 'correction-corridor');
   assert.equal(dryTrim.dvMps, 0);
-  assert.equal(dryTrim.neededMps, 0); // G1 dry collapse
-  assert.equal(dryTrim.affordable, true); // G1 misreport
+  near(dryTrim.neededMps, 0.5625, 1e-9, 'moon229 dry needed priced');
+  assert.equal(dryTrim.affordable, false);
   near(dryTrim.gammaDeg, -5.39, 0.05,
-    'dry gamma still shallow of corridor');
+    'moon229 flown dv 0: gamma stays shallow, needed priced');
 });
 
-test('state B partial improves perigee monotonically; dry price collapses (G1)', () => {
+test('state B partial improves perigee monotonically; dry price honest (moon229)', () => {
   const p60 = planOf(apoState(1e6, { fuelKg: 60 }));
   const p30 = planOf(apoState(1e6, { fuelKg: 30 }));
   const p0 = planOf(apoState(1e6, { fuelKg: 0 }));
   for (const [plan, dv, needed, peri] of [
     [p60, 11.784271063656725, 23.742889, 526],
     [p30, 3.4041049341002, 23.742889, 859],
-    [p0, 0, 1.07, 996],
+    [p0, 0, 23.742889, 996], /* moon229 dry needed = funded needed */
   ]) {
     assert.equal(plan.affordable, false);
     assert.ok(plan.neededMps > plan.availMps);
@@ -244,9 +241,10 @@ test('weird propulsion values never throw (G6)', () => {
   near(noIsp.dvMps, 3.4041049341002, 1e-6, 'fallback scaled dv');
   let nan;
   assert.doesNotThrow(() => { nan = planOf(stateA({ fuelKg: NaN })); });
-  assert.ok(!Number.isFinite(nan.availMps) &&
-    !Number.isFinite(nan.dvMps),
-    'G6: NaN fuel propagates NaN avail/dv, still no throw');
+  assert.equal(nan.availMps, 0, 'moon229 NaN fuel sanitised');
+  assert.equal(nan.dvMps, 0);
+  assert.ok(nan.neededMps > 0, 'moon229 needed still priced');
+  assert.equal(nan.affordable, false);
 });
 
 test('flown tiny-fuel return-coast burns exactly the scaled dv, warns, keeps reserve', () => {
@@ -288,8 +286,8 @@ test('zero-fuel return phases hand to coast / coast honestly, warning latched', 
   assert.equal(coast.propulsion.fuelKg, 0);
   assert.equal(coast.propulsion.noFuel, true);
   assert.equal(coast.propulsion._returnWarning,
-    'Return correction needs 1 m/s, available 0 m/s — ' +
-    'physics decides.'); // G1: true price at 60 kg is 23.74
+    'Return correction needs 24 m/s, available 0 m/s — ' +
+    'physics decides.'); // moon229: dry price = funded 23.74
   assert.equal(coast.propulsion._returnPlan.dvMps, 0);
   assert.equal(coast.propulsion._returnPlan.affordable, false);
   const rKm = P.norm(coast.p) / 1000, v = P.norm(coast.v);
@@ -314,7 +312,7 @@ test('zero-fuel return phases hand to coast / coast honestly, warning latched', 
   }
 
   // Dry deorbit -> coast; tiny-fuel deorbit burns retrograde
-  // with no warning latched (G5).
+  // with short-fuel warning latched (moon229 G5 fixed).
   const rPark = RE + 400e3, vPark = Math.sqrt(muE / rPark);
   const dry = ship([rPark, 0, 0], [0, vPark, 0],
     { fuelKg: 0, guidancePhase: 'return-deorbit' });
@@ -326,8 +324,9 @@ test('zero-fuel return phases hand to coast / coast honestly, warning latched', 
   near(tiny.propulsion.usedDeltaVMps, 7.616582807801405, 1e-6,
     'deorbit burns what is aboard');
   assert.ok(tiny.propulsion.fuelKg < 30);
-  assert.equal(tiny.propulsion._returnWarning ?? null, null,
-    'G5: deorbit short-fuel sets no warning');
+  assert.match(tiny.propulsion._returnWarning,
+    /Return deorbit needs ~\d+ m\/s at apoapsis, available \d+ m\/s/,
+    'moon229 G5: deorbit short-fuel warns, burn unchanged');
 
   // Entry skip-out dry -> coast (re-arms, never orbits in entry).
   const skip = ship([RE + 200e3, 0, 0], [300, 7500, 0],
@@ -341,7 +340,8 @@ test('zero-fuel return phases hand to coast / coast honestly, warning latched', 
   assert.deepEqual(fly(tr, 10, 60), ['return-transfer']);
   assert.equal(tr.propulsion.usedDeltaVMps, 0);
   assert.match(tr.propulsion._returnWarning,
-    /needs 1 m\/s, available 0 m\/s/);
+    /needs 24 m\/s, available 0 m\/s/,
+    'moon229 dry transfer warning prices real needed');
 });
 
 test('re-press preserves every return phase and mid-burn latches', () => {

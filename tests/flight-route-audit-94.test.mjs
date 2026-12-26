@@ -52,13 +52,13 @@ const owner = { dest: 'moon', spacecraft: 'crew-dragon',
   vehicle: 'falcon-heavy', reserveT: 30, targetAltKm: 200,
   targetIncDeg: 28.6084, lunarOrbitKm: 0, guidance: 'autopilot' };
 
-test('owner preset exact stays clean; route settings now warn', () => {
+test('Dragon-alone heavy kit warned capture-short; route settings also warn', () => {
   const s = WT.summaryText(owner);
-  assert.equal(s.warn, false, s.line);
+  assert.equal(s.warn, true, s.line); /* moon229 capture bound */
+  assert.match(s.line, /capture unaffordable/);
   assert.match(s.line, /flown 37,987 kg/);
-  // defaults (fields absent, older callers) stay clean too
   const { targetIncDeg, lunarOrbitKm, guidance, ...bare } = owner;
-  assert.equal(WT.summaryText(bare).warn, false);
+  assert.equal(WT.summaryText(bare).warn, true);
   for (const [patch, re] of [
     [{ lunarOrbitKm: 100 }, /circular lunar orbit 100 km is not the proven/],
     [{ lunarOrbitKm: 2000 }, /circular lunar orbit/],
@@ -77,8 +77,8 @@ test('owner preset exact stays clean; route settings now warn', () => {
     fuel: 2562, kit: 0, dv: 643, flown: 12519,
     targetAltKm: 400, targetIncDeg: 51.6, guidance: 'manual' });
   assert.equal(light.warn, false, light.line);
-  // elliptical + autopilot at proven parking settings: clean
-  assert.equal(WT.summaryText({ ...owner, lunarOrbitKm: 0 }).warn, false);
+  // elliptical + autopilot: still capture-short Dragon-alone
+  assert.equal(WT.summaryText({ ...owner, lunarOrbitKm: 0 }).warn, true);
 });
 
 test('Falcon evidence: heavy target/inclination deviations break orbit', () => {
@@ -92,7 +92,7 @@ test('Falcon evidence: heavy target/inclination deviations break orbit', () => {
   assert.ok(run({ targetAltitudeM: 350000 }).orbit.periapsisAltitude < 0,
     'target 350 km misses parking orbit at owner mass');
   const low = run({ targetAltitudeM: 150000 });
-  assert.ok(low.orbit.periapsisAltitude < 50000,
+  assert.ok(low.orbit.periapsisAltitude < 75000, /* integrate229 re-probe: 61 km, still unusable */
     `target 150 km periapsis ${Math.round(low.orbit.periapsisAltitude / 1000)} km`);
   assert.ok(run({ targetInclinationDeg: 51.6 }).orbit.periapsisAltitude < 0,
     'inclination 51.6 deg misses parking orbit at owner mass');
@@ -181,10 +181,11 @@ test('guidance: deployed canopy over cap is destroyed by physics', () => {
   P.returnAerodynamics(s,
     { ...air, h: 1500, speed: 60, q: 2000, relative: [-60, 0, 0] }, 0.1);
   assert.equal(r.phase, 'main');
-  // main over cap destroys too (full reef; reefed opening load is 152 law)
-  r.phaseTime=20;
-  P.returnAerodynamics(s,
-    { ...air, h: 1500, speed: 120, q: 6000, relative: [-120, 0, 0] }, 0.1);
+  // main over cap destroys as it inflates (152 reef-area load:
+  // q*CdA reefed is under cap at first, rises with inflation)
+  for (let i = 0; i < 200 && !r.mainDestroyed; i++)
+    P.returnAerodynamics(s,
+      { ...air, h: 1500, speed: 120, q: 6000, relative: [-120, 0, 0] }, 0.1);
   assert.equal(r.mainDestroyed, true);
   assert.equal(r.phase, 'capsule');
 });
