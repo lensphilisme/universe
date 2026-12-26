@@ -431,6 +431,25 @@ function ancestors98(o,fn,stats){
        so a view switch can never demand a scenery re-upload burst. */
     var siteRevealBudget = budgetOpt(opts.siteRevealBudget, constrained ? 4 : Infinity);
     var restoreCooldownUntil = -Infinity;
+    /* log227b reveal governor (owner iPhone F9 ascent, stamp 226-fx:
+     * cutaway switches=2, pendingShow=1247, merlinPending=1245,
+     * detail 350k tris, draws 342, tris 806k, context lost T+45 at
+     * fps 16-23; entry log fps 0.7, burst 7->213). The old budgets
+     * bounded count per 100 ms but still allowed 200k newly-uploaded
+     * tris / 100 ms (2M tris/s) with no fps, draw or time bound, and
+     * every wanted mesh joined pendingShow at once. Now: frame-cadence
+     * EMA + anticipate level + context-restore window pick a tier;
+     * each batch is bounded by draws AND tris AND wall time; pending
+     * admission is capped (rest deferred, re-admitted as queue drains,
+     * same distance bands, same final detail — arrival only spreads).
+     * Chosen view is never changed here. */
+    var pendingCap = budgetOpt(opts.pendingCap, constrained ? 256 : Infinity);
+    var revealDrawBudget = budgetOpt(opts.revealDrawBudget, constrained ? 8 : Infinity);
+    var revealTimeBudgetMs = (isFinite(opts.revealTimeBudgetMs) && opts.revealTimeBudgetMs > 0) ?
+      Math.min(50, opts.revealTimeBudgetMs) : (constrained ? 2 : Infinity);
+    var frameEmaMs = null, frameSamples = 0, slowStreak = 0, lastUpdateCallAt = null;
+    var governorTier = 'normal', deferredShowCount = 0;
+    var lastBatch = { draws: 0, tris: 0, ms: 0, at: null };
     var cabinTriCap = budgetOpt(opts.cabinTriCap, constrained ? 300000 : Infinity);
     var revealTriBudget = budgetOpt(opts.revealTriBudget, constrained ? 200000 : Infinity);
     var merlinTriCap = budgetOpt(opts.merlinTriCap, constrained ? 600000 : Infinity);
@@ -452,6 +471,30 @@ function ancestors98(o,fn,stats){
     /*c*/
     var byMesh = new WeakMap(); // mesh -> record (authoredVisible lookup, duplicate guard)
     var transitions = 0; // cumulative LOD hide/show transitions (diagnostic)
+    /* maxq228b (owner iPhone 226-fx: draws 1418 pad ground / 1025
+     * dragon / 1266 T-10, transitionsDelta 2152-6310 every ~2 s on
+     * pad, tab killed MAXQ). Three churn/draw mechanisms, all here:
+     * (1) records started visible, so the wide hysteresis band
+     * (detail hide <3 px, show >=7.5 px constrained) admitted the
+     * whole 3-7.5 px band at the pad forever — drawn, yet never
+     * re-revealable at that distance. First decision now uses the
+     * SHOW threshold (admission); hysteresis applies after. Same
+     * bands, same final detail, history-independent state.
+     * (2) classify rebuilds (grassTiles length / siteLodRevision /
+     * layer identity changing while site streams in) reset every
+     * record to visible, so the next scan re-hid thousands —
+     * transitionsDelta in the thousands per rebuild, cold timers
+     * reset. Hidden/cold/decided state now carries across rebuild
+     * by mesh identity; a carried state is not a transition.
+     * (3) revealExterior (ground, per frame) un-hid detail/site the
+     * distance rule had just hidden; the next scan re-hid them —
+     * a permanent reveal/hide fight. It now only accelerates
+     * records the distance rule WANTS but the reveal budget holds
+     * (pending/deferred). Distance-only detail, chosen view and
+     * thresholds unchanged; no quality/resolution cut. */
+    var churn228 = { rebuilds: 0, preservedHidden: 0, exteriorReveals: 0, exteriorRefused: 0 };
+    var _preserve228 = null; // mesh -> {hidden, coldSince, decided} during classify rebuild
+    var _scaleAdopted228 = null, _scalePending228 = null, _scalePendingSince228 = 0;
     var stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
     var classifyWalk = { truncated: 0, sharedSkipped: 0, maxDepth: 0 }; /* deep-local-97 */
     var lastReport = null;
@@ -488,6 +531,16 @@ function ancestors98(o,fn,stats){
       if (records.length >= 65536) return false; /* deep-local-100: scan cost bounded (real sets ~5k) */
       if (byMesh.has(rec.o)) return false;
       if (!installAccessor(rec)) return false;
+      /* maxq228b: carry LOD state across a classify rebuild. */
+      if (_preserve228) {
+        var prev228 = _preserve228.get(rec.o);
+        if (prev228) {
+          rec.hidden = prev228.hidden; rec.coldSince = prev228.coldSince;
+          rec.decided = prev228.decided;
+          if (prev228.hidden) churn228.preservedHidden++;
+          _preserve228.delete(rec.o);
+        }
+      }
       byMesh.set(rec.o, rec);
       records.push(rec);
       stats[rec.kind] = (stats[rec.kind] || 0) + 1;
@@ -646,8 +699,18 @@ function ancestors98(o,fn,stats){
       var key = kLunx + '|' + kPad + '|' + kLayer + '|' + kRev + '|' + kGrass;
       /* Rebuild: uninstall every accessor before discarding records,
          so no mesh keeps a getter closing over a dead record and a
-         reclassified mesh recaptures its authored base cleanly. */
-      for (var ti = 0; ti < records.length; ti++) uninstallAccessor(records[ti]);
+         reclassified mesh recaptures its authored base cleanly.
+         maxq228b: snapshot LOD state first — a rebuild caused by
+         site streaming must not resurrect thousands of hidden
+         meshes for one scan (draw spike + transitionsDelta in the
+         thousands + cold-release timers reset). */
+      if (classified) churn228.rebuilds++;
+      _preserve228 = new Map();
+      for (var ti = 0; ti < records.length; ti++) {
+        _preserve228.set(records[ti].o, { hidden: records[ti].hidden,
+          coldSince: records[ti].coldSince, decided: records[ti].decided });
+        uninstallAccessor(records[ti]);
+      }
       records = []; byMesh = new WeakMap();
       stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
       cabinRoots = []; cabinOwner=null;cabinLocal=null;bayCenter = null; bayRadius = 0; bayOwner = null;
@@ -843,6 +906,7 @@ function ancestors98(o,fn,stats){
         return null;
       }, classifyWalk);
 
+      _preserve228 = null; /* maxq228b: snapshot consumed by registerRecord */
       rootsKey = key; classified = true;
       _keyLunx = kLunx; _keyPad = kPad; _keyLayer = kLayer; _keyRev = kRev; _keyGrass = kGrass;
       return records.length;
@@ -874,6 +938,14 @@ function ancestors98(o,fn,stats){
       if (rec.o.userData && rec.o.userData.rigidBatched) { rec.hidden = true; rec.coldSince = null; return; }
       if (rec.hidden === hide) return;
       rec.hidden = hide;
+      /* maxq228b: frustum-culling relaxation (181/182 fail-open)
+         applies only while the mesh is actually shown; hiding
+         restores culling so the culling-off set cannot accumulate
+         scene-wide over a pad session (off-screen draws). */
+      if (hide && rec._cullRelaxed228) {
+        rec._cullRelaxed228 = false;
+        try { rec.o.frustumCulled = true; } catch (e) { /* gone */ }
+      }
       transitions++;
     }
 
@@ -894,6 +966,22 @@ function ancestors98(o,fn,stats){
           !isFinite(padPos.z))) padPos = null;
       if (nowMs == null || !isFinite(nowMs)) nowMs = nowFn();
       if (!isFinite(nowMs)) nowMs = lastScanAt === -Infinity ? 0 : lastScanAt;
+      /* log227b: cadence of update() calls = frame cadence (caller
+       * runs it per frame; scan throttle below still sees every call).
+       * Only 4-90 ms deltas sample the EMA and >=8 samples are needed
+       * before it governs, so sparse/idle/test cadence never trips it;
+       * repeated 250 ms-5 s deltas are a collapsed frame rate (entry
+       * fps 0.7), a single long gap is just idle. */
+      if (constrained && lastUpdateCallAt !== null) {
+        var fdt = nowMs - lastUpdateCallAt;
+        if (fdt >= 4 && fdt <= 90) {
+          frameEmaMs = frameEmaMs === null ? fdt : frameEmaMs * 0.8 + fdt * 0.2;
+          frameSamples++; slowStreak = 0;
+        } else if (fdt > 250 && fdt < 5000) {
+          if (++slowStreak >= 3) { frameEmaMs = 250; frameSamples = Math.max(frameSamples, 8); }
+        } else if (fdt > 90 && fdt <= 250) { slowStreak = 0; }
+      }
+      if (constrained) lastUpdateCallAt = nowMs;
       /* Scan throttle (next batch, owner MAX-Q kill): the full
          4,875-record scan + visible-tri recount ran every frame on
          constrained devices inside a 57 ms median frame. Same-view
@@ -953,6 +1041,22 @@ function ancestors98(o,fn,stats){
        * NaN/Infinity and site dressing never hid. Runtime only
        * ever sends 0.65 or 1. */
       if (!(sceneryScale > 0) || !isFinite(sceneryScale)) sceneryScale = 1;
+      /* maxq228b: sceneryScale oscillation (runtime fps governor
+         flipping 0.65<->1) moved every site limit by 35% per flip —
+         mass site hide/show churn. Decreases adopt immediately
+         (shed under pressure); increases must persist 1.5 s before
+         adoption, so a flip-flopping governor cannot churn site
+         visibility. Steady scale = identical behaviour. */
+      if (_scaleAdopted228 === null || sceneryScale < _scaleAdopted228) {
+        _scaleAdopted228 = sceneryScale; _scalePending228 = null;
+      } else if (sceneryScale > _scaleAdopted228) {
+        if (_scalePending228 !== sceneryScale) {
+          _scalePending228 = sceneryScale; _scalePendingSince228 = nowMs;
+        } else if (nowMs - _scalePendingSince228 >= 1500) {
+          _scaleAdopted228 = sceneryScale; _scalePending228 = null;
+        }
+        sceneryScale = _scaleAdopted228;
+      } else _scalePending228 = null;
       var cabinVisible = isCabinView(view);
       if (!cabinVisible) cabinVisible = cameraInCabin(cam);
       /* Engine-bay screen size (world space, live: the booster moves). */
@@ -977,6 +1081,12 @@ function ancestors98(o,fn,stats){
         var rec = records[i];
         if (rec.o.userData && rec.o.userData.rigidBatched) { rec.coldSince = null; rec.pendingShow = false; continue; }
         var hide = false, showScore = 0;
+        /* maxq228b admission: an undecided record (first scan, or
+           newly streamed in) is judged at the SHOW threshold, not
+           the hide threshold — otherwise starting visible admits
+           the whole hysteresis band at the pad (draws 1418) that
+           the same distance would never re-reveal. */
+        var admit228 = !rec.decided, decide228 = false;
         if (rec.kind === 'cabin') {
           hide = !cabinVisible;
           /* Screens/console first, seats next, then largest first. */
@@ -993,7 +1103,8 @@ function ancestors98(o,fn,stats){
             if (cw) {
               var cdx = cam.position.x - cw.x, cdy = cam.position.y - cw.y, cdz = cam.position.z - cw.z;
               var cpx = pixelsFor(worldRadius(rec), Math.sqrt(cdx*cdx + cdy*cdy + cdz*cdz), focal);
-              hide = rec.hidden ? cpx < 3.5 : cpx < 2;
+              hide = (rec.hidden || admit228) ? cpx < 3.5 : cpx < 2; decide228 = true;
+              rec._px = cpx; rec._cx = cw.x; rec._cy = cw.y; rec._cz = cw.z; rec._wr = worldRadius(rec);
             }
           }
         } else if (rec.kind === 'merlin') {
@@ -1010,19 +1121,20 @@ function ancestors98(o,fn,stats){
                the reveal loop caps visible Merlin triangles.
                Genuine close inspection (bay >= 140/170 px, any
                view) keeps full detail subject to the same cap. */
-            var bayGate = view === 'bottom' ? (rec.hidden ? 110 : 90) : (rec.hidden ? 170 : 140);
-            hide = bayPx < bayGate;
+            var bayGate = view === 'bottom' ? ((rec.hidden || admit228) ? 110 : 90) : ((rec.hidden || admit228) ? 170 : 140);
+            hide = bayPx < bayGate; decide228 = true;
             if (!hide) {
               var mw = worldCenter(rec);
               if (mw) {
                 var mdx = cam.position.x - mw.x, mdy = cam.position.y - mw.y, mdz = cam.position.z - mw.z;
                 var mpx = pixelsFor(worldRadius(rec), Math.sqrt(mdx*mdx + mdy*mdy + mdz*mdz), focal);
-                hide = rec.hidden ? mpx < 4 : mpx < 2.5;
+                hide = (rec.hidden || admit228) ? mpx < 4 : mpx < 2.5;
                 showScore = 1e5 + mpx;
+                rec._px = mpx; rec._cx = mw.x; rec._cy = mw.y; rec._cz = mw.z; rec._wr = worldRadius(rec);
               }
             }
           } else {
-            hide = (view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX));
+            hide = (view !== 'bottom' && bd > 145 && bayPx < ((rec.hidden || admit228) ? MERLIN_SHOW_PX : MERLIN_HIDE_PX)); decide228 = true;
             showScore = 1e5 + bayPx;
           }
         } else if (rec.kind === 'site') {
@@ -1031,7 +1143,8 @@ function ancestors98(o,fn,stats){
           var dx = cam.position.x - ref.x, dy = cam.position.y - ref.y, dz = cam.position.z - ref.z;
           var d = Math.sqrt(dx*dx + dy*dy + dz*dz);
           var lim = (rec.range || 1500)*sceneryScale*(constrained ? 0.35 : 1);
-          hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS; showScore = 1000 / (1 + d / 100);
+          hide = (rec.hidden || admit228) ? d > lim : d > lim * SITE_HYSTERESIS; showScore = 1000 / (1 + d / 100); decide228 = true;
+          rec._px = showScore; rec._cx = ref.x; rec._cy = ref.y; rec._cz = ref.z; rec._wr = rec.radius || 1;
         } else { /* detail: subpixel */
           var wc = worldCenter(rec);
           if (!wc) continue;
@@ -1045,12 +1158,14 @@ function ancestors98(o,fn,stats){
              hiding it on constrained devices caps first-upload creep
              without touching close-up quality. Desktop unchanged. */
           var detailScale = constrained ? 6 : 1;
-          hide = rec.hidden ? px < DETAIL_SHOW_PX * detailScale : px < DETAIL_HIDE_PX * detailScale; showScore = px;
+          hide = (rec.hidden || admit228) ? px < DETAIL_SHOW_PX * detailScale : px < DETAIL_HIDE_PX * detailScale; showScore = px; decide228 = true;
+          rec._px = px; rec._cx = wc.x; rec._cy = wc.y; rec._cz = wc.z; rec._wr = worldRadius(rec);
         }
+        if (decide228) rec.decided = true;
         if (hide) {
           hidden[rec.kind]++;
           if (rec.coldSince === null) rec.coldSince = nowMs;
-          rec.pendingShow = false;
+          rec.pendingShow = false; rec.deferredShow = false;
           setHidden(rec, true);
         } else {
           if (rec.hidden && revealBudget !== Infinity) {
@@ -1067,7 +1182,7 @@ function ancestors98(o,fn,stats){
             wantShow.push(rec);
           } else {
             rec.coldSince = null;
-            rec.pendingShow = false;
+            rec.pendingShow = false; rec.deferredShow = false;
             setHidden(rec, false);
           }
         }
@@ -1083,14 +1198,82 @@ function ancestors98(o,fn,stats){
           else if (records[mi].kind === 'detail') visibleDetailTris += records[mi].tris || 0;
         }
       }
+      deferredShowCount = 0;
       if (wantShow.length) {
-        wantShow.sort(function (a, b) { return b._showScore - a._showScore; });
-        var intervalOpen = nowMs - lastRevealAt >= revealIntervalMs;
-        var revealCap = intervalOpen ? revealBudget : 0;
-        var cabinCap = intervalOpen ? cabinRevealBudget : 0;
-        var merlinCap = intervalOpen ? merlinRevealBudget : 0;
-        var siteCap = intervalOpen ? siteRevealBudget : 0;
-        var triCap = intervalOpen ? revealTriBudget : 0;
+        /* log227b priority: on-screen (frustum) first, then the
+         * existing score (cabin tier, then Merlin/detail screen px =
+         * near/big first, site by distance). Off-screen detail is
+         * deferred behind everything visible, never dropped: it
+         * reveals once the visible queue drains. */
+        var frustum227 = null, sphere227 = null;
+        try {
+          if (T && T.Frustum && T.Matrix4 && T.Sphere && cam.projectionMatrix && cam.matrixWorldInverse) {
+            frustum227 = new T.Frustum().setFromProjectionMatrix(
+              new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+            sphere227 = new T.Sphere();
+          }
+        } catch (e) { frustum227 = null; }
+        for (var fi = 0; fi < wantShow.length; fi++) {
+          var frec = wantShow[fi]; frec._offscreen = 0;
+          if (frustum227 && isFinite(frec._cx)) {
+            try {
+              sphere227.center.set(frec._cx, frec._cy, frec._cz);
+              sphere227.radius = Math.max(0.01, frec._wr || frec.radius || 1);
+              if (!frustum227.intersectsSphere(sphere227)) frec._offscreen = 1;
+            } catch (e) { frec._offscreen = 0; }
+          }
+        }
+        wantShow.sort(function (a, b) {
+          return (a._offscreen - b._offscreen) || (b._showScore - a._showScore);
+        });
+        /* log227b admission cap: at most pendingCap meshes are
+         * pendingShow (cold-owned queue) at once — no 1,247 pending
+         * storm for the cold manager / anticipate to react to. The
+         * rest stay hidden+coldSince (deferredShow) and are
+         * re-admitted by priority on later scans as the queue drains. */
+        if (wantShow.length > pendingCap) {
+          for (var di = pendingCap; di < wantShow.length; di++) {
+            wantShow[di].pendingShow = false; wantShow[di].deferredShow = true; deferredShowCount++;
+          }
+          wantShow.length = pendingCap;
+        }
+        for (var wi228 = 0; wi228 < wantShow.length; wi228++) wantShow[wi228].deferredShow = false;
+        /* log227b governor tier from frame cadence / anticipate /
+         * context-restore window. Low fps (ascent, entry) shrinks
+         * every cap and stretches the interval; detail still arrives
+         * in full when cadence recovers — distance bands unchanged. */
+        var restoring227 = nowMs < restoreCooldownUntil ||
+          (typeof globalThis !== 'undefined' && isFinite(globalThis.__contextRestoreUntil) &&
+           globalThis.__contextRestoreUntil > nowMs && globalThis.__contextRestoreUntil - nowMs <= 10000);
+        var anticipate227 = (typeof globalThis !== 'undefined' && globalThis.__anticipateLevel) || null;
+        var ema227 = (frameSamples >= 8 && frameEmaMs !== null) ? frameEmaMs : null;
+        governorTier = !constrained ? 'desktop'
+          : (restoring227 || anticipate227 === 'critical' || (ema227 !== null && ema227 > 90)) ? 'critical'
+          : (anticipate227 === 'pressure' || (ema227 !== null && ema227 > 50)) ? 'pressure'
+          : (ema227 !== null && ema227 > 34) ? 'lowfps' : 'normal';
+        var govInterval = revealIntervalMs, govDraws = revealDrawBudget, govTris = revealTriBudget;
+        var govCabin = cabinRevealBudget, govMerlin = merlinRevealBudget, govSite = siteRevealBudget;
+        if (governorTier === 'lowfps') { /* fps ~20-29: owner ascent band */
+          govInterval = Math.max(govInterval, 200); govDraws = Math.min(govDraws, 4);
+          govTris = Math.min(govTris, 60000); govCabin = Math.min(govCabin, 2);
+          govMerlin = Math.min(govMerlin, 2); govSite = Math.min(govSite, 1);
+        } else if (governorTier === 'pressure') { /* fps ~11-20 */
+          govInterval = Math.max(govInterval, 250); govDraws = Math.min(govDraws, 2);
+          govTris = Math.min(govTris, 25000); govCabin = Math.min(govCabin, 1);
+          govMerlin = Math.min(govMerlin, 1); govSite = 0;
+        } else if (governorTier === 'critical') { /* fps <11 / restore:
+           * 2 draws / 50k tris per 400 ms — a chosen cabin/cutaway
+           * view still builds in seconds, never a burst. */
+          govInterval = Math.max(govInterval, 400); govDraws = Math.min(govDraws, 2);
+          govTris = Math.min(govTris, 50000); govCabin = Math.min(govCabin, 2);
+          govMerlin = Math.min(govMerlin, 1); govSite = 0;
+        }
+        var intervalOpen = nowMs - lastRevealAt >= govInterval;
+        var revealCap = intervalOpen ? Math.min(revealBudget, govDraws) : 0;
+        var cabinCap = intervalOpen ? govCabin : 0;
+        var merlinCap = intervalOpen ? govMerlin : 0;
+        var siteCap = intervalOpen ? govSite : 0;
+        var triCap = intervalOpen ? govTris : 0;
         /* Post-restore cooldown: the first 2 s after a context restore
            re-reveal at a quarter rate while Three re-uploads the
            unmanaged exterior — no second loss from our own burst. */
@@ -1110,6 +1293,7 @@ function ancestors98(o,fn,stats){
           triCap = Math.min(triCap, 25000);
         }
         var revealed = 0, cabinRevealed = 0, merlinRevealed = 0, siteRevealed = 0, revealedTris = 0;
+        var batchStart227 = nowFn();
         for (var ri = 0; ri < wantShow.length; ri++) {
           var wrec = wantShow[ri];
           var isCabin = wrec.kind === 'cabin';
@@ -1122,6 +1306,16 @@ function ancestors98(o,fn,stats){
              again take the phone from 1.3M to 8.4M triangles in
              one view switch. Deferred meshes stay pending and
              cold-owned; smaller later candidates still reveal. */
+          /* log227b wall-time bound: stop the batch once it has spent
+           * revealTimeBudgetMs, whatever the count/tri caps allow. */
+          if (revealed > 0 && (revealed & 3) === 0 && isFinite(revealTimeBudgetMs) &&
+              nowFn() - batchStart227 > revealTimeBudgetMs) {
+            pendingShowCount++;
+            if (isCabin) cabinPendingCount++;
+            if (isMerlin) merlinPendingCount++;
+            if (isSite) sitePendingCount++;
+            continue;
+          }
           if (revealed >= revealCap || (isCabin && cabinRevealed >= cabinCap) ||
               (isMerlin && merlinRevealed >= merlinCap) ||
               (isSite && siteRevealed >= siteCap) ||
@@ -1138,7 +1332,7 @@ function ancestors98(o,fn,stats){
             if (isSite) sitePendingCount++;
             continue;
           }
-          wrec.pendingShow = false;
+          wrec.pendingShow = false; wrec.deferredShow = false;
           wrec.coldSince = null;
           hidden[wrec.kind]--;
           setHidden(wrec, false);
@@ -1147,7 +1341,11 @@ function ancestors98(o,fn,stats){
           if (isMerlin) { merlinRevealed++; merlinRevealedTotal++; visibleMerlinTris += wtris; }
           if (isSite) {siteRevealed++; visibleSiteTris+=wtris;} if(wrec.kind==='detail')visibleDetailTris+=wtris;
         }
-        if (revealed > 0) lastRevealAt = nowMs;
+        if (revealed > 0) {
+          lastRevealAt = nowMs;
+          lastBatch = { draws: revealed, tris: revealedTris,
+            ms: Math.max(0, nowFn() - batchStart227), at: nowMs };
+        }
       }
       wantShow.length = 0; /* pooled: release record refs between scans */
       /* Cap enforcement, not just reveal gating (owner ascent log
@@ -1168,10 +1366,9 @@ function ancestors98(o,fn,stats){
         for (var ej = 0; ej < excess.length && visibleMerlinTris > merlinTriCap && excess.length - ej > 1; ej++) {
           var xrec = excess[ej];
           if (xrec.coldSince === null) xrec.coldSince = nowMs;
-          xrec.pendingShow = true;
+          if (pendingShowCount < pendingCap) { xrec.pendingShow = true; pendingShowCount++; merlinPendingCount++; }
+          else { xrec.pendingShow = false; xrec.deferredShow = true; deferredShowCount++; }
           hidden.merlin++;
-          pendingShowCount++;
-          merlinPendingCount++;
           visibleMerlinTris -= xrec.tris || 0;
           setHidden(xrec, true);
         }
@@ -1187,10 +1384,9 @@ function ancestors98(o,fn,stats){
         for (var cj = 0; cj < cexcess.length && visibleCabinTris > cabinTriCap; cj++) {
           var yrec = cexcess[cj];
           if (yrec.coldSince === null) yrec.coldSince = nowMs;
-          yrec.pendingShow = true;
+          if (pendingShowCount < pendingCap) { yrec.pendingShow = true; pendingShowCount++; cabinPendingCount++; }
+          else { yrec.pendingShow = false; yrec.deferredShow = true; deferredShowCount++; }
           hidden.cabin++;
-          pendingShowCount++;
-          cabinPendingCount++;
           visibleCabinTris -= yrec.tris || 0;
           setHidden(yrec, true);
         }
@@ -1203,6 +1399,16 @@ function ancestors98(o,fn,stats){
         visibilityTransitions: transitions, pendingShow: pendingShowCount,
         cabinPending: cabinPendingCount, revealedTotal: revealedTotal,
         cabinRevealedTotal: cabinRevealedTotal,
+        deferredShow: deferredShowCount,
+        churn228: { rebuilds: churn228.rebuilds, preservedHidden: churn228.preservedHidden,
+          exteriorReveals: churn228.exteriorReveals, exteriorRefused: churn228.exteriorRefused },
+        pendingCap: pendingCap === Infinity ? null : pendingCap,
+        revealGovernor: { tier: governorTier,
+          frameMs: (frameSamples >= 8 && frameEmaMs !== null) ? +frameEmaMs.toFixed(1) : null,
+          fpsEst: (frameSamples >= 8 && frameEmaMs) ? +(1000 / frameEmaMs).toFixed(1) : null,
+          drawBudget: revealDrawBudget === Infinity ? null : revealDrawBudget,
+          timeBudgetMs: revealTimeBudgetMs === Infinity ? null : revealTimeBudgetMs,
+          lastBatch: lastBatch },
         cabinRevealBudget: cabinRevealBudget === Infinity ? null : cabinRevealBudget,
         revealBudget: revealBudget === Infinity ? null : revealBudget, constrained: constrained,
         viewCycle: {
@@ -1231,8 +1437,44 @@ function ancestors98(o,fn,stats){
        rigid-batched original is never resurrected: the getter
        reports it invisible regardless of hidden/baseVisible. */
 /*181/182 fail-open*/
-    function revealExterior(){var n=0;for(var i=0;i<records.length;i++){var r=records[i];if(r.kind==='detail'||r.kind==='site'){if(r.o.frustumCulled)r.o.frustumCulled=false;if(r.o.layers&&r.o.layers.mask!==1)r.o.layers.mask=1;if(r.hidden){r.hidden=false;r.pendingShow=false;r.coldSince=null;transitions++;n++}}}if(n)pendingShowCount=Math.max(0,pendingShowCount-n);if(lastReport&&lastReport.hidden){lastReport.hidden.detail=0;lastReport.hidden.site=0;if(typeof lastReport.pendingShow==='number')lastReport.pendingShow=pendingShowCount;}return n;}
-
+    /* log227b: was wholesale — every hidden detail/site mesh (and
+     * frustumCulled=false on ALL of them) in one call, defeating
+     * frustum culling scene-wide (draws 342 in the owner log). Now
+     * bounded per call (caller runs it per frame at ground): largest
+     * on-screen first, draw+tri caps, governor-aware; frustumCulled
+     * is only relaxed on meshes actually revealed. Desktop unchanged
+     * in final state, still one call. */
+    function revealExterior(){
+      /* maxq228b: distance-only. Only records the distance rule
+         currently WANTS but the reveal budget holds (pendingShow /
+         deferredShow) may be accelerated here. Revealing
+         distance-hidden detail/site (the old fail-open) fought
+         update(): reveal per frame, re-hide per scan —
+         transitionsDelta 2152-6310/2 s and draws 1418 at pad
+         ground in the owner 226-fx log. Wanted exterior still
+         arrives bounded per call at ground; unwanted stays hidden
+         until distance admits it. */
+      var cand=[],refused228=0;
+      for(var i=0;i<records.length;i++){var r=records[i];
+        if((r.kind==='detail'||r.kind==='site')&&r.hidden&&
+           !(r.o.userData&&r.o.userData.rigidBatched)){
+          if(r.pendingShow||r.deferredShow)cand.push(r);else refused228++;
+        }}
+      churn228.exteriorRefused=refused228;
+      if(!cand.length)return 0;
+      cand.sort(function(a,b){return ((b._px||0)-(a._px||0))||((b.radius||0)-(a.radius||0));});
+      var drawCap=constrained?(governorTier==='critical'?1:governorTier==='pressure'?2:governorTier==='lowfps'?4:12):Infinity;
+      var triCap227=constrained?80000:Infinity,n=0,tris227=0,pend228=0;
+      for(var j=0;j<cand.length&&n<drawCap;j++){var r2=cand[j];
+        if(n>0&&tris227+(r2.tris||0)>triCap227)continue;
+        if(r2.o.frustumCulled){r2.o.frustumCulled=false;r2._cullRelaxed228=true;}
+        if(r2.o.layers&&r2.o.layers.mask!==1)r2.o.layers.mask=1;
+        if(r2.pendingShow)pend228++;
+        r2.hidden=false;r2.pendingShow=false;r2.deferredShow=false;r2.coldSince=null;transitions++;n++;tris227+=r2.tris||0;}
+      if(pend228)pendingShowCount=Math.max(0,pendingShowCount-pend228);
+      churn228.exteriorReveals+=n;
+      return n;
+    }
     function restore(preserveHistory) {
       if (preserveHistory) return;
       for (var i = 0; i < records.length; i++) {
@@ -1285,7 +1527,7 @@ function ancestors98(o,fn,stats){
          restoring the unmanaged exterior (fps 1.4 snapshot in the
          owner log). Hold one interval, then quarter-rate for 2 s. */
       lastRevealAt = nowMs;
-      restoreCooldownUntil = nowMs + 2000;
+      restoreCooldownUntil = nowMs + 4000; /* log227b: match app restore window */
       return rehidden;
     }
 

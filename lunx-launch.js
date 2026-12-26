@@ -628,6 +628,181 @@ function groundEmission(st,thrust,altitude,landing=false){
  const exhaust=thrust*coupling,water=!landing&&window.UniverseSmokeWater?.waterProfile({throttle:thrust,engines:9,altitudeM:h});
  return {exhaust,steam:water?water.steamKgS/410:0};
 }
+/* sep229b separated-body pose continuity (owner: stall
+ * teleport, module separation unseen, all stages smooth
+ * continuous, no sudden direction). Anchors (Heavy side
+ * cores, centre L.s1, upper L.s2) are posed by app.js from
+ * physics snapshots; a stalled snapshot stream followed by a
+ * catch-up snapshot teleports the anchor, a phase change
+ * snaps its pitch, and a quaternion sign flip spins it the
+ * short way backwards. This filter runs in Lunx.update
+ * BEFORE model.update() follow()s the visuals to the anchors:
+ *  - while attached it only tracks the anchor (position +
+ *    finite-difference velocity), writing nothing;
+ *  - from the separation frame it poses the anchor with a
+ *    critically damped spring (exact analytic step, target
+ *    velocity feedforward) initialised at the last attached
+ *    pose with the inherited velocity — no overshoot, no
+ *    direction reversal, drift apart stays visible as the
+ *    physics targets diverge;
+ *  - orientation slerps with hemisphere continuity (target
+ *    quaternion negated when dot<0) at the same rate, so pitch
+ *    changes and sign flips cannot snap or reverse spin;
+ *  - a target jump unexplained by velocity is treated as a
+ *    teleport to absorb over ~1/wn sim-seconds, never as
+ *    velocity; sim-time stall (dt<=0) holds the pose;
+ *  - rebase (accept target instantly) only when lag exceeds
+ *    2 km after the 120 sim-s separation watch, i.e. a frame
+ *    change far from the event, and it is counted/reported.
+ * wn=2.2 rad/s settles a step to <2% in ~2.7 sim-s with zero
+ * overshoot; landed/crashed wn=8 settles in ~0.75 sim-s so
+ * touchdown contact is not visibly delayed. Filter dt is
+ * capped at 0.5 sim-s/frame so warp cannot re-teleport the
+ * separation watch; lag is reported on L.sep229b /
+ * window.__sep229b. Trunk/capsule internal posing stays in
+ * lunx-model (outside this lane): see sep229b/REPORT.md. */
+function createPoseFilter229b(wn){
+ return {wn:wn||2.2,pos:null,vel:[0,0,0],quat:null,
+  prevTarget:null,prevTargetVel:[0,0,0],activeAgeS:0,
+  rebases:0,teleportsAbsorbed:0,maxTeleportM:0};}
+function _slerp229b(a,b,f){
+ let dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3];
+ const bb=dot<0?b.map(x=>-x):b;dot=Math.abs(dot);
+ if(dot>0.9995){const r=a.map((x,i)=>x+(bb[i]-x)*f);
+  const n=Math.hypot(...r)||1;return r.map(x=>x/n);}
+ const th=Math.acos(Math.min(1,dot)),s=Math.sin(th);
+ const wa=Math.sin((1-f)*th)/s,wb=Math.sin(f*th)/s;
+ return a.map((x,i)=>wa*x+wb*bb[i]);}
+function stepPoseFilter229b(st,targetPos,targetQuat,dtSim,active,wn){
+ if(wn)st.wn=wn;
+ const raw=targetPos.slice(),tq=targetQuat.slice();
+ if(!st.pos){st.pos=raw.slice();st.renderPos=raw.slice();
+  st.quat=tq.slice();st.prevTarget=raw.slice();
+  st.effTarget=raw.slice();
+  return {pos:st.renderPos,quat:st.quat,lagM:0,teleportM:0,
+   angleLagDeg:0,rebased:false,stalled:false};}
+ const dtRaw=Number.isFinite(dtSim)?dtSim:0;
+ /* Target velocity from finite difference, teleport-guarded.
+  * A frozen target while the body was moving is a data stall,
+  * not physics: dead-reckon the effective target at the last
+  * velocity (max 2 sim-s) instead of springing the body to a
+  * halt and reversing it back — the stall-teleport fault. */
+ let targetVel=st.prevTargetVel.slice(),teleportM=0,
+  stalled=false,tp=raw.slice();
+ if(dtRaw>0&&st.prevTarget){
+  const jump=[raw[0]-st.prevTarget[0],raw[1]-st.prevTarget[1],
+   raw[2]-st.prevTarget[2]];
+  const jumpM=Math.hypot(...jump);
+  const speedPrev=Math.hypot(...st.prevTargetVel);
+  if(active&&jumpM<0.01&&speedPrev>1&&(st.stallAgeS||0)<2){
+   stalled=true;st.stallAgeS=(st.stallAgeS||0)+dtRaw;
+   st.stallFrames=(st.stallFrames||0)+1;
+   tp=st.effTarget.map((x,i)=>x+targetVel[i]*dtRaw);
+  }else{
+   st.stallAgeS=0;
+   const explained=speedPrev*dtRaw+50;
+   if(jumpM>explained){teleportM=jumpM-explained;
+    if(active){st.teleportsAbsorbed++;
+     st.maxTeleportM=Math.max(st.maxTeleportM,teleportM);}}
+   else targetVel=jump.map(x=>x/dtRaw);
+  }
+ }
+ st.prevTarget=raw.slice();st.effTarget=tp.slice();
+ if(!active){ /* attached: track only, inherit at separation */
+  st.pos=tp.slice();st.renderPos=tp.slice();st.quat=tq.slice();
+  st.vel=targetVel.slice();st.prevTargetVel=targetVel.slice();
+  st.activeAgeS=0;
+  return {pos:st.renderPos,quat:st.quat,lagM:0,teleportM,
+   angleLagDeg:0,rebased:false,stalled};}
+ st.activeAgeS+=Math.max(0,dtRaw);
+ const lag0=Math.hypot(tp[0]-st.renderPos[0],
+  tp[1]-st.renderPos[1],tp[2]-st.renderPos[2]);
+ if(lag0>2000&&st.activeAgeS>120){ /* frame change, far away */
+  st.pos=tp.slice();st.renderPos=tp.slice();st.quat=tq.slice();
+  st.vel=targetVel.slice();st.prevTargetVel=targetVel.slice();
+  st.rebases++;
+  return {pos:st.renderPos,quat:st.quat,lagM:0,teleportM,
+   angleLagDeg:0,rebased:true,stalled};}
+ const dt=Math.min(Math.max(dtRaw,0),0.5);
+ if(dt>0){
+  const w=st.wn;
+  /* Internal state advances to the next sample instant
+   * (target + targetVel*dt + spring error); the rendered
+   * pose is that state pulled back by targetVel*dt, i.e.
+   * this frame's target plus the same spring error — no
+   * one-frame lead into the pad, no lag accumulation. */
+  const e=[st.pos[0]-tp[0],st.pos[1]-tp[1],st.pos[2]-tp[2]];
+  const ev=[st.vel[0]-targetVel[0],st.vel[1]-targetVel[1],
+   st.vel[2]-targetVel[2]];
+  const decay=Math.exp(-w*dt);
+  for(let i=0;i<3;i++){
+   const c=ev[i]+w*e[i];
+   const eNext=(e[i]+c*dt)*decay;
+   st.vel[i]=targetVel[i]+(ev[i]-w*c*dt)*decay;
+   st.pos[i]=tp[i]+targetVel[i]*dt+eNext;
+   st.renderPos[i]=tp[i]+eNext;}
+  /* Angular rate cap 0.75 rad/s sim-time: a 90 deg pitch snap
+   * eases over ~2 sim-s instead of 18 deg in the first frame;
+   * continuous physics rotation (boostback flip ~0.3 rad/s)
+   * stays under the cap and is tracked, not delayed. */
+  const _dot=Math.min(1,Math.abs(st.quat[0]*tq[0]+
+   st.quat[1]*tq[1]+st.quat[2]*tq[2]+st.quat[3]*tq[3]));
+  const _ang=2*Math.acos(_dot);
+  const _f=_ang>1e-9?Math.min(1-Math.exp(-w*dt),
+   0.75*dt/_ang):1;
+  st.quat=_slerp229b(st.quat,tq,_f);
+ }
+ st.prevTargetVel=targetVel.slice();
+ const dot=Math.min(1,Math.abs(st.quat[0]*tq[0]+
+  st.quat[1]*tq[1]+st.quat[2]*tq[2]+st.quat[3]*tq[3]));
+ return {pos:st.renderPos,quat:st.quat,
+  lagM:Math.hypot(tp[0]-st.renderPos[0],
+   tp[1]-st.renderPos[1],tp[2]-st.renderPos[2]),teleportM,
+  angleLagDeg:2*Math.acos(dot)*180/Math.PI,rebased:false,
+  stalled};}
+function applySeparationContinuity229b(L,st){
+ if(!L||!st||!(st.t>=0)){if(L)L._sep229b=null;return null;}
+ const simT=Number.isFinite(st.snap?.t)?st.snap.t:st.t;
+ const store=L._sep229b??={filters:{},lastSimT:null};
+ const dtSim=store.lastSimT===null?0:simT-store.lastSimT;
+ store.lastSimT=simT;
+ const boosterPhase=st.snap?.booster?.phase;
+ const landedWn=(boosterPhase==='landed'||
+  boosterPhase==='crashed')?8:2.2;
+ const bodies=[
+  {id:'side-left',obj:L.heavyAnchors?.['side-left'],
+   active:!!st.sideSep,wn:2.2},
+  {id:'side-right',obj:L.heavyAnchors?.['side-right'],
+   active:!!st.sideSep,wn:2.2},
+  {id:'centre',obj:L.s1,active:!!st.sep,wn:landedWn},
+  {id:'upper',obj:L.s2,active:!!st.sep,wn:2.2}];
+ const report={simT,dtSim,bodies:{}};
+ for(const b of bodies){
+  if(!b.obj?.position||!b.obj?.quaternion)continue;
+  const f=store.filters[b.id]??=createPoseFilter229b(b.wn);
+  const out=stepPoseFilter229b(f,
+   [b.obj.position.x,b.obj.position.y,b.obj.position.z],
+   [b.obj.quaternion.x,b.obj.quaternion.y,
+    b.obj.quaternion.z,b.obj.quaternion.w],
+   dtSim,b.active,b.wn);
+  if(b.active){
+   b.obj.position.set(out.pos[0],out.pos[1],out.pos[2]);
+   b.obj.quaternion.set(out.quat[0],out.quat[1],
+    out.quat[2],out.quat[3]);
+   b.obj.updateMatrix?.();
+  }
+  report.bodies[b.id]={active:b.active,
+   lagM:+out.lagM.toFixed(3),teleportM:+out.teleportM.toFixed(3),
+   angleLagDeg:+out.angleLagDeg.toFixed(3),
+   rebased:out.rebased,rebases:f.rebases,
+   teleportsAbsorbed:f.teleportsAbsorbed,stallFrames:f.stallFrames||0,
+   maxTeleportM:+f.maxTeleportM.toFixed(3),
+   activeAgeS:+f.activeAgeS.toFixed(2)};
+ }
+ L.sep229b=report;
+ try{if(typeof window!=='undefined')window.__sep229b=report;}
+ catch(e){}
+ return report;}
 function update(T,L,parent,dt,st,thrust,thrust2,cam){
  const ui=L.effectControls??={grid:document.getElementById('lcGrid'),extent:document.getElementById('lcDomain'),amount:document.getElementById('lcVapor'),wind:document.getElementById('lcWind'),status:document.getElementById('lcGpu')};
  const mobileCap=!!window.UniverseRuntime?.constrained; /* batch159 */let extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value);const amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=st?.snap?.weather?.eastMps??Number(ui.wind.value);
@@ -641,7 +816,7 @@ function update(T,L,parent,dt,st,thrust,thrust2,cam){
   }else if(L.fxPendingKey){L.fxPendingKey=null;try{window.UniverseFlightRecorder?.event('fluid-grid-applied',{key,reason:decision.reason,phase:fxPhase},true);}catch(e){}}
  }
  L.fxPhaseSeen=fxPhase;
-if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsule transforms BEFORE the camera reads them — the cabin/window cameras anchor on the capsule's world boxes, and at 60x sim speed the vehicle moves ~35 scene-metres per frame, so reading before follow() puts the camera in empty sky where the capsule was. */camera(T,L,cam,st);if(L.model){L.model.updateLighting?.(cam);L.model.applyRenderBudget?.(cam,st);}cockpit(st);if(L.lunxSky){L.lunxSky.visible=true;L.lunxSky.position.copy(cam.position);L.lunxSky.material.uniforms.clock.value+=dt;L.lunxSky.material.uniforms.alt.value=cam.position.y;L.legacyClouds.forEach(o=>o.visible=false);}
+applySeparationContinuity229b(L,st); /* sep229b before follow() */ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsule transforms BEFORE the camera reads them — the cabin/window cameras anchor on the capsule's world boxes, and at 60x sim speed the vehicle moves ~35 scene-metres per frame, so reading before follow() puts the camera in empty sky where the capsule was. */camera(T,L,cam,st);if(L.model){L.model.updateLighting?.(cam);L.model.applyRenderBudget?.(cam,st);}cockpit(st);if(L.lunxSky){L.lunxSky.visible=true;L.lunxSky.position.copy(cam.position);L.lunxSky.material.uniforms.clock.value+=dt;L.lunxSky.material.uniforms.alt.value=cam.position.y;L.legacyClouds.forEach(o=>o.visible=false);}
  /* Exhaust lights are never visibility-toggled: three bakes the
     point-light count into every lit program's cache key, so a toggle
     recompiles the whole surface scene. Both-on first happens at MVac
@@ -713,6 +888,6 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
  const status=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpuWorker)?'Worker CPU projected volume':domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';
  if(ui.status.textContent!==status)ui.status.textContent=status;
  if(r1&&r2)L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});return r1&&r2;}
-function reset(L){/* Owner 2026-12-15: chosen camera (walkthrough Follow / eye cycle) must persist through countdown and liftoff. resetSurfaceFalcon() calls this at ignition, so it must NOT reset the launch camera to ground; explicit exitLaunch() owns that reset. */if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}for(const light of [L.exhaust,L.exhaust2])if(light){light.intensity=0;light.visible=true;/* never visibility-toggle: point-light count is baked into program keys (see update) */}if(L.model)L.model.reset();}
-window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds,effectiveGrid,fluidGridDecision,landingPrewarmDecision,walkStats98};
+function reset(L){L._sep229b=null;L.sep229b=null; /* sep229b re-arm *//* Owner 2026-12-15: chosen camera (walkthrough Follow / eye cycle) must persist through countdown and liftoff. resetSurfaceFalcon() calls this at ignition, so it must NOT reset the launch camera to ground; explicit exitLaunch() owns that reset. */if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}for(const light of [L.exhaust,L.exhaust2])if(light){light.intensity=0;light.visible=true;/* never visibility-toggle: point-light count is baked into program keys (see update) */}if(L.model)L.model.reset();}
+window.Lunx={update,reset,createPoseFilter229b,stepPoseFilter229b,applySeparationContinuity229b,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds,effectiveGrid,fluidGridDecision,landingPrewarmDecision,walkStats98};
 })();

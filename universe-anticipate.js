@@ -69,6 +69,22 @@
     opts = opts || {};
     if (!opts.mobile && !opts.constrained)
       return { staged: false, newBodiesPerFrame: Infinity, maxNewProgramsPerFrame: Infinity, detailFrame: 1, atmosphereFrame: 1 };
+    /* log227c: under fps collapse / program burst (opts, or the
+     * admission the watchdog published on root — the app caller
+     * passes only mobile/constrained/prebuilt) activation still
+     * stages, but one program per frame and detail/atmosphere
+     * wait extra frames. Detail delayed, never cut. */
+    var adm227 = (opts.admission && typeof opts.admission === 'object') ? opts.admission :
+      (root && root.__anticipateAdmission && typeof root.__anticipateAdmission === 'object'
+        ? root.__anticipateAdmission : null);
+    var defer227 = !!(opts.ascentWindow || (adm227 && adm227.ascentWindow) || /* maxq228c no activation burst T-30..MAXQ */
+      opts.deferNewCompiles || opts.fpsCollapse ||
+      (Number.isFinite(opts.fps) && opts.fps > 0 && opts.fps < 10) ||
+      (Number.isFinite(opts.programs) && opts.programs >= 240) ||
+      (adm227 && (adm227.deferNewCompiles || adm227.fpsCollapse || adm227.programBurst)));
+    if (defer227)
+      return { staged: true, newBodiesPerFrame: 1, maxNewProgramsPerFrame: 1,
+        detailFrame: 3, atmosphereFrame: 4, deferNewCompiles: true };
     /* Polish8 audit: prebuilt only proves the TARGET (+Earth/Sun)
      * compiled. The activation loop also copies every other body
      * above the pixel cull (parent planet, bright neighbours) —
@@ -81,6 +97,14 @@
     return { staged: true, newBodiesPerFrame: 1, maxNewProgramsPerFrame: 2, detailFrame: 2, atmosphereFrame: 3 };
   }
 
+  /* maxq228c dispose sequencing: pad-drain boost goes to ONE queue
+   * at a time (the first non-empty queue to pump claims it until it
+   * empties); every other queue keeps its configured budget, so
+   * three queues cannot coincident-boost into a pad burst. In the
+   * ascent window every queue trickles (admission.disposePump).
+   * Admission absent (desktop/QA/tests) = configured budget, exact
+   * prior behaviour. */
+  var drainBoostHolder = null;
   function createBudgetQueue(opts) {
     opts = opts || {};
     var label = opts.label || 'budget-queue';
@@ -104,12 +128,14 @@
      * the very frames the budget exists to protect. Compaction is
      * amortised (slice once the dead prefix is half the array). */
     var stats = { enqueued: 0, deduped: 0, ran: 0, cancelled: 0, errors: 0, pumps: 0, maxPumpItems: 0 };
+    var lastPumpMode228 = 'normal', lastPumpBudget228 = null; /* maxq228c */
     function size() { return jobs.length - head; }
     function report() {
       return { label: label, queued: size(), enqueued: stats.enqueued,
         deduped: stats.deduped, ran: stats.ran, cancelled: stats.cancelled,
         errors: stats.errors,
-        pumps: stats.pumps, maxPumpItems: stats.maxPumpItems, maxItems: maxItems };
+        pumps: stats.pumps, maxPumpItems: stats.maxPumpItems, maxItems: maxItems,
+        pumpMode: lastPumpMode228, pumpBudget: lastPumpBudget228 }; /* maxq228c */
     }
     function arm() {
       if (!schedule || scheduled || !size()) return;
@@ -166,7 +192,32 @@
       pumping = true;
       try { return pumpBounded(); } finally { pumping = false; }
     }
+    function pumpBudget228() {
+      var adm = (root && root.__anticipateAdmission && typeof root.__anticipateAdmission === 'object')
+        ? root.__anticipateAdmission : null;
+      var dp = adm && adm.disposePump && typeof adm.disposePump === 'object' ? adm.disposePump : null;
+      if (!adm || !dp) { if (drainBoostHolder === api228) drainBoostHolder = null; return { items: maxItems, ms: maxMs, mode: 'normal' }; }
+      if (adm.ascentWindow || dp.mode === 'ascent-trickle') {
+        if (drainBoostHolder === api228) drainBoostHolder = null;
+        return { items: Math.min(maxItems, Number.isFinite(dp.maxItems) && dp.maxItems > 0 ? Math.floor(dp.maxItems) : 4),
+                 ms: Math.min(maxMs, Number.isFinite(dp.maxMs) && dp.maxMs > 0 ? dp.maxMs : 1),
+                 mode: 'ascent-trickle' };
+      }
+      if (adm.drainBeforeIgnition && dp.mode === 'pad-drain-boost') {
+        if (!drainBoostHolder || drainBoostHolder === api228 || !drainBoostHolder.size()) {
+          drainBoostHolder = api228;
+          return { items: Math.min(128, Math.max(maxItems, Number.isFinite(dp.maxItems) ? Math.floor(dp.maxItems) : 96)),
+                   ms: Math.min(10, Math.max(maxMs, Number.isFinite(dp.maxMs) ? dp.maxMs : 8)),
+                   mode: 'pad-drain-boost' };
+        }
+        return { items: maxItems, ms: maxMs, mode: 'pad-drain-queued' }; /* another queue drains first */
+      }
+      if (drainBoostHolder === api228) drainBoostHolder = null;
+      return { items: maxItems, ms: maxMs, mode: 'normal' };
+    }
     function pumpBounded() {
+      var budget228 = pumpBudget228();
+      lastPumpMode228 = budget228.mode; lastPumpBudget228 = budget228;
       var started = nowFn(), ran = 0, processed = 0, cancelledHere = 0;
       stats.pumps++;
       /* Perf audit: cancelled jobs count toward the pump bound.
@@ -180,8 +231,8 @@
        * and arm() below always runs. A throwing stillWanted()
        * cancels: never dispose a resource whose wanted-check
        * failed. */
-      while (size() && processed < maxItems) {
-        if (processed > 0 && nowFn() - started >= maxMs) break;
+      while (size() && processed < budget228.items) { /* maxq228c sequenced budget */
+        if (processed > 0 && nowFn() - started >= budget228.ms) break;
         var job = jobs[head++];
         processed++;
         if (job.key != null) keys.delete(job.key);
@@ -203,14 +254,16 @@
         jobs = jobs.slice(head); head = 0;
       }
       if (ran > stats.maxPumpItems) stats.maxPumpItems = ran;
+      if (!size() && drainBoostHolder === api228) drainBoostHolder = null; /* maxq228c next queue may boost */
       if (!size() && (ran || cancelledHere))
-        record('budget-queue', { label: label, action: 'drained', ran: stats.ran, cancelled: stats.cancelled, errors: stats.errors });
+        record('budget-queue', { label: label, action: 'drained', ran: stats.ran, cancelled: stats.cancelled, errors: stats.errors, pumpMode: budget228.mode });
       arm();
       return report();
     }
-    return { enqueue: enqueue, enqueueBatch: enqueueBatch, pump: pump,
+    var api228 = { enqueue: enqueue, enqueueBatch: enqueueBatch, pump: pump,
       report: report, size: size,
-      clear: function () { jobs = []; head = 0; keys = new Map(); } };
+      clear: function () { jobs = []; head = 0; keys = new Map(); if (drainBoostHolder === api228) drainBoostHolder = null; } };
+    return api228;
   }
 
   /* Staged activation: run named steps one per scheduled tick
@@ -699,6 +752,14 @@
      * count. A heavy-window holder (capsule parse / destination
      * building / compile) likewise admits no tile loads: one
      * heavy load in flight. Desktop keeps the 75% rule. */
+    /* maxq228c: ascent window admits no new tiles when severe
+     * (published admission tileAdmission already 0; direct callers
+     * reading only evictionPending get the same sequencing). */
+    var adm228 = (root && root.__anticipateAdmission && typeof root.__anticipateAdmission === 'object')
+      ? root.__anticipateAdmission : null;
+    if (opts.constrained && (opts.ascentWindow || (adm228 && adm228.ascentWindow)) &&
+        (opts.ascentSevere || (adm228 && adm228.ascentSevere) || (adm228 && adm228.tileAdmission === 0)))
+      return { admit: 0, committed: committed0, ceiling: ceiling0, reason: 'ascent-window-maxq228' };
     if (opts.constrained && opts.heavyHolder)
       return { admit: 0, committed: committed0, ceiling: ceiling0,
         /* deep-local-106: Symbol holder threw on concat, a huge
@@ -742,6 +803,32 @@
     var priority = num(opts.priority, 30);
     if (!opts.mobile && !opts.constrained) return { admit: true, reason: 'desktop-proven-route' }; /* deep-local-85: constrained weak-desktop direct callers bypassed every hold (runtime masked it by passing mobile:true) */
     if (priority <= 0) return { admit: true, reason: 'essential-exempt' };
+    /* log227c fps/program deferral actually reaches the texture
+     * queue: the runtime caller passes only priority/holder/
+     * evictions, so read the watchdog-published admission/level
+     * from root when opts omit them. Planet/idle/hires hold under
+     * any deferral; approach (the body being approached) holds
+     * only under fps collapse, so destination detail is delayed
+     * in a collapse, never starved by ordinary pressure. */
+    var adm227 = (opts.admission && typeof opts.admission === 'object') ? opts.admission :
+      (root && root.__anticipateAdmission && typeof root.__anticipateAdmission === 'object'
+        ? root.__anticipateAdmission : null);
+    var level227 = opts.level || (root && root.__anticipateLevel) || null;
+    var collapse227 = !!(opts.fpsCollapse || (adm227 && adm227.fpsCollapse) ||
+      (Number.isFinite(opts.fps) && opts.fps > 0 && opts.fps < 10));
+    var defer227 = collapse227 || !!(opts.deferHeavy || (adm227 && adm227.deferHeavy) ||
+      level227 === 'critical');
+    /* maxq228c: T-30..MAXQ holds approach too (destination detail
+     * delayed past MAXQ, never cut); essential exempt as before.
+     * Pad severe backlog: planet/idle/hires wait for drain. */
+    if ((opts.ascentWindow || (adm227 && adm227.ascentWindow)) && priority >= 1)
+      return { admit: false, reason: 'ascent-window-maxq228' };
+    if (adm227 && adm227.drainBeforeIgnition && num(adm227.evictionPending) >= 500 && priority > 1)
+      return { admit: false, reason: 'dispose-drain-first-maxq228' };
+    if (defer227 && priority > 1)
+      return { admit: false, reason: collapse227 ? 'fps-collapse-defer' : 'anticipation-defer-' + (level227 || 'defer') };
+    if (collapse227 && priority === 1 && !(opts.holder === 'destination-building'))
+      return { admit: false, reason: 'fps-collapse-defer' };
     if (opts.holder && !(opts.holder === 'destination-building' && priority === 1))
       return { admit: false, reason: 'heavy-holder-' + String(opts.holder).slice(0, 64) }; /* deep-local-106, as tileAdmissionDecision */
     if (opts.evictionPending === Infinity || num(opts.evictionPending) > 0) /* deep-local-93 */
