@@ -46,6 +46,7 @@ test('moon204 architecture pricing is measured, not assumed', () => {
   assert.equal(b.s2FuelKg, 25504);
   assert.equal(b.stackInParkingKg, 44136);
   assert.ok(b.tliDvMps > 2900 && b.tliDvMps < 3000);
-  assert.equal(b.measured.capturePeriAltKm, 1191);
+  assert.equal(b.measured.capturePeriAltKm, 1181);
+  assert.equal(b.measured.teiFlownMps, 327);
   assert.ok(b.measured.teiMarginMps > 0);
 });

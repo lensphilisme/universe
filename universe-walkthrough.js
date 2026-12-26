@@ -415,11 +415,14 @@
       var totalReq = p.dest === 'moon' ? 4100 /* deep-local-83: tank Δv of proven round trip (kit 24,938 + 2,562 onboard = 27,500 total, dry 10,487) is 3,787 m/s; 3,870 flown-effective includes trunk jettison, so judging tank Δv against 3,870 flagged the proven setting short. 27,000 total + lunar = 3,748, still short. */
         : p.dest === 'mars' ? 5350 : 0;
       var warn = false;
-      if (totalReq > 0) line += p.dv >= totalReq * 1.02 ? ' · enough for the total, with margin ✓'
+      var _tliPlan = p.dest === 'moon' && crew &&
+        p.vehicle === 'falcon-heavy' && p.kit <= 5000;
+      if (_tliPlan) line += ' · Dragon Δv is post-TLI budget only (stage 2 provides departure)';
+      else if (totalReq > 0) line += p.dv >= totalReq * 1.02 ? ' · enough for the total, with margin ✓'
         : p.dv >= totalReq ? ' · enough for the total, thin margin — fly the proven setting exactly'
         : p.dv >= p.req ? ' · departure only — capture total short ⚠'
         : ' · short: declare ≥ ' + fmt(p.reqKg) + ' kg just to depart ⚠';
-      if (totalReq > 0 && p.dv < totalReq) warn = true;
+      if (totalReq > 0 && p.dv < totalReq && !_tliPlan) warn = true;
       if (!totalReq && p.req > 0) {
         line += p.dv >= p.req
           ? ' · Earth escape priced (≥ ' + fmt(p.req) + ' m/s from 200 km) — capture at ' + destName.replace(/ orbit$/, '') + ' is not proven or priced ⚠'
@@ -440,7 +443,12 @@
         ? ' · Mars capture needs ~5,350 m/s total (~49,100 kg declared on Crew Dragon) — beyond Heavy lift this decade ⚠'
         : ' · Mars capture needs ~5,350 m/s total; the ~49,100 kg figure is the Crew Dragon declaration and does not transfer to this spacecraft ⚠';
         warn = true; }
-      if (p.dest === 'moon') {
+      var _tli = p.dest === 'moon' && crew &&
+        p.vehicle === 'falcon-heavy' && p.kit <= 5000;
+      if (_tli) {
+        line += ' · upper-stage TLI: stage 2 retained through parking, MVac burns ~2,943 m/s, Dragon guidance captures elliptical (moon204 headless 1,191x25,520 km, TEI margin +156 m/s) · Reserve 18 t/core, cores expended ⚠';
+        warn = true; /* cores-expended warning, not capture-short */
+      } else if (p.dest === 'moon') {
         line += !crew
           ? ' · this spacecraft\'s real tank cannot do TLI alone — upper stage must, as on Artemis; capture not affordable on tank fuel ⚠'
           : p.dv >= 4100

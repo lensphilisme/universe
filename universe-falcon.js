@@ -301,7 +301,8 @@
     towerClearAltitudeM: 150,
     sepCoastS: 3,               // MECO -> stage separation coast
     sesDelayS: 4,               // separation -> MVac ignition
-    dragonSepDelayS: 120         // SECO -> Dragon separation coast
+    dragonSepDelayS: 120,        // SECO -> Dragon separation coast
+    retainUpperStage: false      // moon204 TLI: keep S2 attached after SECO
   };
   var G0 = 9.80665;
 
@@ -1173,6 +1174,7 @@
       opts.sesDelayS = clamp(fin(opts.sesDelayS, DEFAULTS.sesDelayS), 0, 86400);
       opts.dragonSepDelayS = clamp(fin(opts.dragonSepDelayS,
         DEFAULTS.dragonSepDelayS), 0, 86400);
+      opts.retainUpperStage = opts.retainUpperStage === true;
     })();
     // Use the same geographic grid sampler as the Dragon solver; resolve
     // lazily because browsers load the Falcon script before Dragon.
@@ -1618,6 +1620,10 @@
         throttleOverride = clamp(cmd.throttleOverride, 0, 1);
         applied.throttleOverride = throttleOverride;
       }
+      if (typeof cmd.retainUpperStage === 'boolean' && !dragonSeparated) {
+        opts.retainUpperStage = cmd.retainUpperStage;
+        applied.retainUpperStage = opts.retainUpperStage;
+      }
       if (typeof cmd.burn === 'boolean') {
         burnEnabled = cmd.burn;
         applied.burn = burnEnabled;
@@ -1645,6 +1651,7 @@
           applied.stage = true;
           notes.push('Manual SECO commanded — Dragon separation follows if orbit allows.');
         } else if (phase === 'orbit' && !dragonSeparated) {
+          opts.retainUpperStage = false; /* manual stage overrides TLI retention */
           secoTime = Math.min(secoTime, t - opts.dragonSepDelayS); /* batch96 separate now */
           applied.stage = true;
           notes.push('Dragon separation commanded.');
@@ -2494,7 +2501,19 @@
             Math.abs(d.vr) < 60)) &&
           incErrDeg < 1.5;
         var orbitGood = elementsOnTarget;
-        if (elementsOnTarget || s2Prop <= 0) {
+        /* owner201 insertion runaway (60 x 2,096 km, seco=false,
+         * S2 burned dry): once apoapsis has overshot the target
+         * window while periapsis still lags, continuous prograde
+         * burn only lofts apoapsis further (d(apo)/dv explodes
+         * near circular speed at low radius) and the element
+         * window can never re-open. Cut off on the eccentric
+         * orbit instead — periapsis above the entry interface,
+         * Dragon separates, parking maintenance raises periapsis
+         * at apoapsis. Honest seco-failed, propellant retained. */
+        var overshootCutoff = !elementsOnTarget &&
+          el.periapsisAltitude > 60000 &&
+          el.apoapsisAltitude > targetAlt + 80000;
+        if (elementsOnTarget || overshootCutoff || s2Prop <= 0) {
           phase = 'orbit'; secoTime = t; main.throttle = 0;
           secoSuccess = elementsOnTarget;
           if (elementsOnTarget) {
@@ -2505,8 +2524,10 @@
               orbitGood: true, success: true
             });
           } else {
-            secoFailureReason = 'SECO failed — second-stage ' +
-              'propellant exhausted at ' +
+            secoFailureReason = 'SECO failed — ' +
+              (overshootCutoff
+                ? 'apoapsis overshoot cutoff at '
+                : 'second-stage propellant exhausted at ') +
               Math.round(el.periapsisAltitude / 1000) + ' x ' +
               Math.round(el.apoapsisAltitude / 1000) +
               ' km, short of the ' + Math.round(targetAlt / 1000) +
@@ -2522,7 +2543,7 @@
           }
         }
       }
-      if (phase === 'orbit' && !dragonSeparated && t - secoTime >= opts.dragonSepDelayS) {
+      if (phase === 'orbit' && !dragonSeparated && !opts.retainUpperStage && t - secoTime >= opts.dragonSepDelayS) { /* moon204: retained S2 stays attached for TLI handoff */
         var el2 = Sim.orbitalElements(main.pos, main.vel, MU, R_EARTH);
         if (el2.periapsisAltitude > 0) { // separate after SECO on any non-impact orbit: decaying warns, entry physics decides; impact trajectory stays attached and crashes honestly
           if (el2.periapsisAltitude <= 140000) warn('Dragon separated in a decaying orbit — periapsis '+Math.round(el2.periapsisAltitude/1000)+' km; entry physics decides.');
@@ -4716,6 +4737,7 @@
           rotationCreditMps: ROTATION_CREDIT_MPS
         },
         stage1ReserveKg: opts.stage1ReserveKg,
+        upperStageRetained: !!opts.retainUpperStage && !dragonSeparated,
         dragonMassKg: escape?escape.capsuleMassKg-escape.spentKg:opts.dragonMassKg,
         escape:escape?{...escape}:null,
         spentUpper:spentUpper?{position:spentUpper.pos.slice(),velocity:spentUpper.vel.slice(),massKg:spentUpper.mass,propellantKg:spentUpper.propellantKg,breakup:!!spentUpper.breakup,impacted:!!spentUpper.impacted,components:assemblies?Components.summary(assemblies.stage2):null}:null,

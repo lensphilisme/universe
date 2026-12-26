@@ -228,7 +228,7 @@ function makePhotoUniforms168(T){
   uCloud168:{value:1},
   uCloudTex170:{value:blank},uCloudOn170:{value:0},
   uCloudAng170:{value:0},uShadow170:{value:1},
-  uCloudOp172:{value:0.9},uOrbitSky197:{value:0}};} /*170+172+197earth*/
+  uCloudOp172:{value:0.9},uOrbitSky197:{value:0},uCloudRamp202:{value:T.Vector2?new T.Vector2(.16,.46):{x:.16,y:.46}}};} /*202batchB cloud coverage ramp per atlas encoding*/ /*170+172+197earth*/
 const PHOTO_FRAG168=[
  '{ float mu168=dot(normal,normalize(vSunV168));',
  ' float tw168=1.-smoothstep(.04,.4,mu168);',
@@ -241,8 +241,8 @@ const PHOTO_FRAG168=[
  '   vec2 guv198=vec2(fract(atan(gd198.y,gd198.x)/6.2831853+.5-uCloudAng170/6.2831853),asin(clamp(gd198.z,-1.,1.))/3.14159265+.5);',
  '   vec2 tx198=vec2(.0035,.007);',
  '   float avg198=.25*(texture2D(uCloudTex170,guv198+vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198-vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198+vec2(0.,tx198.y)).g+texture2D(uCloudTex170,guv198-vec2(0.,tx198.y)).g);',
- '   cov198=clamp(cov198+1.15*(cov198-avg198),0.,1.); }',
- '  diffuseColor.a=.98*smoothstep(.08,.52,cov198);', /*198earth opaque cumulus cores, clear gaps (was translucent smear: cloudPct 1.8 vs ISS 8.3)*/
+ '   cov198=clamp(cov198+0.9*(cov198-avg198),0.,1.) /*210batchB unsharp 1.9 amplified hires atlas to mean alpha .459/>.5 frac .512 = white sheet (measured); 0.9 keeps defined edges*/; }',
+ '  diffuseColor.a=.98*smoothstep(uCloudRamp202.x,uCloudRamp202.y,cov198); /*202batchB hires matteason atlas median .886 vs 2K .212: fixed .16-.46 ramp made deck opaque white over coast (owner pale flat Earth); ramp follows atlas encoding*/ /*202batchB narrower ramp: defined cloud edges, less translucent smear*/', /*198earth opaque cumulus cores, clear gaps (was translucent smear: cloudPct 1.8 vs ISS 8.3)*/
  '  float under197=(dot(normal,geometryViewDir)<0.?.42:1.)*mix(.06,1.,smoothstep(-.05,.25,mu168));', /*197earth underside grey; night deck dark, not hemi-lit white*/
  '  float boost198=1.+.38*smoothstep(.4,.75,cov198)*smoothstep(0.,.25,mu168)*step(0.,dot(normal,geometryViewDir));', /*198earth sunlit thick tops bright white like ISS, underside/night untouched*/
  '  reflectedLight.directDiffuse*=under197*boost198;',
@@ -282,7 +282,7 @@ const PHOTO_FRAG168=[
  '     uCloudAng170/6.2831853),',
  '     asin(clamp(q170.z,-1.,1.))/3.14159265+.5);',
  '    float cov170=texture2D(uCloudTex170,cuv170).g;',
- '    sh170=1.-.88*pow(smoothstep(.08,.52,clamp(cov170,0.,1.)),1.15)*', /*198earth shadow patches match thicker opaque deck*/
+ '    sh170=1.-.88*pow(smoothstep(uCloudRamp202.x,uCloudRamp202.y,clamp(cov170,0.,1.)),1.15) /*202batchB shadow ramp matches deck*/*', /*198earth shadow patches match thicker opaque deck*/
  '     smoothstep(0.,.05,mu168)*uShadow170;',
  '    reflectedLight.directDiffuse*=sh170;',
  '    reflectedLight.directSpecular*=sh170; } }',
@@ -301,8 +301,9 @@ const PHOTO_FRAG168=[
  '    uGlint168*smoothstep(0.,.08,mu168)*6.*(D168*.85+D198*2.6*mix(.75,1.45,gh198*gh198))*F168*mu168/(4.*ndv168),3.); }', /*198earth sunglint: sun-facing ocean glitters, away stays deep blue*/
  '  float ndvH168=max(dot(normal,geometryViewDir),0.);',
  '  float skyMu197=pow(clamp(mu168*2.2,0.,1.),.7);', /*197earth low-sun disc still day-bright (ISS), terminator still falls to night*/
- '  reflectedLight.indirectDiffuse+=(diffuseColor.rgb*vec3(.10,.16,.24)*max(mu168,0.)',
- '   +vec3(.02,.14,.42)*(.25+.75*m168)*uOrbitSky197*skyMu197)*mix(1.,sh170,.55)',
+ '  reflectedLight.indirectDiffuse+=(diffuseColor.rgb*vec3(.05,.08,.13)*max(mu168,0.)',
+ '   +vec3(.006,.045,.15)*(.10+.90*m168)*uOrbitSky197*skyMu197)*mix(1.,sh170,.55)', /*202batchB pale-flat-blue wash cut: 197 term added +0.42 blue over ocean/+0.105 over land regardless of albedo, coast contrast drowned; ISS ocean is deep blue, land reads*/
+
  '   +vec3(.012,.028,.06)*pow(1.-ndvH168,3.)*max(mu168,0.)*uOrbitSky197;', /*197earth Rayleigh path radiance over disc (bright ISS ocean, land haze, cloud shadows still read) + thin pale limb, no census*/
  '  float nf168=1.-smoothstep(-.12,.08,mu168);',
  '  reflectedLight.indirectDiffuse+=vec3(.004,.014,.010)*pow(1.-ndvH168,3.)*nf168*uOrbitSky197', /*197earth night airglow limb*/
@@ -315,7 +316,7 @@ function patchEarthMaterial(mat,kind,uniforms){
  if(!mat||!u||mat.userData?.earthPhoto168!=null)return mat;
  (mat.userData??={}).earthPhoto168=kind?1:0;
  const mine={...u,uKind168:{value:kind?1:0}};
- mat.customProgramCacheKey=()=>'earth-photo-198earth'; /*170+172+197earth+198earth thick cumulus/sunglint*/
+ mat.customProgramCacheKey=()=>'earth-photo-202batchB'; /*170+172+197earth+198earth thick cumulus/sunglint*/
  mat.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,mine);
   shader.vertexShader=shader.vertexShader
@@ -331,8 +332,16 @@ function patchEarthMaterial(mat,kind,uniforms){
     'uniform sampler2D uCloudTex170;uniform vec3 uSunW168;\n'+
     'uniform float uNightOn168,uMaskOn168,uGlint168,uNightStr168,'+
     'uCloud168,uKind168,uCloudOn170,uCloudAng170,uShadow170,'+
-    'uCloudOp172,uOrbitSky197;\n'+
+    'uCloudOp172,uOrbitSky197;uniform vec2 uCloudRamp202;\n'+
     'varying vec3 vW168;varying vec3 vSunV168;')
+   .replace('#include <map_fragment>','#include <map_fragment>\n'+
+    /*202batchB coast contrast on the real atlas albedo BEFORE
+     * lighting (diffuseColor edits after lights_fragment_end are
+     * dead); altitude-gated so pad terrain is untouched, surface
+     * kind only, night albedo contrast is inert under no light. */
+    'if(uKind168<.5&&uOrbitSky197>0.){float lum202=dot(diffuseColor.rgb,vec3(.299,.587,.114));'+
+    'vec3 sat202=clamp(mix(vec3(lum202),diffuseColor.rgb,1.28),0.,1.);'+
+    'diffuseColor.rgb=mix(diffuseColor.rgb,clamp((sat202-.42)*1.18+.42,0.,1.),uOrbitSky197);}')
    .replace('#include <lights_fragment_end>',
     '#include <lights_fragment_end>\n'+PHOTO_FRAG168);};
  return mat;}
@@ -546,7 +555,7 @@ async function attachInner(T,L,group,scene,state){
  while(_assigners.length>=64)_assigners.shift();
  /* deep-local-105: hires cloud atlas is a cancellable upgrade;
  * onCancel settles, old map stays bound, release exactly once. */
- _assigners.push(tex=>{if(!tex)return;let settled=false;const assign=()=>{if(settled)return;settled=true;const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;photoU.uCloudTex170.value=tex;photoU.uCloudOn170.value=1;state.photo.shadowOn=true; /*170 hires atlas shadows follow the drawn deck*/if(old&&old!==tex)releaseShared(old,'continuous-earth-clouds',state.cloudShared);state.cloudShared=false;};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign,{onCancel:()=>{settled=true;}});else assign();});
+ _assigners.push(tex=>{if(!tex)return;let settled=false;const assign=()=>{if(settled)return;settled=true;const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;photoU.uCloudTex170.value=tex;photoU.uCloudOn170.value=1;state.photo.shadowOn=true; /*170 hires atlas shadows follow the drawn deck*/ if(photoU.uCloudRamp202?.value?.set)photoU.uCloudRamp202.value.set(tex.image?.width>2048?.86:.16,tex.image?.width>2048?.98:.46); /*210batchB ramp follows encoding, measured 2026-12-25: hires matteason G pct25/50/75=.51/.882/.933 vs 2K .075/.22/.439; .86-.98 with 0.9 unsharp gives mean alpha .369 matching 2K .16-.46 mean .383 (prior .68-.94/1.9 unsharp = white sheet over coast, owner pale flat Earth; isolated 397 km pixels verified)*/ state.cloudRamp202=tex.image?.width>2048?'hires .86-.98':'2k .16-.46';if(old&&old!==tex)releaseShared(old,'continuous-earth-clouds',state.cloudShared);state.cloudShared=false;};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign,{onCancel:()=>{settled=true;}});else assign();});
  if(root.UniverseCloudAtlas?.report?.().width>2048)root.UniverseCloudAtlas.prepare().then(tex=>root.__cloudAtlasAssigners.forEach(fn=>fn(tex))).catch(()=>{}); /* deep-local-105: a throwing assigner must not surface as an unhandled rejection */
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,earthGroup,new T.Vector3(0,0,0),{fastLookup:!qa,groundOccluded:true,centered:true})||null;}catch(e){console.warn('Physical atmosphere fallback',e);} /* deep-local-156 atmosphere centred on Earth group */
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
@@ -580,7 +589,7 @@ async function attachInner(T,L,group,scene,state){
    * close-zoom wider<500 gate (upper full adds ~96 over far):
    * admit only with published census headroom for all three. */
   const wider197=root.__census191?.residencyWiderTotalMiBEstimate;
-  if(Number.isFinite(wider197)&&wider197+43+96>=500){a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'197 wider headroom '+wider197};return;}
+  if(Number.isFinite(wider197)&&wider197+44>=500) /*202batchB reserve only the atlas+night delta (+33.5 4K atlas, +10.7 night): the +96 upper-stage reserve double-counted a capsule already inside the wider census, so 4K atlas never admitted in orbit and coast stayed 2K-blurry at 397 km; hard <500 unchanged*/{a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'197 wider headroom '+wider197};return;}
   a.pending=true;a.attemptedAt=Date.now();
   acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:hi,shared:hiShared})=>{
    hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}

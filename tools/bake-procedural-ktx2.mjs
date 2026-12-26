@@ -98,7 +98,9 @@ function trunkSolar() {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const edge = i < 3 || j < 3 || i >= n - 3 || j >= n - 3, grid = i % 32 === 0, bus = j === 85 || j === 171, noise = ((i * 13 + j * 29) % 17) - 8;
     const v = edge ? 26 : bus ? 45 : grid ? 19 : 0;
-    p.set([24 + v + noise, 43 + v + noise, 72 + v + noise, 255], (j * n + i) * 4);
+    /*217 sync with runtime trunkTiles dark-navy laminate; the stale
+     * bright-blue replication baked the blue trunk tiles seen in orbit*/
+    p.set([9 + v * .6 + noise, 15 + v * .7 + noise, 29 + v + noise, 255], (j * n + i) * 4);
   }
   return { map: new T.DataTexture(p, n, n) };
 }

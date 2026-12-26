@@ -45,9 +45,15 @@ function moonArchitecture(){
   * 0/10/15/26 seco-failed apoapsis runaway). That residual
   * buys a 2,943 m/s finite MVac burn to a phasing ellipse;
   * Dragon guidance (final/transfer/capture) then used
-  * 540 m/s of its 1,000 m/s post-TLI budget and captured
-  * elliptical peri 1,191 x apo 25,520 km with 460 m/s left
-  * (TEI need 284, margin 156). Recoverable Reserve 32
+  * 552 m/s of its 1,000 m/s post-TLI budget and captured
+  * elliptical peri 1,181 x apo 25,440 km with 448 m/s left.
+  * moon210 flew the return from that capture: finite-burn
+  * TEI 327 m/s (284 m/s is the impulsive perilune price,
+  * teiCapturePrice, not the flown burn) plus 8 m/s
+  * correction, entry 10,992 m/s at -6.61 deg, drogue
+  * 5,421 m/152 m/s, mains 1,805 m/55 m/s, splash 7.3 m/s,
+  * 409 kg (113 m/s) left — margin +113, not +156.
+  * Recoverable Reserve 32
   * residual 20,216 kg did not capture in 60 d. */
  const postTliDv=1000, dragonFuel=fuelFor(300,baseDry,postTliDv);
  const dragonWet=baseDry+dragonFuel, s2Dry=3900;
@@ -87,9 +93,12 @@ function moonArchitecture(){
     stackInParkingKg:Math.round(s2Dry+s2Fuel+dragonWet),
     captureAffordable:true,
     measured:{reserveTPerCore:18,parkingPeriKm:178,parkingApoKm:258,
-     coresRecovered:0,capturePeriAltKm:1191,captureApoAltKm:25520,
-     captureDays:18.42,dragonUsedDvMps:540,dragonRemainDvMps:460,
-     teiNeedMps:284,teiMarginMps:156,planeAlignedWindow:true},
+     coresRecovered:0,capturePeriAltKm:1181,captureApoAltKm:25440,
+     captureDays:18.42,dragonUsedDvMps:552,dragonRemainDvMps:448,
+     teiIdealMps:284,teiFlownMps:327,correctionMps:8,
+     teiMarginMps:113,fuelAtSplashKg:409,splashSpeedMps:7.3,
+     entrySpeedMps:10992,entryGammaDeg:-6.61,roundTripDays:29.74,
+     planeAlignedWindow:true},
     verdict:'only option that closes with real tankage; headless-proven elliptical capture (moon204) with S2 retained at Reserve 18 t/core, cores expended; full 3,132 m/s S2-only TLI residual is not deliverable by Heavy ascent in the model'},
    opt('dry-floor','(c) Capsule at dry floor (9,500 kg + shield extra)',
     10030,baseFuel,dv(300,10030,baseFuel),1600,300,
@@ -113,6 +122,34 @@ function moonArchitecture(){
   kitCutNote:'cutting kit fuel alone lowers dv (20,000 kg kit = 3,377 m/s total dv); it only helps lift, never capture, unless the upper stage does TLI'};
 }
 
+/* moon204 flight architecture (browser route, batch1): the
+ * upper stage does TLI, Dragon flies light. Selector is the
+ * declared kit itself: Moon + Falcon Heavy + Crew Dragon with
+ * a light kit (<=5,000 kg) retains S2 through parking and
+ * burns MVac for departure; a heavy kit declaration is the
+ * Dragon-alone architecture, still selectable, warned short
+ * of capture (>=313 m/s at the 24,938 kg preset, moon203).
+ * Preset measured headless moon204: Reserve 18 t/core, kit
+ * 1,683 kg (fuel 4,245 = kit + 2,562 onboard, wet 14,732),
+ * S2 residual ~25,504 kg, MVac TLI ~2,943 m/s, cores
+ * expended at that reserve. */
+var UPPER_STAGE_TLI_PRESET=Object.freeze({id:'upper-stage-tli',
+ reserveTPerCore:18,kitKg:1683,onboardKg:C.dragonOnboardPropellantKg,
+ dragonFuelKg:4245,dragonWetKg:14732,s2DryKg:3900,
+ s2ResidualKg:25504,s2ThrustN:C.mvacVacuumN,s2IspS:348,
+ tliDvMps:2943,coresExpended:true,
+ warning:'Upper-stage TLI: Falcon Heavy second stage is retained through parking orbit and burns for the Moon; Dragon kit 1,683 kg at Reserve 18 t/core — cores are expended at that reserve (moon204 headless: capture 1,181x25,440 km, flown TEI 327 m/s, margin +113 m/s to splashdown (moon210 headless); browser/device unproven). Declare a heavy kit (e.g. 24,938 kg, Reserve 30) for Dragon-alone instead — warned >=313 m/s short of capture.'});
+function moonFlightArchitecture(o){
+ o=o||{};
+ if(o.destination!=='moon')return null;
+ const kit=Number.isFinite(o.kitKg)?o.kitKg:0;
+ if(o.vehicle==='falcon-heavy'&&
+    (!o.spacecraft||o.spacecraft==='crew-dragon')&&kit<=5000)
+  return {id:'upper-stage-tli',retainUpperStage:true,
+   preset:UPPER_STAGE_TLI_PRESET,warning:UPPER_STAGE_TLI_PRESET.warning};
+ return {id:'dragon-alone',retainUpperStage:false,preset:null,
+  warning:'Dragon-alone Moon flight: second stage is discarded after parking orbit and Dragon must depart, capture and return on declared kit fuel — headless owner preset (24,938 kg kit, Reserve 30) ran dry >=313 m/s short of capture; no fake capture, physics decides. Light kit (<=5,000 kg) on Falcon Heavy selects upper-stage TLI instead.'};
+}
 function get(id){return (typeof id==='string'&&Object.prototype.hasOwnProperty.call(V,id))?V[id]:V['crew-dragon'];} /* deep-local-93 own-property: get('constructor') returned inherited member */
 function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  /* Heat-shield variant mass is dry mass, accounted honestly:
@@ -216,6 +253,6 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  * entry (thrust/isp) repriced every later plan. Freeze entries,
  * catalog and ids; plan() reads only. */
 Object.keys(V).forEach(function(k){Object.freeze(V[k]);});Object.freeze(V);
-root.UniverseVehicles={catalog:V,get:get,ids:Object.freeze(Object.keys(V)),plan,moonArchitecture,MOON_CAPTURE_BOUND_MPS,MOON_ALIGN_MPS};
+root.UniverseVehicles={catalog:V,get:get,ids:Object.freeze(Object.keys(V)),plan,moonArchitecture,moonFlightArchitecture,UPPER_STAGE_TLI_PRESET,MOON_CAPTURE_BOUND_MPS,MOON_ALIGN_MPS};
 if(typeof module!=='undefined')module.exports=root.UniverseVehicles;
 })(typeof window!=='undefined'?window:globalThis);

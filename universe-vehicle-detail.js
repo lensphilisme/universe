@@ -621,7 +621,7 @@ function shieldTileLayout(cx,cz,y,radius){
  const gap=.0025,subU=8,subV=4;
  for(let j=0;j<counts.length;j++)for(let k=0;k<counts[j];k++){
   const n=counts[j],a0=angle(j,k,n),a1=angle(j,k+1,n),base=positions.length/3;
-  const tint=.72+hash(j,k)*.29,outer=j>=4?.81:1.0,blue=.98+hash(j+18,k)*.10;
+  const tint=.78+hash(j,k)*.24,outer=j>=4?.88:1.0; /*217 warm PICA tint, was blue-boosted*/
   // Each tile is an irregular curved quadrilateral with a small recessed
   // perimeter; seams expose the dark warm backing rather than painted lines.
   for(let v=0;v<=subV;v++)for(let u=0;u<=subU;u++){
@@ -642,7 +642,7 @@ function shieldTileLayout(cx,cz,y,radius){
    // Independent texture phase and rotation per tile.
    const rot=hash(j+9,k)*tau,du=(t-.5)*.52,dv=(f-.5)*.52;
    uv.push(.5+(du*Math.cos(rot)-dv*Math.sin(rot))+hash(j,k+44)*.30,.5+(du*Math.sin(rot)+dv*Math.cos(rot))+hash(j+44,k)*.30);
-   const tone=tint*outer*(edge?.84:1);colors.push(tone*.96,tone,tone*blue);
+   const tone=tint*outer*(edge?.84:1);colors.push(tone*1.04,tone*.95,tone*.83); /*217*/
   }
   for(let v=0;v<subV;v++)for(let u=0;u<subU;u++){
    const a=base+v*(subU+1)+u,b=a+1,c=a+subU+1,d=c+1;indices.push(a,c,b,b,c,d);
@@ -662,9 +662,9 @@ function shieldFinishMaps(T){
   const i=y*n+x,g=rand()-.5,cloud=noise(x,y,7)*.65+noise(x,y,23)*.35,grain=noise(x,y,89);
   const streak=noise(x*5+y*.7,y*.8,61),scratch=Math.max(0,streak-.23)*2.5;
   const stain=Math.max(0,noise(x,y,13)-.16)*1.7;
-  const v=104+cloud*66+grain*24+g*18+scratch*38;
-  a.set([clamp(v+stain*28),clamp(v+4+stain*8),clamp(v+9-stain*16),255],4*i);
-  const rough=clamp(223+cloud*24-grain*8-scratch*13);r.set([rough,rough,rough,255],4*i);
+  const v=64+cloud*36+grain*15+g*11+scratch*22; /*217 charcoal-brown PICA-X albedo; was blue-grey v~104 = blue-white disc in orbit sun*/
+  a.set([clamp(v+stain*18),clamp(v*.92+stain*7),clamp(v*.78-stain*8),255],4*i);
+  const rough=clamp(238+cloud*14-grain*6-scratch*10);r.set([rough,rough,rough,255],4*i);
   h[i]=g*.11+grain*.08+streak*.08+cloud*.045;
  }
  const at=(x,y)=>h[((y+n)%n)*n+((x+n)%n)];
@@ -676,7 +676,7 @@ function shieldDecor(T,root,cx,cz,y,radius){
  const tile=shieldTileLayout(cx,cz,y,radius),g=new T.BufferGeometry();
  for(const [key,arr,n] of [['position',tile.positions,3],['uv',tile.uv,2],['normal',tile.normals,3],['color',tile.colors,3]])g.setAttribute(key,new T.Float32BufferAttribute(arr,n));
  g.setIndex(tile.indices);g.computeBoundingBox();
- const maps=shieldFinishMaps(T),m=new T.MeshStandardMaterial({name:'Reference-inspired charcoal thermal tile finish',...maps,color:0xffffff,vertexColors:true,roughness:1,metalness:0,envMapIntensity:.18,side:T.DoubleSide});m.normalScale.setScalar(.52);
+ const maps=shieldFinishMaps(T),m=new T.MeshStandardMaterial({name:'Reference-inspired charcoal thermal tile finish',...maps,color:0xffffff,vertexColors:true,roughness:1,metalness:0,envMapIntensity:.08,side:T.FrontSide});m.normalScale /*217 low env: sky reflection blued the disc*/ /*202batchB tiles underside only, no blue backface*/.setScalar(.52);
  const mesh=new T.Mesh(g,m);mesh.name='V60_visual_heatshield_segmented_tiles';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,tileCount:tile.tiles.length};mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
  // Pale decorative surface patches and small inspection marks inspired by
  // the reference photograph. These have no mechanical or functional role.
@@ -689,10 +689,10 @@ function shieldDecor(T,root,cx,cz,y,radius){
   }
   idx.push(base,base+1,base+2,base,base+2,base+3);
  }
- for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2,rr=.87;mark(rr*Math.cos(a),rr*Math.sin(a),.034,.029,a,[.73,.70,.61]);mark(rr*Math.cos(a),rr*Math.sin(a),.015,.013,a,[.18,.20,.21],.0115);}
- for(let k=0;k<22;k++){const a=k/22*Math.PI*2+.03,rr=.81+.018*Math.sin(k*4);mark(rr*Math.cos(a),rr*Math.sin(a),.007,.005,a,[.47,.48,.46]);}
+ for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2,rr=.87;mark(rr*Math.cos(a),rr*Math.sin(a),.034,.029,a,[.34,.31,.26]);mark(rr*Math.cos(a),rr*Math.sin(a),.015,.013,a,[.13,.12,.11],.0115); /*217 dimmer marks*/}
+ for(let k=0;k<22;k++){const a=k/22*Math.PI*2+.03,rr=.81+.018*Math.sin(k*4);mark(rr*Math.cos(a),rr*Math.sin(a),.007,.005,a,[.24,.23,.21]); /*217*/}
  const mg=new T.BufferGeometry();mg.setAttribute('position',new T.Float32BufferAttribute(pos,3));mg.setAttribute('normal',new T.Float32BufferAttribute(norm,3));mg.setAttribute('color',new T.Float32BufferAttribute(col,3));mg.setIndex(idx);
- const marks=new T.Mesh(mg,new T.MeshStandardMaterial({vertexColors:true,metalness:.12,roughness:.75,side:T.DoubleSide}));marks.name='V60_visual_heatshield_surface_marks';marks.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true};root.add(marks);
+ const marks=new T.Mesh(mg,new T.MeshStandardMaterial({vertexColors:true,metalness:0,roughness:.92,envMapIntensity:.08,side:T.FrontSide}) /*218 marks matte, env was 1*/ /*202batchB marks underside only*/);marks.name='V60_visual_heatshield_surface_marks';marks.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true};root.add(marks);
  return {tiles:tile.tiles.length,rings:tile.rings,decorativeMarks:30,textureResolution:maps.map.image.width};
 }
 
@@ -734,7 +734,7 @@ function visualShield(T,section,texture){
  const {positions,uv,indices}=visualDisc(center.x,center.z,y,radius);
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);
  const normals=[];for(let i=0;i<positions.length;i+=3){const dx=positions[i]-center.x,dz=positions[i+2]-center.z,normal=new T.Vector3(.08*dx/(radius*radius),-1,.08*dz/(radius*radius)).normalize();normals.push(...normal.toArray());}geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));geometry.computeBoundingBox();
- const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x51473c,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
+ const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x453a2f,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.08 /*217 dark seam backing, was light tan*/,side:T.FrontSide}); /*202batchB shield underside only: DoubleSide backface caught sky/env blue from above = owner blue disc; 210batchB charcoal-brown PICA-X: 0x51473c x map(~0.45) rendered pitch-black disc, tiles invisible in isolated underside pixels*/
  material.normalScale.setScalar(.27);
  shaderFinish(T,material,'ablator',geometry.boundingBox);
  const mesh=new T.Mesh(geometry,material);mesh.name='V60_visual_heatshield_surface';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,derivedFrom:'original capsule rim'};
@@ -788,7 +788,7 @@ function trunkTiles(T,section){
  try{
   const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4),rows=mobile?8:14,cols=mobile?32:56;
   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){
-   const a0=(k+.035)/cols*Math.PI*2,a1=(k+.965)/cols*Math.PI*2,h0=low+(high-low)*(j+.035)/rows,h1=low+(high-low)*(j+.965)/rows,am=(a0+a1)/2,hm=(h0+h1)/2;
+   const a0=(k+.012)/cols*Math.PI*2,a1=(k+.988)/cols*Math.PI*2,h0=low+(high-low)*(j+.012)/rows,h1=low+(high-low)*(j+.988)/rows /*202batchB tight panel seams: wide gaps read as broken panels*/,am=(a0+a1)/2,hm=(h0+h1)/2;
    if(!inSolarRegion(a0,axis)||!inSolarRegion(a1,axis)){diagnostics.regionRejected++;continue;}
    attempts++;const middle=at(am,hm);if(!middle)continue;
    const corners=[at(a0,h0),at(a1,h0),at(a1,h1),at(a0,h1)];
@@ -802,7 +802,7 @@ function trunkTiles(T,section){
    // Sampled center keeps each curved tile close to the actual shell.
    g.uv.push(0,0,1,0,1,1,0,1,.5,.5);
    for(let i=0;i<4;i++)g.idx.push(base+i,base+4,base+(i+1)%4);
-   const tone=.84+((j*41+k*17)%19)/100;for(let i=0;i<5;i++)g.color.push(tone,tone,Math.min(1,tone*1.035));
+   const tone=.94+((j*41+k*17)%7)/100; /*202batchB uniform laminate, no patchwork tone jumps*/for(let i=0;i<5;i++)g.color.push(tone,tone,Math.min(1,tone*1.035));
    count++;
   }
   if(count){
@@ -810,11 +810,11 @@ function trunkTiles(T,section){
    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const edge=i<3||j<3||i>=n-3||j>=n-3,grid=i%32===0,bus=j===85||j===171,noise=((i*13+j*29)%17)-8;
     const v=edge?26:bus?45:grid?19:0;
-    p.set([24+v+noise,43+v+noise,72+v+noise,255],(j*n+i)*4);
+    p.set([9+v*.6+noise,15+v*.7+noise,29+v+noise,255],(j*n+i)*4); /*202batchB dark navy photovoltaic like real Dragon trunk, was bright blue*/
    }
    const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=8;map.needsUpdate=true;
    window.LunxAssets?.proceduralSet192?.({map},'vehicle-trunk-solar',256); /*192 baked KTX2 twin, generator fallback*/
-   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.42,metalness:.08,envMapIntensity:.35,side:T.DoubleSide});
+   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.52,metalness:.08,envMapIntensity:.22,side:T.DoubleSide}); /*217 matte laminate*/
    for(const [source,g] of groups){
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(g.color,3));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();
     const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true,tiles:g.pos.length/15};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);
@@ -1086,10 +1086,24 @@ function authoredDragonPaint(name){return /V44\s+(?:LunX painted front shell|wra
 function dragonPaintFinish(m){
  // Preserve authored color, maps and gradient. A satin dielectric surface
  // uses bounded authored normal detail instead of generated panel noise.
- m.metalness=0;m.metalnessMap=null;m.roughness=.62;m.roughnessMap=null;m.envMapIntensity=.45;
+ m.metalness=0;m.metalnessMap=null;m.roughness=.72;m.roughnessMap=null;m.envMapIntensity=.22; /*218 matte shell*/
+ /*217: authored gradient runs to pure black at the nose; in orbit that
+  * reads as broken/missing panels against black space (moon216 coast).
+  * Lift only the black floor to charcoal composite in-shader; white
+  * shell, LunX lettering and gradient shape are untouched. */
+ if(typeof m.onBeforeCompile==='function'&&!m.userData?.dragonPaint218){
+  if(m.userData)m.userData.dragonPaint218=true;
+  const old=m.onBeforeCompile;
+  m.onBeforeCompile=function(shader,renderer){
+   old.call(this,shader,renderer);
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+    '#include <map_fragment>\nfloat dpLum=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722)); vec3 dpLift=pow(max(diffuseColor.rgb,vec3(0.0)),vec3(0.55))*0.85; diffuseColor.rgb=mix(vec3(0.055,0.058,0.064),dpLift,smoothstep(0.0,0.10,dpLum)); /*218 lift gradient, compress highlight*/');
+  };
+  m.customProgramCacheKey=()=>'dragon-paint-218';
+ }
  if(m.normalMap)m.normalScale?.setScalar(.12);
- if('clearcoat'in m)m.clearcoat=.12;if('clearcoatRoughness'in m)m.clearcoatRoughness=.36;
- if('specularIntensity'in m)m.specularIntensity=.8;
+ if('clearcoat'in m)m.clearcoat=.04;if('clearcoatRoughness'in m)m.clearcoatRoughness=.5;
+ if('specularIntensity'in m)m.specularIntensity=.45; /*218 satin*/
  return m;
 }
 function dragonGlassFinish(m){
@@ -1118,10 +1132,11 @@ function apply(T,booster,upper,stage2,options={}){
   // Inner sectional liners must not compete with the visible paint shell
   // at shared boundaries. Offset only their depth; keep inspection geometry.
   if(part==='dragon'&&/section inner lining/i.test(original.name||'')){
-   const m=original.clone();m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=2;m.needsUpdate=true;o.material=m;report.linerDepthBias=(report.linerDepthBias||0)+1;return;
+   const m=original.clone();m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=2;m.color?.set?.(0x2f3234);m.roughness=.88;m.metalness=0;m.envMapIntensity=.16; /*218 dark composite recess*/m.needsUpdate=true;o.material=m;report.linerDepthBias=(report.linerDepthBias||0)+1;return;
   }
   const kind=classify(o.name,original.name||'',path,part);
   if(report.inventory.length<6000)report.inventory.push({name:o.name,path,region,kind,material:original.name||''});
+  if(part==='dragon'&&!kind&&/graphite|silver|adapter|grab/i.test(original.name+' '+o.name)){const m=original.clone();m.envMapIntensity=Math.min(m.envMapIntensity??1,.32);m.metalness=Math.min(m.metalness??.5,.55);m.roughness=Math.max(m.roughness??.5,.45);m.needsUpdate=true;o.material=m;report.dragonHardwareCapped=(report.dragonHardwareCapped||0)+1;return;} /*218 cap env1 hardware*/
   if(!kind||original.transparent&&kind!=='glass'||original.transmission>0&&kind!=='glass')return;
   const stats=report.assemblies[region]||(report.assemblies[region]={meshes:0,classes:{},details:0});
   const preset=FINISH[kind];
@@ -1162,10 +1177,11 @@ function apply(T,booster,upper,stage2,options={}){
    // Authored paint and logo maps remain intact, while glossy metal behavior
    // from source maps is disabled on these opaque visual panels.
    if(kind==='ceramic'){
-    m.roughness=.78;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=.16;
-    if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.20;
+    m.roughness=.82;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=.20;m.color.multiplyScalar(.70); /*218 highlight compression*/ /*217 earthshine fill so dark panels read as intact shell, not holes*/
+    if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.25;
     if(m.normalMap)m.normalScale?.setScalar(.25);
    }
+   if(kind==='hatch'){m.envMapIntensity=.18;m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;} /*218 hatch surround*/
    if(kind==='tank'){m.envMapIntensity=.27;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.20);}
    if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}
    if(kind==='tank'||kind==='ceramic'||kind==='weld'){
@@ -1177,8 +1193,8 @@ function apply(T,booster,upper,stage2,options={}){
    if(kind==='vacuum'){m.roughness=.77;m.metalness=.32;m.envMapIntensity=.24;m.metalnessMap=null;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'||kind==='pipe'||kind==='fastener'){
     const h=Array.from(o.name).reduce((v,ch)=>(Math.imul(v,31)+ch.charCodeAt(0))>>>0,113);
-    m.envMapIntensity=kind==='pipe'?.42:.36;m.roughnessMap=null;m.roughness=.48+(h%23)*.012;
-    m.metalnessMap=null;m.metalness=kind==='fastener'?.52:.56;
+    m.envMapIntensity=kind==='pipe'?.42:.28;m.roughnessMap=null;m.roughness=.52+(h%23)*.012;
+    m.metalnessMap=null;m.metalness=kind==='fastener'?.45:.56;
     if(!authored)m.color.lerp(new T.Color([0x8d9698,0x646b70,0x9b9185,0x777e81][h%4]),.25);
     if('clearcoat'in m)m.clearcoat=0;
    }
