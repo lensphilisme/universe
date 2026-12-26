@@ -766,6 +766,67 @@ function ancestors98(o,fn,stats){
     out.nose[0] = n[0]; out.nose[1] = n[1]; out.nose[2] = n[2];
     return out;
   }
+  /* realism220 fault 1: default (auto) return/descent chase framing.
+   * The old base offset sat mostly on the flow axis (side*9 + up*7 +
+   * flow*19): at entry the camera looked back at the shield disc with
+   * the plasma wake occluded behind the capsule, and under canopy
+   * flow points down so the camera went below the capsule looking
+   * up — Earth/ocean behind the camera, pure black background, and
+   * a framing pop at contact when flow zeroed. This base is always
+   * above the capsule's horizontal plane (up coefficient .92..1
+   * exceeds the largest flow coefficient .16, so dot(offset, up) > 0
+   * for every flow direction — the camera looks down and the body
+   * below is in the lower frame), with only a slight ahead-of-flow
+   * bias at speed so the wake trails across the frame. Every term
+   * blends smoothly with speed (smoothstep over 0..600 m/s: full at
+   * entry/coast speeds, ~0 under mains, small at drogue), so entry
+   * -> drogue -> main -> contact is one continuous blend with no
+   * phase switch and no contact pop. This is ONLY the default base
+   * offset: the user's chosen view still wins — destinationCabin-
+   * Camera applies cameraOrbit yaw/pitch/zoom (drag + eye-cycle
+   * stops) on top of this base every frame, and cabin views never
+   * reach it. flow is relative velocity m/s (may be zero); up/side
+   * are unit-ish; out gets metres. */
+  function returnChaseOffsetInto(flow, up, side, distance, out) {
+    var u = _unit3(up, [0, 1, 0]);
+    var s = _unit3(side, _anyPerp(u));
+    var speed = _finite3(flow) ? Math.hypot(flow[0], flow[1], flow[2]) : 0;
+    var w = clamp(speed / 600, 0, 1);
+    w = w * w * (3 - 2 * w);
+    var flowK = 0.16 * w;
+    var fx = speed > 1e-9 ? flow[0] / speed : 0;
+    var fy = speed > 1e-9 ? flow[1] / speed : 0;
+    var fz = speed > 1e-9 ? flow[2] / speed : 0;
+    /* moon226 capture framing (owner: where is the Moon in the
+     * capture screenshot). capsule225 raised up to .92, but capture
+     * is ~21,309 km from the Moon (moon225 diag): the disc's angular
+     * radius is only 4.68 deg, and the untouched default after the
+     * handoff sightline solve is yaw0/pitch0 on this base, so the
+     * look-vs-body angle was the full 48.6 deg base angle (38.3 with
+     * dragon pitch .18) — Moon centre at NDC y -1.96 / -1.37 in
+     * portrait 60 deg FOV, disc entirely below the frame; only the
+     * TEI limb (41 deg radius at 2,627 km) showed. At speed the base
+     * now blends to side .42 + up 1 + flow .16: look-vs-body 24.2
+     * deg untouched (13.9 with pitch .18), Moon centre NDC y -0.78 /
+     * -0.43, whole capture disc in frame below the capsule (disc
+     * bottom -0.92, top -0.64), apoapsis disc (27,091 km, 3.68 deg)
+     * likewise, TEI limb fills the lower frame. Side component .38
+     * normalized keeps an above-side-front quarter (capsule length
+     * across frame, not a top-down disc) and the smaller flow term
+     * halves the offset step when a burn flips the flow sign. At
+     * w=0 (mains/contact) coefficients are exactly the 225 side 1 +
+     * up .92, so canopy/contact framing is unchanged and the blend
+     * back through drogue/main is continuous. */
+    var sideK = 1 - 0.58 * w;
+    var upK = 0.92 + 0.08 * w;
+    var x = sideK * s[0] + upK * u[0] + flowK * fx;
+    var y = sideK * s[1] + upK * u[1] + flowK * fy;
+    var z = sideK * s[2] + upK * u[2] + flowK * fz;
+    var len = Math.hypot(x, y, z) || 1;
+    var d = (Number.isFinite(distance) && distance > 0 ? distance : 24) / len;
+    out[0] = x * d; out[1] = y * d; out[2] = z * d;
+    return out;
+  }
   function seedChaseFrame(state, nose, upHint, key) {
     var t = _transportSlot(_chaseFrames, 'chase', state,
       function () { return { key: null, nose: [0, 1, 0], side: [1, 0, 0], valid: false }; });
@@ -1793,6 +1854,7 @@ function ancestors98(o,fn,stats){
     seedObserverTransport: seedObserverTransport, resetObserverTransport: resetObserverTransport,
     handoffView: handoffView, handoffStops: handoffStops, orbitFromDirection: orbitFromDirection,
     chaseFrameInto: chaseFrameInto, seedChaseFrame: seedChaseFrame, resetChaseFrame: resetChaseFrame,
+    returnChaseOffsetInto: returnChaseOffsetInto,
     orbitPoseInto: orbitPoseInto, orbitSolveInto: orbitSolveInto,
     seedOrbitPose: seedOrbitPose, resetOrbitPose: resetOrbitPose,
     transportUpInto: transportUpInto, resetTransportUp: resetTransportUp,

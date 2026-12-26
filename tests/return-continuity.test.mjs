@@ -14,23 +14,18 @@ test('glow target is gradual in altitude at owner entry speed',()=>{
  assert.ok(glows[6]>.6&&glows[6]<.75,`76 km glow ${glows[6]}`); /* owner fire point */
 });
 
-test('rendered glow slews: catch-up burst cannot pop fire on in one frame',()=>{
- /* Solver jumps 130 km -> 76 km between painted frames (target
-  * 0 -> ~0.69). One 16 ms frame and one stuck-then-catch-up frame
-  * (dt clamped) both stay gradual; ~1.5 s of frames reaches it. */
- assert.ok(EA.glowSlew(0,.69,1/60)<.03);
- assert.ok(EA.glowSlew(0,.69,5)<.15,'long stuck frame clamps dt');
- let g=0;for(let i=0;i<90;i++)g=EA.glowSlew(g,.69,1/60);
- assert.ok(g>.64&&g<.69,`1.5 s in, near target ${g}`);
- for(let i=0;i<90;i++)g=EA.glowSlew(g,.69,1/60);
- assert.ok(Math.abs(g-.69)<.01,`settles ${g}`);
- /* Dies gradually too, never instant off while active. */
- assert.ok(EA.glowSlew(.69,0,1/60)>.65);
- let d=.69;for(let i=0;i<240;i++)d=EA.glowSlew(d,0,1/60);
- assert.ok(d<.01,`below visible threshold ${d}`);
- for(let i=0;i<360;i++)d=EA.glowSlew(d,0,1/60);
- assert.equal(d,0);
- assert.equal(EA.glowSlew(.5,.9,0),.5);
+test('entry224: no glow slew timeline — plasma is the condition target',()=>{
+ /* The wall-clock glowSlew (tau .45/.9 s, dt clamp .1 s) made fire
+  * lag physics at warp and slower after a stuck frame. Removed:
+  * gradual rise comes from Sutton-Graves flux vs altitude (test
+  * above) + entry223 per-painted-frame solver sampling bound. */
+ assert.equal(EA.glowSlew,undefined);
+ const ea=fs.readFileSync(new URL('../universe-entry-aero.js',import.meta.url),'utf8');
+ assert.doesNotMatch(ea,/function glowSlew/);
+ const rv=fs.readFileSync(new URL('../universe-return-visual.js',import.meta.url),'utf8');
+ assert.match(rv,/u\.glow\.value=!active\?0:_glowTarget/);
+ assert.match(rv,/u\.enthalpy\.value=!active\?0:_enthTarget/);
+ assert.doesNotMatch(rv,/glowSlew\(/);
 });
 
 test('shield-forward blend completes before interface/glow, never in parking orbit',()=>{
@@ -51,14 +46,14 @@ test('shield-forward blend completes before interface/glow, never in parking orb
  assert.equal(prev,1);
 });
 
-test('pose wiring: slew + pitch-over in app, glow slew in return visual, cold cache cannot freeze glow',()=>{
+test('pose wiring: physics-rate slew + pitch-over in app, condition-direct glow, cold cache cannot freeze glow',()=>{
  const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
- assert.match(app,/function _poseSlewBasis\(group,owner,matrix,bankRad\)/);
- assert.match(app,/_poseSlewBasis\(group,transfer,_poseMatrix\.makeBasis\(_bx,_by,_bz\),st\.returnVehicle\.bankRad\)/);
- assert.match(app,/_poseSlewBasis\(group,transfer\|\|S\.flight\.simOrbit,_poseMatrix\.makeBasis\(_bx,_by,_bz\),0\)/);
+ assert.match(app,/function _poseSlewBasis\(group,owner,matrix,bankRad,simElapsedS\)/);
+ assert.match(app,/_poseSlewBasis\(group,transfer,_poseMatrix\.makeBasis\(_bx,_by,_bz\),st\.returnVehicle\.bankRad,st\.elapsed\)/);
+ assert.match(app,/_poseSlewBasis\(group,transfer\|\|S\.flight\.simOrbit,_poseMatrix\.makeBasis\(_bx,_by,_bz\),0,transfer\?\.state\?\.elapsed\)/);
  assert.match(app,/shieldForwardBlend\(refF\.altitudeM,nose\.dot\(up\)\*_spd,_spd\)/);
  const rv=fs.readFileSync(new URL('../universe-return-visual.js',import.meta.url),'utf8');
- assert.match(rv,/glowSlew\(u\.glow\.value,_glowTarget,_dt\)/);
+ assert.match(rv,/u\.glow\.value=!active\?0:_glowTarget/); /* entry223 plasma from conditions, no artificial slew */
  assert.match(rv,/glowValue:\(\)=>u\.glow\.value/);
  const lm=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
  assert.match(lm,/!\(visual\.glowValue\?\.\(\)>\.01\)/);

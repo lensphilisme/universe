@@ -14,4 +14,4 @@ test('source triangle partitions preserve triangle count, UVs and material group
  assert.equal(parts.length,2);assert.equal(parts.reduce((n,p)=>n+p.triangles,0),2);assert.deepEqual(parts.map(p=>p.materialIndex),[0,1]);assert.equal(g.index.count,6);
  for(const p of parts){assert.equal(p.geometry.attributes.uv.count,3);assert.equal(p.geometry.attributes.position.count,3);assert.ok(p.size>0);}
 });
-test('fragment wake fades with elapsed time and different sizes',()=>{assert.equal(V.fragmentAge(1,2),0);assert.equal(V.fragmentAge(3,2),1);assert.ok(V.wakeStrength(1,2,.2)<V.wakeStrength(1,2,2));assert.ok(V.wakeStrength(1,8,1)<V.wakeStrength(1,1,1));assert.equal(V.wakeStrength(0,1,1),0);});
+test('fragment wake fades with elapsed time and different sizes',()=>{assert.equal(V.fragmentAge,undefined,'entry224 release schedule removed');assert.ok(V.wakeStrength(1,2,.2)<V.wakeStrength(1,2,2));assert.ok(V.wakeStrength(1,8,1)<V.wakeStrength(1,1,1));assert.equal(V.wakeStrength(0,1,1),0);});

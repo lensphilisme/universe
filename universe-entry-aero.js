@@ -29,23 +29,13 @@ function shockGlowFor(flux,speed,exposure,componentGlow){
  return clamp01(fg*clamp01((Math.abs(fin(speed,0))-900)/3600)*
   (0.35+0.65*clamp01(fin(exposure,1)))+clamp01(fin(componentGlow,0))*fg*.35);
 }
-/* Return continuity (owner 201: capsule stuck, then teleport, fire
- * popping on backwards): the glow TARGET above is a pure function of
- * flux/speed, but the rendered glow slews toward it in real time.
- * A guidance slice/catch-up burst or a warp jump can move the solver
- * tens of sim-seconds between two painted frames; without the slew
- * the fire appears in one frame at full strength. dt is clamped so
- * a long stuck frame cannot itself pop the fire on the catch-up
- * frame. Rise tau .45 s, fall tau .9 s (plasma dies slower than it
- * lights, matching wake cooling). */
-function glowSlew(prev,target,dtRealS){
- const p=clamp01(fin(prev,0)),t=clamp01(fin(target,0));
- const dt=clamp(fin(dtRealS,0),0,.1);
- if(dt<=0)return p;
- const tau=t>p?.45:.9;
- const next=p+(t-p)*(1-Math.exp(-dt/tau));
- return Math.abs(t-next)<.002?t:next;
-}
+/* entry224: no rendered-glow slew. Plasma/enthalpy are the
+ * Sutton-Graves condition target directly (return-visual set());
+ * gradual because flux is gradual, and the entry223 per-painted-frame
+ * solver sampling bound stops a stuck frame skipping the rise.
+ * The old wall-clock glowSlew (tau .45/.9 s, dt clamped .1 s) was an
+ * artificial timeline: at warp the fire lagged the physics, and a
+ * long frame made it slower still. Removed, not retuned. */
 /* Shield-forward blend for the pre-entry reorientation: 0 = nose
  * prograde (orbital attitude), 1 = nose anti-velocity / heat shield
  * facing the flow. A failed orbit (owner peri 60 km, apo 2,096 km,
@@ -60,9 +50,73 @@ function glowSlew(prev,target,dtRealS){
 function shieldForwardBlend(altitudeM,radialSpeedMps,speedMps){
  const alt=fin(altitudeM),vr=fin(radialSpeedMps,0),v=Math.abs(fin(speedMps,0));
  if(alt==null||v<2500)return 0;
- if(alt<=160000)return 1; /* in the atmosphere: shield forward */
+ /* entry223 (owner 219, T+07:50 81.2 km apo 92 km): the old
+  * alt<=160 km shortcut returned 1 even while still ascending to a
+  * 92 km apoapsis, so the first destination pose after handoff was
+  * already shield-forward against the launch scene's nose-prograde
+  * stack — a 180-degree teleport, not a slew. Descent commitment
+  * gates every altitude; below 160 km the blend then completes on
+  * radial-speed growth (apoapsis vr~0 -> entry vr), which on a
+  * low-apoapsis decay takes tens of sim-seconds before glow, and
+  * the pose slew rate-limits whatever remains. */
+ if(alt<=160000){
+  if(vr>-60)return 0; /* still ascending/coasting to apoapsis */
+  /* Descending inside the interface band: complete by 100 km,
+   * above peak glow; the pose slew + presentation cap make the
+   * pitch-over painted and gradual even when apoapsis itself was
+   * below 100 km (owner apo 92 km). */
+  return Math.max(smooth((160000-alt)/60000),smooth((-vr-60)/240));
+ }
  if(vr>-150)return 0; /* not committed to entry */
  return smooth((450000-alt)/250000)*smooth((-vr-150)/350);
+}
+/* entry223 realistic transition rates (owner: not artificially
+ * slow — duration from physics). Attitude: Draco RCS torque over
+ * capsule pitch inertia. Crew Dragon ~9,500 kg, r=1.85 m, h~3.7 m
+ * => I=m(3r^2+h^2)/12 ~19,000 kg m2. Draco 400 N at ~1.85 m lever,
+ * a pitch couple of ~4 thrusters => ~3,000 N m, alpha ~0.16 rad/s2.
+ * Control rate limit 0.15 rad/s (~8.6 deg/s, RCS-class): a 180 deg
+ * shield-forward pitch-over takes ~25 sim-seconds, integrated in
+ * SIM time — at warp it is proportionally faster on the wall clock,
+ * never slowed. Separation drift is the solver bodies' own relative
+ * velocity (trunk seed 0.5 m/s, stage-2 ~1.2 m/s); plasma is the
+ * Sutton-Graves condition target directly, gradual because flux is. */
+const ATTITUDE={inertiaKgM2:19000,torqueNm:3000,maxRateRadS:.15};
+function attitudeStep(angleRad,angVelRadS,dtSimS){
+ const ang=Math.max(0,fin(angleRad,0)),dt=Math.max(0,fin(dtSimS,0));
+ let w=clamp(fin(angVelRadS,0),0,ATTITUDE.maxRateRadS);
+ if(ang<=1e-9||dt<=0)return{stepRad:0,angVelRadS:ang<=1e-9?0:w};
+ const alpha=ATTITUDE.torqueNm/ATTITUDE.inertiaKgM2;
+ /* Brake so arrival rate -> 0 at target: w_allow=sqrt(2 alpha ang). */
+ const wAllow=Math.min(ATTITUDE.maxRateRadS,Math.sqrt(2*alpha*ang));
+ w=w<wAllow?Math.min(wAllow,w+alpha*dt):Math.max(wAllow,w-alpha*dt);
+ const step=Math.min(ang,w*dt);
+ return{stepRad:step,angVelRadS:step>=ang?0:w};
+}
+/* Trunk tip-off rate from the separation mechanism, not a fixed
+ * visual tumble: pusher springs give the trunk dv~0.5 m/s (solver
+ * seed) at an eccentricity e~0.25 m about its centre; angular
+ * impulse m*dv*e over trunk pitch inertia I=m(3r^2+h^2)/12
+ * (r=1.85 m, h~2.5 m) => omega=dv*e*12/(3r^2+h^2) ~0.09 rad/s,
+ * integrated in SIM time by the renderer (angle=omega*ageS). */
+const TRUNK_TIPOFF={dvMps:.5,eccentricityM:.25,radiusM:1.85,heightM:2.5};
+function trunkTipOffRadS(){
+ const t=TRUNK_TIPOFF;
+ return t.dvMps*t.eccentricityM*12/(3*t.radiusM*t.radiusM+t.heightM*t.heightM);
+}
+/* Per-painted-frame SIM sampling bound during a young separation /
+ * entry transition: not a rate cap and not slower physics — the
+ * transition duration in sim time is unchanged. It only stops one
+ * stuck/context-restore frame from advancing the solver tens of
+ * sim-seconds past an event no frame painted (owner 219 unseen
+ * separation). At normal frame rates the existing warp caps bind
+ * first; this binds only when frames starve. */
+function transitionFrameBudgetS(input){
+ const i=input||{};
+ const young=a=>Number.isFinite(a)&&a>=0&&a<60;
+ if(young(i.stage2AgeS)||young(i.trunkAgeS))return 2;
+ if(i.entryCommitted&&Number.isFinite(i.altitudeM)&&i.altitudeM<130000)return 2;
+ return null;
 }
 function soundMps(altM){const h=clamp(fin(altM,0),0,32000);
  const t=h<11000?288.15-.0065*h:h<20000?216.65:216.65+.001*(h-20000);
@@ -178,6 +232,8 @@ function vortexState(input){
  * float from contact state. Actual CdA fraction (solver drag truth)
  * wins over the reef clock when supplied; q drives breathing and
  * low-q partial deflation, never contradicts the drag area. */
+/* entry226: per-canopy diameters from solver CdA (see canopyState). */
+const CANOPY_DIAMETER_M={main:27.8,drogue:6.3};
 function canopyState(input){
  const i=input||{},phase=i.phase||'capsule';
  const reefS=phase==='main'?12:phase==='drogue'?5:0;
@@ -193,11 +249,22 @@ function canopyState(input){
   * well below that (or in vacuum) the canopy breathes/deflates. */
  const qSustain=phase==='main'?12:phase==='drogue'?600:1e9;
  const pressureFactor=inflation>0?(i.contact?1:q>=qSustain?1:clamp(.35+.65*q/qSustain,0,1)):0; /*197a contact: collapse law owns deflation, q=0 must not snap canopy to 35%*/
- const breathing=inflation>0&&collapse<1?
-  clamp01(1-q/(q+qSustain*3))*.12*Math.sin(fin(i.elapsedS,0)*2.1):0;
+ /* entry224 breathing frequency from flow, not a fixed 2.1 rad/s
+  * clock: Strouhal shedding f=St*v/D (St~0.2), omega capped
+  * 4 rad/s (visual cap: uncapped drogue at 55 m/s is ~11 rad/s).
+  * entry226 fault 9: D from the solver CdA the drag truth uses,
+  * not 17/20 m (drogue larger than main): main CdA 3400/4=850 m2
+  * at Cd 1.4 => A=607 m2, D=sqrt(4A/pi)=27.8 m; drogue CdA
+  * 62/2=31 m2 at Cd ~1.0 => D=6.3 m. Speed from caller, else q
+  * at sea-level density as a labelled proxy. No flow => none. */
+ const flowMps=fin(i.speedMps)!=null?Math.abs(i.speedMps):Math.sqrt(2*q/1.225);
+ const canopyDiameterM=CANOPY_DIAMETER_M[phase]||CANOPY_DIAMETER_M.main;
+ const breathOmega=Math.min(4,2*Math.PI*.2*flowMps/canopyDiameterM);
+ const breathing=inflation>0&&collapse<1&&flowMps>0?
+  clamp01(1-q/(q+qSustain*3))*.12*Math.sin(fin(i.elapsedS,0)*breathOmega):0;
  const scale=clamp01(inflation*pressureFactor*(1-collapse)+breathing*(1-collapse));
  return{phase,inflation,reefFraction:reef,qPa:q,pressureFactor,
-  breathing,canopyScale:scale,collapse,lineSlack:collapse,
+  breathing,breathOmegaRadS:breathOmega,canopyDiameterM,canopyScale:scale,collapse,lineSlack:collapse,
   floating:!!i.floating&&collapse>0,contact:!!i.contact,
   destroyed,kind:'simulated'};
 }
@@ -315,8 +382,8 @@ function finishRig(rig,count,time){
  if(rig.mesh.instanceMatrix)rig.mesh.instanceMatrix.needsUpdate=true;
  rig.aeroAttr.needsUpdate=true;
 }
-const api={suttonGravesFluxWm2,shockGlowFor,glowSlew,shieldForwardBlend,entryState,assemblyEntryStates,
- vapourConeState,vortexState,canopyState,splashState,groundImpactState,
+const api={suttonGravesFluxWm2,shockGlowFor,shieldForwardBlend,attitudeStep,transitionFrameBudgetS,ATTITUDE,trunkTipOffRadS,TRUNK_TIPOFF,entryState,assemblyEntryStates,
+ vapourConeState,vortexState,canopyState,CANOPY_DIAMETER_M,splashState,groundImpactState,
  lodForAngularSize,budgetReport,KIND,VERT,FRAG,createInstancedRig,
  packInstance,finishRig};
 root.UniverseEntryAero=api;

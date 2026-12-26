@@ -107,8 +107,16 @@ test('solver: daylight window ranked, duration, open/close, reasons', () => {
   assert.ok(Math.abs((win.best.closeMs - win.best.openMs) / 60000 - win.best.durationMin) < 1);
   assert.ok(win.ms >= NOW - 6 * 3600000, 'never in the past');
   assert.ok(win.best.score > win.now.score, 'window beats launching 6 h early');
-  const scores = win.windows.map(w => w.score);
-  assert.deepEqual(scores, [...scores].sort((a, b) => b - a), 'ranked by score');
+  /* moon220: feasibility tier first, rawScore within tier */
+  const tiers = win.windows.map(w => w.feasible ? 1 : 0);
+  assert.deepEqual(tiers, [...tiers].sort((a, b) => b - a),
+    'feasible windows rank above infeasible');
+  for (const t of [1, 0]) {
+    const raw = win.windows.filter(w => (w.feasible ? 1 : 0) === t)
+      .map(w => w.rawScore);
+    assert.deepEqual(raw, [...raw].sort((a, b) => b - a),
+      'rawScore ranked within tier');
+  }
   assert.ok(win.best.planeDvMps < 700, `plane dv ${win.best.planeDvMps}`);
   assert.ok(win.best.missionDays > 8 && win.best.missionDays < 16,
     `mission estimate ${win.best.missionDays} d`);
@@ -116,16 +124,33 @@ test('solver: daylight window ranked, duration, open/close, reasons', () => {
   assert.ok(win.best.recovery && Number.isFinite(win.best.recovery.elevDeg));
 });
 
-test('solver: night plane window named, scored below daylight (daylight219)', () => {
+test('solver: night feasible window outranks daylight infeasible (moon220)', () => {
+  /* daylight219 ranked daylight plane~40-53deg above the nightly
+   * plane~1deg window; flown moon220 never captured (phasing
+   * stuck ~10deg). Feasibility now dominates daylight. */
   const nightWin = solve(fakeDeps(up0.map(x => -x)), NOW - 6 * 3600000);
   const night = nightWin.windows.find(w => w.kind === 'plane');
   assert.ok(night, 'plane window listed');
   assert.equal(night.sun.label, 'NIGHT');
+  assert.equal(night.feasible, true);
   assert.ok(night.warnings.some(w => /NIGHT launch/.test(w)),
     `warnings ${night.warnings}`);
-  assert.equal(nightWin.best.sun.label, 'daylight');
-  assert.ok(night.score < nightWin.best.score,
-    `night ${night.score} vs daylight best ${nightWin.best.score}`);
+  assert.equal(nightWin.best.sun.label, 'NIGHT');
+  assert.equal(nightWin.best.feasible, true);
+  assert.ok(nightWin.best.planeDeg <= api.LC_WINDOW.thresholdDeg);
+  const day = nightWin.windows.find(w => w.kind === 'daylight');
+  assert.ok(day, 'daylight epoch still listed, warn-and-allow');
+  assert.equal(day.feasible, false);
+  assert.ok(day.planeDeg > api.LC_WINDOW.thresholdDeg,
+    `daylight plane ${day.planeDeg}`);
+  assert.ok(day.rank > nightWin.best.rank, 'daylight below feasible');
+  assert.ok(day.score < nightWin.best.score,
+    `daylight infeasible ${day.score} vs feasible ${nightWin.best.score}`);
+  assert.ok(day.scoreParts.phasingPenalty < -30,
+    `phasing penalty ${day.scoreParts.phasingPenalty}`);
+  assert.ok(day.warnings.some(w => /NO proven capture/.test(w)),
+    `warnings ${day.warnings}`);
+  assert.ok(day.warnings.some(w => /Daylight does not make this feasible/.test(w)));
 });
 
 test('solver: no feasible plane window is honest, still warn-and-allow', () => {
@@ -138,19 +163,27 @@ test('solver: no feasible plane window is honest, still warn-and-allow', () => {
   assert.equal(win.best.kind, 'daylight');
   assert.equal(win.best.sun.label, 'daylight');
   assert.ok(win.best.durationMin > 60);
-  assert.ok(win.best.warnings.some(w => /above .* threshold/.test(w)));
+  assert.ok(win.best.warnings.some(w => /NO proven capture/.test(w)),
+    `warnings ${win.best.warnings}`);
+  assert.equal(win.best.captureFeasible, false);
   assert.ok(win.ms >= NOW);
 });
 
-test('solver: daylight epoch outranks night plane-aligned window (daylight219)', () => {
-  /* Alignment at identity with Sun at nadir = night plane window;
-   * daylight interval half a day away must rank first. */
-  const win = solve(fakeDeps(up0.map(x => -x)), NOW - 6 * 3600000);
-  assert.equal(win.best.sun.label, 'daylight', `best ${win.best.sun.label} score ${win.best.score}`);
-  assert.equal(win.best.kind, 'daylight');
-  assert.ok(win.windows.some(w => w.kind === 'plane' && w.sun.label === 'NIGHT'),
-    'night plane window still listed, named');
-  assert.ok(win.best.score > win.windows.find(w => w.kind === 'plane').score);
+test('solver: daylight preference applies among feasible windows (moon220)', () => {
+  /* Sun at zenith at alignment: feasible window is daylight and
+   * must beat feasible night windows on daylight points. */
+  const win = solve(fakeDeps(up0), NOW - 6 * 3600000);
+  assert.equal(win.best.feasible, true);
+  assert.equal(win.best.sun.label, 'daylight',
+    `best ${win.best.sun.label} score ${win.best.score}`);
+  assert.ok(win.best.scoreParts.daylight > 30,
+    `daylight pts ${win.best.scoreParts.daylight}`);
+  assert.equal(win.best.scoreParts.phasingPenalty, 0);
+  const feasNight = win.windows.filter(w => w.feasible &&
+    w.sun.label === 'NIGHT');
+  for (const w of feasNight)
+    assert.ok(win.best.rawScore >= w.rawScore,
+      'daylight feasible ranks first among feasible');
 });
 
 test('real epoch formatting: Cape + UTC', () => {

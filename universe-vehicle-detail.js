@@ -492,7 +492,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
     !Number.isFinite(section.center.z)))section=null;
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
- const strength=kind==='ablator'?.13:heat?.14:kind==='tank'?.13:skin?.095:.065;
+ const strength=kind==='ablator'?.13:heat?.14:kind==='tank'?.13:kind==='ceramic'?.03:skin?.095:.065; /*226 ceramic whole shell, noise read as cracks*/
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
   old.call(this,shader,renderer);
@@ -504,9 +504,9 @@ function shaderFinish(T,m,kind,bounds,section=null){
    // Lower original shell is a merged mesh. Preserve all painted artwork;
    // add a restrained cell-grid finish only where authored albedo is dark.
    shader.fragmentShader='uniform mat4 v60SectionMatrix;\nuniform float v60SectionY;\nuniform vec3 v60SectionCenter;\n'+shader.fragmentShader;
-   layer+='\nvec3 v60Q=(v60SectionMatrix*vec4(v60FinishPosition,1.0)).xyz; float v60Lower=1.0-smoothstep(v60SectionY-0.03,v60SectionY+0.03,v60Q.y); float v60Dark=1.0-smoothstep(0.035,0.16,dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722))); float v60U=atan(v60Q.z-v60SectionCenter.z,v60Q.x-v60SectionCenter.x); vec2 v60Cell=abs(fract(vec2(v60U*9.0,v60Q.y*4.0))-0.5); float v60Grid=smoothstep(0.455,0.49,max(v60Cell.x,v60Cell.y)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.90,1.04,1.25)+vec3(0.007,0.012,0.022),v60Lower*v60Dark*0.65); diffuseColor.rgb+=vec3(0.027,0.036,0.048)*v60Grid*v60Lower*v60Dark;';
+   layer+='\nvec3 v60Q=(v60SectionMatrix*vec4(v60FinishPosition,1.0)).xyz; float v60Lower=1.0-smoothstep(v60SectionY-0.03,v60SectionY+0.03,v60Q.y); float v60Dark=1.0-smoothstep(0.035,0.16,dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722))); diffuseColor.rgb*=1.0-0.05*v60Lower*v60Dark; /*226 blue cell-grid seams removed: read as cracked panels*/';
   }
-  if(kind==='tank'||kind==='ceramic'){
+  if(kind==='tank'){ /*226 ceramic grain/speckle removed: cracked look*/
    // Restrict cosmetic streaks to light painted surfaces; retain markings.
    layer+='\nfloat v60White=smoothstep(0.25,0.65,dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722))); float v60Grain=v60Noise(v60P*vec3(95.0,8.0,95.0)); float v60Speck=v60Noise(v60P*140.0); diffuseColor.rgb*=1.0-v60White*(0.07*smoothstep(0.45,0.85,v60Grain)+0.028*v60Speck);';
   }
@@ -517,7 +517,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
   }
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
  };
- m.customProgramCacheKey=()=> 'v60-finish-6-'+kind+(section?'-merged-shell':'');
+ m.customProgramCacheKey=()=> 'v60-finish-226-'+kind+(section?'-merged-shell':'');
 }
 // Cosmetic collars around actual straight cylindrical tube sections only.
 // No plumbing topology, moving hinge, or engine geometry is redesigned.
@@ -676,7 +676,7 @@ function shieldDecor(T,root,cx,cz,y,radius){
  const tile=shieldTileLayout(cx,cz,y,radius),g=new T.BufferGeometry();
  for(const [key,arr,n] of [['position',tile.positions,3],['uv',tile.uv,2],['normal',tile.normals,3],['color',tile.colors,3]])g.setAttribute(key,new T.Float32BufferAttribute(arr,n));
  g.setIndex(tile.indices);g.computeBoundingBox();
- const maps=shieldFinishMaps(T),m=new T.MeshStandardMaterial({name:'Reference-inspired charcoal thermal tile finish',...maps,color:0xffffff,vertexColors:true,roughness:1,metalness:0,envMapIntensity:.08,side:T.FrontSide});m.normalScale /*217 low env: sky reflection blued the disc*/ /*202batchB tiles underside only, no blue backface*/.setScalar(.52);
+ const maps=shieldFinishMaps(T),m=new T.MeshStandardMaterial({name:'Reference-inspired charcoal thermal tile finish',...maps,color:0xffffff,vertexColors:true,roughness:1,metalness:0,envMapIntensity:.03,side:T.FrontSide});m.normalScale /*217 low env: sky reflection blued the disc*/ /*202batchB tiles underside only, no blue backface*/.setScalar(.52);
  const mesh=new T.Mesh(g,m);mesh.name='V60_visual_heatshield_segmented_tiles';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,tileCount:tile.tiles.length};mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
  // Pale decorative surface patches and small inspection marks inspired by
  // the reference photograph. These have no mechanical or functional role.
@@ -692,7 +692,7 @@ function shieldDecor(T,root,cx,cz,y,radius){
  for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2,rr=.87;mark(rr*Math.cos(a),rr*Math.sin(a),.034,.029,a,[.34,.31,.26]);mark(rr*Math.cos(a),rr*Math.sin(a),.015,.013,a,[.13,.12,.11],.0115); /*217 dimmer marks*/}
  for(let k=0;k<22;k++){const a=k/22*Math.PI*2+.03,rr=.81+.018*Math.sin(k*4);mark(rr*Math.cos(a),rr*Math.sin(a),.007,.005,a,[.24,.23,.21]); /*217*/}
  const mg=new T.BufferGeometry();mg.setAttribute('position',new T.Float32BufferAttribute(pos,3));mg.setAttribute('normal',new T.Float32BufferAttribute(norm,3));mg.setAttribute('color',new T.Float32BufferAttribute(col,3));mg.setIndex(idx);
- const marks=new T.Mesh(mg,new T.MeshStandardMaterial({vertexColors:true,metalness:0,roughness:.92,envMapIntensity:.08,side:T.FrontSide}) /*218 marks matte, env was 1*/ /*202batchB marks underside only*/);marks.name='V60_visual_heatshield_surface_marks';marks.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true};root.add(marks);
+ const marks=new T.Mesh(mg,new T.MeshStandardMaterial({vertexColors:true,metalness:0,roughness:.92,envMapIntensity:.03,side:T.FrontSide}) /*225 marks env .03*/ /*202batchB marks underside only*/);marks.name='V60_visual_heatshield_surface_marks';marks.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true};root.add(marks);
  return {tiles:tile.tiles.length,rings:tile.rings,decorativeMarks:30,textureResolution:maps.map.image.width};
 }
 
@@ -730,11 +730,11 @@ function visualShield(T,section,texture){
  if(samples.length<30)return {created:false,reason:'Incomplete measured underside rim',angularBins:samples.length};
  const low=samples[Math.floor(samples.length*.12)],high=samples[Math.floor(samples.length*.88)];
  if(!Number.isFinite(low)||low<rMax*.45||high/low>1.28)return {created:false,reason:'Non-circular measured interface',angularBins:samples.length};
- const radius=low*.965;
+ const radius=low*.94; /*225 disc inside capsule rim: .965 annulus read as flat ring wider than trunk head-on (owner 219)*/ 
  const {positions,uv,indices}=visualDisc(center.x,center.z,y,radius);
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);
  const normals=[];for(let i=0;i<positions.length;i+=3){const dx=positions[i]-center.x,dz=positions[i+2]-center.z,normal=new T.Vector3(.08*dx/(radius*radius),-1,.08*dz/(radius*radius)).normalize();normals.push(...normal.toArray());}geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));geometry.computeBoundingBox();
- const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x453a2f,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.08 /*217 dark seam backing, was light tan*/,side:T.FrontSide}); /*202batchB shield underside only: DoubleSide backface caught sky/env blue from above = owner blue disc; 210batchB charcoal-brown PICA-X: 0x51473c x map(~0.45) rendered pitch-black disc, tiles invisible in isolated underside pixels*/
+ const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x3a2f26,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.03 /*225 env sky reflection blued disc rim navy*/ /*217 dark seam backing, was light tan*/,side:T.FrontSide}); /*202batchB shield underside only: DoubleSide backface caught sky/env blue from above = owner blue disc; 210batchB charcoal-brown PICA-X: 0x51473c x map(~0.45) rendered pitch-black disc, tiles invisible in isolated underside pixels*/
  material.normalScale.setScalar(.27);
  shaderFinish(T,material,'ablator',geometry.boundingBox);
  const mesh=new T.Mesh(geometry,material);mesh.name='V60_visual_heatshield_surface';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,derivedFrom:'original capsule rim'};
@@ -802,7 +802,7 @@ function trunkTiles(T,section){
    // Sampled center keeps each curved tile close to the actual shell.
    g.uv.push(0,0,1,0,1,1,0,1,.5,.5);
    for(let i=0;i<4;i++)g.idx.push(base+i,base+4,base+(i+1)%4);
-   const tone=.94+((j*41+k*17)%7)/100; /*202batchB uniform laminate, no patchwork tone jumps*/for(let i=0;i<5;i++)g.color.push(tone,tone,Math.min(1,tone*1.035));
+   const tone=.90+((j*41+k*17)%9)/100; /*225 per-tile tone spread so wrap reads as panels end-on, not one flat navy disc*/for(let i=0;i<5;i++)g.color.push(tone,tone,Math.min(1,tone*1.035));
    count++;
   }
   if(count){
@@ -810,11 +810,11 @@ function trunkTiles(T,section){
    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const edge=i<3||j<3||i>=n-3||j>=n-3,grid=i%32===0,bus=j===85||j===171,noise=((i*13+j*29)%17)-8;
     const v=edge?26:bus?45:grid?19:0;
-    p.set([9+v*.6+noise,15+v*.7+noise,29+v+noise,255],(j*n+i)*4); /*202batchB dark navy photovoltaic like real Dragon trunk, was bright blue*/
+    p.set([13+v*.9+noise,17+v*.9+noise,26+v*1.1+noise,255],(j*n+i)*4); /*225 desaturated charcoal-navy cells, stronger grid contrast; flat saturated navy read as ring disc head-on*/
    }
    const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=8;map.needsUpdate=true;
    window.LunxAssets?.proceduralSet192?.({map},'vehicle-trunk-solar',256); /*192 baked KTX2 twin, generator fallback*/
-   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.52,metalness:.08,envMapIntensity:.22,side:T.DoubleSide}); /*217 matte laminate*/
+   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.68,metalness:.05,envMapIntensity:.10,side:T.FrontSide}); /*225 FrontSide+matte: DoubleSide backfaces formed flat navy annulus around capsule head-on (owner 219 ring); real panels only face outward*/
    for(const [source,g] of groups){
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(g.color,3));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();
     const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true,tiles:g.pos.length/15};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);
@@ -1086,7 +1086,7 @@ function authoredDragonPaint(name){return /V44\s+(?:LunX painted front shell|wra
 function dragonPaintFinish(m){
  // Preserve authored color, maps and gradient. A satin dielectric surface
  // uses bounded authored normal detail instead of generated panel noise.
- m.metalness=0;m.metalnessMap=null;m.roughness=.72;m.roughnessMap=null;m.envMapIntensity=.22; /*218 matte shell*/
+ m.metalness=0;m.metalnessMap=null;m.roughness=.78;m.roughnessMap=null;m.envMapIntensity=.14; /*226 white shell, env wash off*/
  /*217: authored gradient runs to pure black at the nose; in orbit that
   * reads as broken/missing panels against black space (moon216 coast).
   * Lift only the black floor to charcoal composite in-shader; white
@@ -1097,22 +1097,24 @@ function dragonPaintFinish(m){
   m.onBeforeCompile=function(shader,renderer){
    old.call(this,shader,renderer);
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-    '#include <map_fragment>\nfloat dpLum=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722)); vec3 dpLift=pow(max(diffuseColor.rgb,vec3(0.0)),vec3(0.55))*0.85; diffuseColor.rgb=mix(vec3(0.055,0.058,0.064),dpLift,smoothstep(0.0,0.10,dpLum)); /*218 lift gradient, compress highlight*/');
+    '#include <map_fragment>\nfloat dpLum=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722)); vec3 dpC=max(diffuseColor.rgb,vec3(0.0)); float dpSat=max(dpC.r,max(dpC.g,dpC.b))-min(dpC.r,min(dpC.g,dpC.b)); vec3 dpBW=mix(vec3(0.028,0.030,0.034),vec3(0.94,0.94,0.93),smoothstep(0.34,0.52,dpLum)); /*226 owner: black/white as liftoff, authored grey gradient/windows/recess -> true black or white, lighting alone shades it*/ vec3 dpGold=pow(dpC,vec3(0.55))*0.85; float dpWarm=smoothstep(0.05,0.18,dpC.r-dpC.b)*smoothstep(0.08,0.25,dpSat); diffuseColor.rgb=mix(dpBW,dpGold,dpWarm); /*226 warm LunX gold only; blue-grey painted windows go black, not lifted*/');
   };
-  m.customProgramCacheKey=()=>'dragon-paint-218';
+  m.customProgramCacheKey=()=>'dragon-paint-226';
  }
- if(m.normalMap)m.normalScale?.setScalar(.12);
- if('clearcoat'in m)m.clearcoat=.04;if('clearcoatRoughness'in m)m.clearcoatRoughness=.5;
- if('specularIntensity'in m)m.specularIntensity=.45; /*218 satin*/
+ if(m.normalMap)m.normalScale?.setScalar(.05); /*226 stipple read as cracked panels*/
+ if('clearcoat'in m)m.clearcoat=0;if('clearcoatRoughness'in m)m.clearcoatRoughness=.5;
+ if('specularIntensity'in m)m.specularIntensity=.35; /*226*/
  return m;
 }
 function dragonGlassFinish(m){
  m.metalness=0;m.metalnessMap=null;
- m.roughness=Math.max(.08,Math.min(.20,Number.isFinite(m.roughness)?m.roughness:.12));
- m.envMapIntensity=.75;
+ m.roughness=Math.max(.15,Math.min(.28,Number.isFinite(m.roughness)?m.roughness:.18));
+ m.envMapIntensity=.30; /*226 black windows, env .75 washed them grey*/
+ if(m.color?.multiplyScalar)m.color.multiplyScalar(.45); /*226*/
+ if(m.normalMap)m.normalScale?.setScalar(.03); /*226 no cracked stipple on panes*/
  if('ior'in m)m.ior=Math.max(1.40,Math.min(1.60,Number.isFinite(m.ior)?m.ior:1.46));
  if('clearcoat'in m)m.clearcoat=0;
- if('specularIntensity'in m)m.specularIntensity=1;
+ if('specularIntensity'in m)m.specularIntensity=.6; /*226*/
  return m;
 }
 function apply(T,booster,upper,stage2,options={}){
@@ -1132,11 +1134,11 @@ function apply(T,booster,upper,stage2,options={}){
   // Inner sectional liners must not compete with the visible paint shell
   // at shared boundaries. Offset only their depth; keep inspection geometry.
   if(part==='dragon'&&/section inner lining/i.test(original.name||'')){
-   const m=original.clone();m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=2;m.color?.set?.(0x2f3234);m.roughness=.88;m.metalness=0;m.envMapIntensity=.16; /*218 dark composite recess*/m.needsUpdate=true;o.material=m;report.linerDepthBias=(report.linerDepthBias||0)+1;return;
+   const m=original.clone();m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=2;m.color?.set?.(0x141618); /*226 black recess, whole not cracked*/m.map=null;m.normalMap=null;m.roughnessMap=null;m.side=0;m.roughness=.92;m.metalness=0;m.envMapIntensity=.06; /*225 recess: authored map/normal stipple + DoubleSide backface read as broken grey cards / flat disc; smooth dark composite, front faces only*/m.needsUpdate=true;o.material=m;report.linerDepthBias=(report.linerDepthBias||0)+1;return;
   }
   const kind=classify(o.name,original.name||'',path,part);
   if(report.inventory.length<6000)report.inventory.push({name:o.name,path,region,kind,material:original.name||''});
-  if(part==='dragon'&&!kind&&/graphite|silver|adapter|grab/i.test(original.name+' '+o.name)){const m=original.clone();m.envMapIntensity=Math.min(m.envMapIntensity??1,.32);m.metalness=Math.min(m.metalness??.5,.55);m.roughness=Math.max(m.roughness??.5,.45);m.needsUpdate=true;o.material=m;report.dragonHardwareCapped=(report.dragonHardwareCapped||0)+1;return;} /*218 cap env1 hardware*/
+  if(part==='dragon'&&!kind&&/graphite|silver|adapter|grab/i.test(original.name+' '+o.name)){const m=original.clone();m.color?.multiplyScalar?.(.35); /*226 black base band/hardware, not grey*/m.envMapIntensity=Math.min(m.envMapIntensity??1,.22); /*225*/m.metalness=Math.min(m.metalness??.5,.55);m.roughness=Math.max(m.roughness??.5,.45);m.needsUpdate=true;o.material=m;report.dragonHardwareCapped=(report.dragonHardwareCapped||0)+1;return;} /*218 cap env1 hardware*/
   if(!kind||original.transparent&&kind!=='glass'||original.transmission>0&&kind!=='glass')return;
   const stats=report.assemblies[region]||(report.assemblies[region]={meshes:0,classes:{},details:0});
   const preset=FINISH[kind];
@@ -1177,11 +1179,12 @@ function apply(T,booster,upper,stage2,options={}){
    // Authored paint and logo maps remain intact, while glossy metal behavior
    // from source maps is disabled on these opaque visual panels.
    if(kind==='ceramic'){
-    m.roughness=.82;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=.20;m.color.multiplyScalar(.70); /*218 highlight compression*/ /*217 earthshine fill so dark panels read as intact shell, not holes*/
+    m.roughness=.82;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=region==='trunk'?.13:.14;m.color.multiplyScalar(region==='trunk'?.90:.94); /*226 owner white shell: .56/.70 grey wash removed; blowout is rig exposure, not albedo*/
     if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.25;
-    if(m.normalMap)m.normalScale?.setScalar(.25);
+    if(m.normalMap)m.normalScale?.setScalar(.08); /*226 cracked-panel stipple off*/
    }
-   if(kind==='hatch'){m.envMapIntensity=.18;m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;} /*218 hatch surround*/
+   if(kind==='ceramic'&&part==='dragon'&&region!=='trunk'){m.color.set(0x17191b);m.map=null;m.normalMap=null;m.roughnessMap=null;m.roughness=.92;m.envMapIntensity=.06;m.side=0;if('specularIntensity'in m)m.specularIntensity=.15;} /*226 recess/inner plastic was grey stippled cracked cards; black smooth composite*/
+   if(kind==='hatch'){if(part==='dragon'){m.color.multiplyScalar(.30);m.map=null;m.normalMap=null;}m.envMapIntensity=.12; /*226*/m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;} /*218 hatch surround*/
    if(kind==='tank'){m.envMapIntensity=.27;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.20);}
    if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}
    if(kind==='tank'||kind==='ceramic'||kind==='weld'){

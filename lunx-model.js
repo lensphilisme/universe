@@ -341,11 +341,32 @@ function physicalReturnSnapshot(s){
  const collapse=Math.max(0,Math.min(1,r.canopyCollapse||0));
  /*161 canopy inflation from reefing+q+collapse (solver CdA truth in
   * r.canopy when guidance stepped it), not a bare phase clock. */
- const canopy=r.canopy||(window.UniverseEntryAero?UniverseEntryAero.canopyState({phase:r.phase,phaseTimeS:r.phaseTime,qPa:s.air?.q,canopyCollapse:collapse,floating:r.floating,contactAgeS:r.contactAgeS,elapsedS:s.elapsed}):null);
+ const canopy=r.canopy||(window.UniverseEntryAero?UniverseEntryAero.canopyState({phase:r.phase,phaseTimeS:r.phaseTime,qPa:s.air?.q,speedMps:s.air?.speed, /* entry224 */canopyCollapse:collapse,floating:r.floating,contactAgeS:r.contactAgeS,elapsedS:s.elapsed}):null);
  const drogueFraction=(r.phase==='main'?1:r.phase==='drogue'?(canopy?canopy.canopyScale:smooth(r.phaseTime/5)):0)*(r.phase==='drogue'?1:1-collapse);
  const mainFraction=r.phase==='main'?(canopy?canopy.canopyScale:smooth(r.phaseTime/12)*(1-collapse)):0;
+ /* realism220 fault 2: trunk/service-module separation state for the
+  * renderer. Guidance already integrates the separated body
+  * (componentAssemblies.separated, kind trunk|service); pass its
+  * position relative to the capsule (world metres, same axes as
+  * s.p) so the visual can pose the detached trunk drifting away
+  * instead of hiding the trunk unconditionally from TEI/coast on. */
+ const _sep220=(s.componentAssemblies?.separated||[]).find(b=>(b.kind==='trunk'||b.kind==='service')&&Array.isArray(b.positionM)&&Array.isArray(s.p));
+ const separatedTrunk=_sep220?{kind:_sep220.kind,phase:_sep220.phase||'falling',ageS:_sep220.ageS||0,
+  relativeM:[_sep220.positionM[0]-s.p[0],_sep220.positionM[1]-s.p[1],_sep220.positionM[2]-s.p[2]]}:null;
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
+  trunkJettisoned:!!r.trunkJettisoned,separatedTrunk,
   speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:12,orientation:'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
+}
+/* realism220: cold-pose cache key must distinguish trunk attached
+ * (TEI/coast) from jettisoned, and must not cache at all while the
+ * separated trunk is still near enough to watch drifting away —
+ * otherwise the cache freezes the trunk on (or off) across the
+ * jettison event, which is exactly the invisible-separation fault. */
+function coldPoseKey220(snapshot){
+ const sep=snapshot?.separatedTrunk;
+ if(sep&&sep.phase==='falling'&&Array.isArray(sep.relativeM)&&
+  Math.hypot(sep.relativeM[0],sep.relativeM[1],sep.relativeM[2])<600)return null;
+ return snapshot?.trunkJettisoned?'cold-jettisoned':'cold-attached';
 }
 function clipFractions(st){
  const t=st&&Number.isFinite(st.t)?st.t:-10;
@@ -1096,7 +1117,7 @@ function freezeRigid(T,root,clips,protectedNodes=[]){
  }catch(e){return stats;}
  const excluded=new Set();
  walk98(root,o=>{
-  if(/^V60_return_(effects|original_geometry_fragments)$/.test(o.name||''))walk98(o,n=>excluded.add(n));
+  if(/^V60_return_(effects|original_geometry_fragments|detached_module)$/.test(o.name||''))walk98(o,n=>excluded.add(n)); /* realism220 detached trunk pose stays live */
  });
  walk98(root,o=>{
   if(keep.has(o)){stats.protected++;return;}
@@ -1336,7 +1357,7 @@ function applyTransmissionGate(root,allowed){
  return {materials,changed,allowed:!!allowed};
 }
 
-window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,createStage2Separation,stage2SeparationDist,splashRadius,splashState,applyCanopyCount204,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid,walkStats98};
+window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,coldPoseKey220,clipFractions,boosterPitchAngle,createStage2Separation,stage2SeparationDist,splashRadius,splashState,applyCanopyCount204,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid,walkStats98};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -1426,11 +1447,12 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  function pose(state){
   lightBudget.assert(); /* moon205: count never changes mid-flight */
   const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
-  const fraction=clipFractions({returnSnap:snapshot})[clip.name],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0&&!(visual.glowValue?.()>.01); /* return continuity: slewed glow must decay through set(), cold cache must not freeze it on */
+  const fraction=clipFractions({returnSnap:snapshot})[clip.name],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0&&!(visual.glowValue?.()>.01); /* entry224 glow is condition-direct; cold cache must not freeze it on */
   // The same cold capsule geometry is reused across all vacuum frames.
   // Do not repeatedly evaluate thermal shaders, clips and transforms.
-  if(clean&&poseKey==='cold')return {...visual.report(),variant,clip:clip.name,clipFraction:0,drogueFraction:0,mainFraction:0};
-  poseKey=clean?'cold':null;
+  const coldKey=clean?coldPoseKey220(snapshot):null; /* realism220 trunk-aware cold cache */
+  if(coldKey&&poseKey===coldKey)return {...visual.report(),variant,clip:clip.name,clipFraction:0,drogueFraction:0,mainFraction:0};
+  poseKey=coldKey;
   action.time=fraction*clip.duration;mixer.update(0);applyCanopyCount204(upper,snapshot); /*204*/
   model.position.copy(initial);updateWorldMatrix98(group,true,true);visual.set(snapshot);
   localToWorld98(visual.body,center.copy(visual.capsuleCenter));worldToLocal98(group,center);model.position.sub(center);updateWorldMatrix98(group,true,true);
@@ -2871,20 +2893,21 @@ function flownPose(state){
  upper.quaternion.copy(authoredUpperQ);upper.scale.copy(authoredUpperS);
  for(const [n,a] of Object.entries(actions))if(a&&a!==flownClip&&a!==flownNoseClip&&a!==flownHatchClip)a.enabled=false;
  const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
- const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0&&!(returnVisual.glowValue?.()>.01); /* return continuity: slewed glow decay, see loadPhysicalReturn */
+ const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0&&!(returnVisual.glowValue?.()>.01); /* entry224 glow condition-direct, see loadPhysicalReturn */
  if(!flownNoseReset||['entry','drogue','main','impact','sea-level-contact'].includes(snapshot.phase)){flownNoseReset=true;for(const c of [flownNoseClip,flownHatchClip])if(c){c.enabled=true;c.play();c.paused=true;c.time=0;}mixer.update(0);}
- if(clean&&flownPoseKey==='cold')return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
- flownPoseKey=clean?'cold':null;
+ const coldKey=clean?coldPoseKey220(snapshot):null; /* realism220 trunk-aware cold cache */
+ if(coldKey&&flownPoseKey===coldKey)return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
+ flownPoseKey=coldKey;
  if(flownClip){flownClip.enabled=true;flownClip.play();flownClip.paused=true;flownClip.time=fraction*flownClip.getClip().duration;mixer.update(0);}
  upper.position.copy(flownBase);updateWorldMatrix98(flownGroup,true,true);applyComponentSummaries(snapshot.components);applyCanopyCount204(upper,snapshot); /*204*/updateCutaway({returnSnap:snapshot,physicalState:state}); /*162*/ returnVisual.set(snapshot);returnVisual.draco?.update(Object.assign({},state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion)||{ports:[]},{ventRateKgS:(state.elapsed||0)<=(state.propulsion?.ventUntilElapsed||-1)?(state.propulsion?.ventRateKgS||0):0}),state.elapsed||0); /* deep-local-160 vent jet */
  localToWorld98(returnVisual.body,flownCenter.copy(returnVisual.capsuleCenter));worldToLocal98(flownGroup,flownCenter);upper.position.sub(flownCenter);updateWorldMatrix98(flownGroup,true,true);
  return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
 }
 const flownCabinCamera=find98(upper,'V33_Cabin_camera');
-const flownCapsule={group:flownGroup,draco:returnVisual?.draco||null,pose:flownPose,stage2Separation:function(ageS){return s2Sep.apply(ageS,'separating');},variant:'flown',flown:true,finishReport:detailReport,cabinHeroReport,cabinCamera:flownCabinCamera?.isPerspectiveCamera?flownCabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
+const flownCapsule={group:flownGroup,draco:returnVisual?.draco||null,glowValue:()=>returnVisual?.glowValue?.()??0,pose:flownPose,stage2Separation:function(ageS){return s2Sep.apply(ageS,'separating');},variant:'flown',flown:true,finishReport:detailReport,cabinHeroReport,cabinCamera:flownCabinCamera?.isPerspectiveCamera?flownCabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
 flownGroup.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';
 function flownCapsuleModel(){if(!returnVisual)return null;restoreVisibility();sceneLodRestore();heavyLodRestore();upper.visible=true;updateLighting(null,true); /* moon205: re-assert the fixed 190 visible-light count after restores, before the capsule enters the destination scene */flownCapsuleActive=true;return flownCapsule;}
-function resetFlownCapsule(){flownCapsuleActive=false;flownPoseKey=null;flownNoseReset=false;if(flownHome.parent&&flownGroup.parent!==flownHome.parent)flownHome.parent.add(flownGroup);flownGroup.position.set(0,0,0);flownGroup.quaternion.identity();flownGroup.scale.setScalar(1);flownGroup.visible=true;delete flownGroup.userData.worldKind;upper.position.copy(flownHome.local.p);upper.quaternion.copy(flownHome.local.q);upper.scale.copy(flownHome.local.s);s2Sep.reset();updateMatrixWorld98(flownGroup,true);return true;}
+function resetFlownCapsule(){flownCapsuleActive=false;flownPoseKey=null;flownNoseReset=false;if(flownHome.parent&&flownGroup.parent!==flownHome.parent)flownHome.parent.add(flownGroup);flownGroup.position.set(0,0,0);flownGroup.quaternion.identity();flownGroup.scale.setScalar(1);flownGroup.visible=true;delete flownGroup.userData.worldKind;delete flownGroup.userData._slewAt;delete flownGroup.userData._slewSimAt;delete flownGroup.userData._slewOwner; /* entry223 first pose of a new flight may snap; handoff may not */upper.position.copy(flownHome.local.p);upper.quaternion.copy(flownHome.local.q);upper.scale.copy(flownHome.local.s);s2Sep.reset();updateMatrixWorld98(flownGroup,true);return true;}
  L.model={
   update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,componentRegistryReport,applyComponentSummaries,
   /* deep-local-159 pad-settle warmup set from the flown model. */
