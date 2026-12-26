@@ -30,6 +30,7 @@ function runBoot(lock) {
   const window = {
     __UNIVERSE_ENTRY_LOCK: lock,
     UniverseBuild: { stamp: 'TESTSTAMP' },
+    UniverseState: { create: () => ({}) }, /* fix239-gen: bootstrap fails closed without it */
     UniverseEntryWatch: { fail: m => failures.push(m) },
   };
   const sandbox = {
@@ -121,7 +122,7 @@ test('88 builder: includeScripts honoured as a world-only pin', () => {
       assert.ok(!manifests[mode].excludeScripts.includes(f), `${mode} include ${f} not self-excluded`);
       assert.ok(other.excludeScripts.includes(f), `${mode} include ${f} excluded by other world`);
       const page = read(manifests[mode].page);
-      assert.ok(page.includes('src="' + f), `${mode} page actually loads included ${f}`);
+      assert.ok(page.includes('src="' + f) || page.includes('src="gen/' + f), `${mode} page actually loads included ${f}`); /* fix239-gen: modules ship as gen/ copies */
     }
   }
   assert.match(build, /includeScripts \$\{f\} missing from page/);

@@ -1,0 +1,586 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+(function (root, factory) {
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.UniverseTrajectoryMap = api;
+})(typeof window !== 'undefined' ? window : null, function () {
+  'use strict';
+  var D2R = Math.PI / 180;
+
+  var SPINE_C = (typeof globalThis !== 'undefined' && globalThis.UniverseSpine) ? globalThis.UniverseSpine.CONSTANTS : (typeof require === 'function' ? require('./universe-spine.js').CONSTANTS : null);
+  var GUIDANCE_ESTIMATE_DAYS = 46;
+  var GUIDANCE_ESTIMATE_RANGE_DAYS = [18, 67];
+  var MISSION_ESTIMATE_RANGE_DAYS = [29, 82];
+
+
+
+
+
+
+
+
+
+  function fin(v, d) { return (typeof v === 'number' && Number.isFinite(v)) ? v : (d || 0); }
+
+
+
+  function projectNorthPole(rel, out) {
+    var r = (out && typeof out === 'object') ? out : {};
+    r.x = fin(rel && rel[0]); r.y = fin(rel && rel[2]);
+    return r;
+  }
+  function angleOfRel(rel) {
+    return Math.atan2(-fin(rel && rel[2]), fin(rel && rel[0])) / D2R;
+  }
+
+  function screenAngleDeg(p) {
+
+    return Math.atan2(-fin(p && p.y), fin(p && p.x)) / D2R;
+  }
+  function norm360(deg) {
+    var d = fin(deg);
+    return ((d % 360) + 360) % 360;
+  }
+
+
+
+
+  function planeDegOf(v) { return Math.min(180, Math.abs(fin(v, 180))); }
+
+
+
+  function planeChangeDvMps(planeDeg, orbitSpeedMps) {
+    return 2 * Math.max(0, fin(orbitSpeedMps)) * Math.sin(planeDegOf(planeDeg) * D2R / 2);
+  }
+
+  function parkingSpeedMps(altKm) {
+    var mu = SPINE_C.earthMuM3S2, R = SPINE_C.earthRadiusM;
+
+
+
+    var alt = Math.min(1e7, Math.max(0, fin(altKm, 200)));
+    return Math.sqrt(mu / (R + alt * 1000));
+  }
+
+
+
+
+
+
+
+
+
+  function geometry(input, out) {
+    var inp = (input && typeof input === 'object') ? input : {};
+    var rot = angleOfRel(inp.moonNowRel);
+    var arrivalDeg = norm360(angleOfRel(inp.moonArrivalRel) - rot);
+    var planeDeg = planeDegOf(inp.planeDeg);
+
+
+
+    var missFrac = Math.cos(Math.min(planeDeg, 89) * D2R);
+
+
+    var moonDistM = Math.hypot(fin(inp.moonNowRel && inp.moonNowRel[0]), fin(inp.moonNowRel && inp.moonNowRel[1]), fin(inp.moonNowRel && inp.moonNowRel[2]));
+    var moonValid = moonDistM > 0;
+    var intercept = moonValid && planeDeg <= 5;
+    var r = (out && typeof out === 'object') ? out : {};
+    r.mode = typeof inp.mode === 'string' ? inp.mode.slice(0, 64) : undefined;
+    r.planeDeg = planeDeg;
+    r.arrivalDeg = arrivalDeg;
+    r.moonNowDeg = 0;
+    r.missFrac = missFrac;
+    r.intercept = intercept;
+    r.verdict = intercept ? 'INTERCEPT' : 'MISS';
+    r.dvMps = planeChangeDvMps(planeDeg, inp.orbitSpeedMps);
+    r.moonDistKm = Math.min(Number.MAX_VALUE, moonDistM) / 1000;
+
+
+    if (moonValid) delete r.moonStateValid; else r.moonStateValid = false;
+    return r;
+  }
+
+  function pt(cx, cy, r, degCCW) {
+    var a = degCCW * D2R;
+    return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+  }
+
+
+
+
+
+
+  var _ptLoop = [0, 0], _moonNowPt = [0, 0], _moonArrPt = [0, 0],
+    _shipEndPt = [0, 0], _midPt = [0, 0], _shipPt = [0, 0],
+    _moonEndPt = [0, 0], _shipLineEndPt = [0, 0];
+  var DASH_NONE = [], DASH_44 = [4, 4], DASH_64 = [6, 4],
+    DASH_33 = [3, 3], DASH_23 = [2, 3];
+  function ptInto(out, cx, cy, r, degCCW) {
+    var a = degCCW * D2R;
+    out[0] = cx + r * Math.cos(a); out[1] = cy - r * Math.sin(a);
+    return out;
+  }
+  function arrow(ctx, x, y, dirDegCCW, size, color) {
+    var a = dirDegCCW * D2R;
+    var dx = Math.cos(a), dy = -Math.sin(a);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x + dx * size, y + dy * size);
+    ctx.lineTo(x - dy * size * 0.55 - dx * size * 0.4, y + dx * size * 0.55 - dy * size * 0.4);
+    ctx.lineTo(x + dy * size * 0.55 - dx * size * 0.4, y - dx * size * 0.55 - dy * size * 0.4);
+    ctx.closePath(); ctx.fill();
+  }
+  function label(ctx, text, x, y, color, align) {
+    ctx.fillStyle = color; ctx.textAlign = align || 'center';
+    ctx.fillText(text, x, y);
+  }
+
+
+  function draw(ctx, w, h, g, opts) {
+    if (!ctx || !g || typeof g !== 'object' || !(w > 0) || !(h > 0) ||
+        !Number.isFinite(w) || !Number.isFinite(h)) return g || null;
+    opts = opts || {};
+    var accent = g.intercept ? '#34d399' : '#fb923c';
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#060b18'; ctx.fillRect(0, 0, w, h);
+    ctx.font = '11px system-ui,sans-serif';
+    var cx = w * 0.52, cy = h * 0.42;
+    var R = Math.min(w * 0.30, h * 0.36);
+
+    ctx.strokeStyle = 'rgba(59,130,246,.75)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+    var moonNow = ptInto(_moonNowPt, cx, cy, R, 0);
+    var moonArr = ptInto(_moonArrPt, cx, cy, R, g.arrivalDeg);
+    var endFrac = g.fuelShort ? g.apoFrac : g.missFrac;
+    var shipEnd = ptInto(_shipEndPt, cx, cy, R * endFrac, g.arrivalDeg);
+
+
+
+    ctx.strokeStyle = g.intercept ? 'rgba(52,211,153,.55)' : 'rgba(251,146,60,.55)';
+    ctx.setLineDash(DASH_44); ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    var retSpan = 150;
+    for (var i = 0; i <= 40; i++) {
+      var f = i / 40;
+      var p = ptInto(_ptLoop, cx, cy, (R * g.missFrac) * (1 - f) + 14 * f, g.arrivalDeg + retSpan * f);
+      if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+    }
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var retMid = ptInto(_midPt, cx, cy, R * 0.55, g.arrivalDeg + retSpan * 0.55);
+    arrow(ctx, retMid[0], retMid[1], g.arrivalDeg + retSpan * 0.55 + 90, 6, accent);
+
+
+
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
+    if (!g.intercept) ctx.setLineDash(DASH_64);
+    ctx.beginPath();
+    var sweep = Math.max(g.arrivalDeg, 20);
+    for (var j = 0; j <= 60; j++) {
+      var fj = j / 60;
+      var rj = 14 + (R * g.missFrac - 14) * Math.pow(fj, 0.8);
+      var pj = ptInto(_ptLoop, cx, cy, rj, sweep * fj);
+      if (j === 0) ctx.moveTo(pj[0], pj[1]); else ctx.lineTo(pj[0], pj[1]);
+    }
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var outMidF = 0.55;
+    var outMid = ptInto(_midPt, cx, cy, 14 + (R * g.missFrac - 14) * Math.pow(outMidF, 0.8), sweep * outMidF);
+    arrow(ctx, outMid[0], outMid[1], sweep * outMidF + 90, 7, accent);
+
+
+    var eg = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 15);
+    eg.addColorStop(0, '#7dd3fc'); eg.addColorStop(1, '#1d4ed8');
+    ctx.fillStyle = eg;
+    ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2); ctx.fill();
+    label(ctx, 'Earth', cx, cy + 28, '#e5e7eb');
+
+
+    ctx.strokeStyle = '#d1d5db'; ctx.setLineDash(DASH_33); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(moonNow[0], moonNow[1], 8, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash(DASH_NONE);
+    arrow(ctx, moonNow[0], moonNow[1] - 16, 90, 7, '#e5e7eb');
+    label(ctx, 'Moon now', moonNow[0], moonNow[1] + 24, '#e5e7eb');
+
+
+    ctx.fillStyle = '#e5e7eb';
+    ctx.beginPath(); ctx.arc(moonArr[0], moonArr[1], 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9ca3af';
+    ctx.beginPath(); ctx.arc(moonArr[0] - 3, moonArr[1] - 2, 2, 0, Math.PI * 2); ctx.fill();
+    label(ctx, 'Moon at arrival (est. ~' + GUIDANCE_ESTIMATE_DAYS + ' d)', moonArr[0], moonArr[1] - 14, '#e5e7eb');
+
+
+    if (g.intercept) {
+      ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(moonArr[0], moonArr[1], 13, 0, Math.PI * 2); ctx.stroke();
+      label(ctx, '✓ INTERCEPT', shipEnd[0], shipEnd[1] + 38, '#34d399');
+    } else {
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(shipEnd[0] - 7, shipEnd[1] - 7); ctx.lineTo(shipEnd[0] + 7, shipEnd[1] + 7);
+      ctx.moveTo(shipEnd[0] + 7, shipEnd[1] - 7); ctx.lineTo(shipEnd[0] - 7, shipEnd[1] + 7);
+      ctx.stroke();
+      label(ctx, '✕ MISS', shipEnd[0], shipEnd[1] + 24, '#ef4444');
+    }
+
+
+    var bx = 8, by = h - 86, bw = Math.min(150, w * 0.42), bh = 78;
+    ctx.fillStyle = 'rgba(10,16,32,.92)';
+    ctx.strokeStyle = 'rgba(147,197,253,.5)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 8); else ctx.rect(bx, by, bw, bh);
+    ctx.fill(); ctx.stroke();
+    var vx = bx + 18, vy = by + bh - 16;
+    var L = bw - 34;
+    var ang = Math.min(g.planeDeg, 89) * D2R;
+    if (Math.sin(ang) * L > bh - 34) L = (bh - 34) / Math.sin(ang);
+    var moonEnd = _moonEndPt; moonEnd[0] = vx + (bw - 34); moonEnd[1] = vy;
+    var shipLineEnd = _shipLineEndPt;
+    shipLineEnd[0] = vx + L * Math.cos(ang); shipLineEnd[1] = vy - L * Math.sin(ang);
+
+    ctx.fillStyle = g.intercept ? 'rgba(52,211,153,.28)' : 'rgba(251,146,60,.32)';
+    ctx.beginPath();
+    ctx.moveTo(vx, vy);
+    ctx.arc(vx, vy, Math.min(L, bw - 34), 0, -ang, true);
+    ctx.closePath(); ctx.fill();
+
+    ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(moonEnd[0], moonEnd[1]); ctx.stroke();
+
+    ctx.strokeStyle = accent;
+    ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(shipLineEnd[0], shipLineEnd[1]); ctx.stroke();
+
+    ctx.fillStyle = '#60a5fa';
+    ctx.beginPath(); ctx.arc(vx, vy, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(shipLineEnd[0], shipLineEnd[1], 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.font = 'bold 13px system-ui,sans-serif';
+    label(ctx, (Number.isFinite(g.planeDeg) ? g.planeDeg : 180).toFixed(1) + '°', vx + 30, vy - 8, accent, 'left');
+    ctx.font = '10px system-ui,sans-serif';
+
+    return g;
+  }
+
+
+
+
+
+
+
+
+
+
+
+
+  function schematicFrac(distM, moonDistM) {
+    var R = SPINE_C.earthRadiusM;
+    var f = Math.log(1 + Math.max(0, fin(distM)) / R) / Math.log(1 + Math.max(1, fin(moonDistM, 384400000)) / R);
+    return Math.min(1.18, Math.max(0, f));
+  }
+
+
+
+  function reachableApoKm(dvAvailableMps, parkingAltKm) {
+    var mu = SPINE_C.earthMuM3S2, rp = SPINE_C.earthRadiusM + Math.min(1e7, Math.max(0, fin(parkingAltKm, 200))) * 1000;
+    var v = Math.sqrt(mu / rp) + Math.max(0, fin(dvAvailableMps));
+    var denom = 2 / rp - v * v / mu;
+    if (denom <= 0) return Infinity;
+    var a = 1 / denom;
+    return (2 * a - rp) / 1000;
+  }
+
+
+
+
+
+
+
+
+
+
+  var _shipScratch = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+
+
+
+
+  function remainingRequiredMps(phase,total,upperStageTli){
+    if(total==null)return null; var ph=String(phase||'pad');
+
+
+
+
+    if(ph==='return-wait'||ph==='return-tei-armed'||ph==='return-tei')return Math.min(total,380);
+    if(ph==='return-transfer'||ph==='return-deorbit')return Math.min(total,250);
+    if(ph.indexOf('return-')===0||ph==='earth-entry')return Math.min(total,100);
+    if(ph==='lunar-orbit')return Math.min(total,380);
+    if(ph==='arrival')return Math.min(total,650);
+    if(ph==='lunar-circularise')return Math.min(total,950);
+    if(ph==='transfer')return Math.min(total,650);
+    if(ph==='final')return Math.min(total,800);
+    if(ph==='departure'||ph==='phasing'||ph==='phase-adjust')return Math.min(total,950);
+
+
+
+
+
+
+    if(ph==='upper-stage-tli-wait'||ph==='upper-stage-tli'||upperStageTli)return Math.min(total,950);
+    return total; }
+  function plannerVerdict(o) {
+    var inp = (o && typeof o === 'object') ? o : {};
+    var phase = typeof inp.phase === 'string' ? inp.phase : 'pad';
+    var planeDeg = planeDegOf(inp.planeDeg);
+    var dvAvail = typeof inp.dvAvailableMps === 'number' && Number.isFinite(inp.dvAvailableMps) ? Math.max(0, inp.dvAvailableMps) : null;
+    var dvReqTotal = typeof inp.dvRequiredMps === 'number' && Number.isFinite(inp.dvRequiredMps) && inp.dvRequiredMps > 0 ? inp.dvRequiredMps : null; var dvReq = remainingRequiredMps(phase,dvReqTotal,inp.upperStageTli);
+    var margin = dvAvail != null && dvReq != null ? dvAvail - dvReq : (dvAvail!=null&&['departure','phasing','final','transfer','phase-adjust'].includes(phase)?dvAvail-950:null);
+    var returning = phase.indexOf('return-') === 0 || phase === 'earth-entry';
+    var verdict, intercept = false;
+    if (!inp.moonValid) verdict = 'MISS — no Moon state';
+
+
+
+    else if (phase === 'return-wait' || phase === 'return-tei-armed')
+      verdict = 'RETURNING — waiting for TEI window';
+    else if (returning) verdict = 'RETURNING — Earth entry ahead';
+    else if (inp.captured) { verdict = 'IN LUNAR ORBIT'; intercept = true; }
+    else if (inp.fuelShort) verdict = 'FUEL SHORT — falls back';
+    else if (margin != null && margin < 0) verdict = 'INSUFFICIENT Δv — cannot complete round trip';
+    else if (planeDeg > 5) verdict = 'MISS — plane misaligned, no lunar orbit';
+    else { verdict = dvAvail == null ? 'INTERCEPT — plane only, Δv unpriced' : 'INTERCEPT'; intercept = true; }
+    return { verdict: verdict, intercept: intercept, planeOk: planeDeg <= 5,
+      fuelOk: !inp.fuelShort && (margin == null || margin >= 0),
+      dvMarginMps: margin, dvRequiredMps: dvReq, returning: returning };
+  }
+  function liveGeometry(input, out) {
+    var inp = (input && typeof input === 'object') ? input : {};
+    var moonDeg = angleOfRel(inp.moonNowRel);
+    var arrivalDeg = angleOfRel(inp.moonArrivalRel);
+    var moonDistM = Math.hypot(fin(inp.moonNowRel && inp.moonNowRel[0]), fin(inp.moonNowRel && inp.moonNowRel[1]), fin(inp.moonNowRel && inp.moonNowRel[2]));
+    var planeDeg = planeDegOf(inp.planeDeg);
+    var phase = typeof inp.phase === 'string' && inp.phase ? inp.phase.slice(0, 64) : 'pad';
+    var moonValid = moonDistM > 0;
+    var captured = moonValid && (phase === 'lunar-orbit' ||
+      phase === 'lunar-circularise');
+    var parkingAltKm = typeof inp.parkingAltKm === 'number' && Number.isFinite(inp.parkingAltKm) && inp.parkingAltKm > 0
+      ? Math.min(1e7, inp.parkingAltKm) : 200;
+    var dvAvailableMps = typeof inp.dvAvailableMps === 'number' && Number.isFinite(inp.dvAvailableMps)
+      ? Math.max(0, inp.dvAvailableMps) : null;
+    var apoKm = reachableApoKm(dvAvailableMps, parkingAltKm);
+    var moonDistKm0 = moonDistM / 1000;
+    var shipDistKm0=inp.shipRel?Math.hypot(fin(inp.shipRel[0]),fin(inp.shipRel[1]),fin(inp.shipRel[2]))/1000:0; var underway=(phase==='departure'||phase==='phasing'||phase==='final'||phase==='transfer'||phase==='phase-adjust'||phase==='upper-stage-tli-wait'||phase==='upper-stage-tli'||phase==='arrival'||phase==='lunar-orbit'||phase==='lunar-circularise'||phase.indexOf('return-')===0||phase==='earth-entry'||!!inp.upperStageTli);   var fuelShort = !captured && !underway && dvAvailableMps != null && Math.max(apoKm,shipDistKm0) < moonDistKm0;
+    var planner = plannerVerdict({ moonValid: moonValid, captured: captured,
+      fuelShort: fuelShort, planeDeg: planeDeg, phase: phase,
+      upperStageTli: !!inp.upperStageTli,
+      dvAvailableMps: dvAvailableMps, dvRequiredMps: inp.dvRequiredMps });
+    var intercept = planner.intercept;
+    var r = (out && typeof out === 'object') ? out : {};
+    var ship = null;
+    if (inp.shipRel) {
+      var sd = Math.hypot(fin(inp.shipRel[0]), fin(inp.shipRel[1]), fin(inp.shipRel[2]));
+      if (out && _shipScratch) {
+        ship = _shipScratch.get(r);
+        if (!ship) { ship = {}; _shipScratch.set(r, ship); }
+      } else ship = {};
+      ship.deg = angleOfRel(inp.shipRel);
+      ship.frac = schematicFrac(sd, moonDistM);
+      ship.distKm = Math.min(Number.MAX_VALUE, sd) / 1000;
+    }
+    var orbitSpeedMps = typeof inp.orbitSpeedMps === 'number' && Number.isFinite(inp.orbitSpeedMps) && inp.orbitSpeedMps > 0
+      ? inp.orbitSpeedMps : parkingSpeedMps(parkingAltKm);
+    r.live = true;
+    r.phase = phase;
+    r.planeDeg = planeDeg;
+    r.intercept = intercept;
+    r.verdict = planner.verdict;
+    r.planner = planner;
+    r.dvRequiredMps = planner.dvRequiredMps;
+    r.dvMarginMps = planner.dvMarginMps;
+    r.moonStateValid = moonValid;
+    r.fuelPriced = dvAvailableMps != null;
+    r.fuelShort = fuelShort;
+    r.dvAvailableMps = dvAvailableMps;
+    r.reachableApoKm = apoKm === Infinity ? null : apoKm;
+    r.apoFrac = fuelShort ? schematicFrac(apoKm * 1000, moonDistM) : null;
+    r.moonDeg = moonDeg;
+    r.arrivalDeg = arrivalDeg;
+    r.arrivalAheadDeg = norm360(arrivalDeg - moonDeg);
+    r.missFrac = Math.cos(Math.min(planeDeg, 89) * D2R);
+    r.ship = ship;
+    r.parkingAltKm = parkingAltKm;
+    r.targetLunarOrbitKm = typeof inp.targetLunarOrbitKm === 'number' && Number.isFinite(inp.targetLunarOrbitKm) && inp.targetLunarOrbitKm > 0
+      ? Math.min(1e7, inp.targetLunarOrbitKm) : 0;
+    r.dvMps = planeChangeDvMps(planeDeg, orbitSpeedMps);
+    r.moonDistKm = Math.min(Number.MAX_VALUE, moonDistM) / 1000;
+    r.shipMoonKm = inp.shipRel ? Math.hypot(
+      fin(inp.shipRel[0]) - fin(inp.moonNowRel && inp.moonNowRel[0]), fin(inp.shipRel[1]) - fin(inp.moonNowRel && inp.moonNowRel[1]),
+      fin(inp.shipRel[2]) - fin(inp.moonNowRel && inp.moonNowRel[2])) / 1000 : null;
+    return r;
+  }
+  function drawLive(ctx, w, h, g) {
+    if (!ctx || !g || typeof g !== 'object' || !(w > 0) || !(h > 0) ||
+        !Number.isFinite(w) || !Number.isFinite(h)) return g || null;
+    var accent = g.intercept ? '#34d399' : '#fb923c';
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#060b18'; ctx.fillRect(0, 0, w, h);
+    ctx.font = '11px system-ui,sans-serif';
+    var cx = w * 0.50, cy = h * 0.40;
+    var R = Math.min(w * 0.34, h * 0.34);
+    var moonNow = ptInto(_moonNowPt, cx, cy, R, g.moonDeg);
+    var moonArr = ptInto(_moonArrPt, cx, cy, R, g.arrivalDeg);
+    var endFrac = g.fuelShort ? g.apoFrac : g.missFrac;
+    var shipEnd = ptInto(_shipEndPt, cx, cy, R * endFrac, g.arrivalDeg);
+    var startDeg = g.ship ? g.ship.deg : g.moonDeg - 40;
+    var startFrac = g.ship ? Math.max(g.ship.frac, 0.10) : 0.10;
+
+    ctx.strokeStyle = 'rgba(59,130,246,.75)'; ctx.lineWidth = 1.5; ctx.setLineDash(DASH_NONE);
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(125,211,252,.8)'; ctx.setLineDash(DASH_23); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cx, cy, Math.max(20, R * 0.16), 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash(DASH_NONE);
+
+
+    ctx.strokeStyle = g.intercept ? 'rgba(52,211,153,.55)' : 'rgba(239,68,68,.65)';
+    ctx.setLineDash(DASH_44); ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (var i = 0; i <= 40; i++) {
+      var f = i / 40;
+      var p = ptInto(_ptLoop, cx, cy, (R * endFrac) * (1 - f) + 14 * f, g.arrivalDeg + 150 * f);
+      if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+    }
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var retMid = ptInto(_midPt, cx, cy, R * 0.55, g.arrivalDeg + 82);
+    arrow(ctx, retMid[0], retMid[1], g.arrivalDeg + 172, 6, accent);
+
+    var sweep = norm360(g.arrivalDeg - startDeg); if (sweep < 20) sweep += 360;
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.setLineDash(DASH_64);
+    ctx.beginPath();
+    for (var j = 0; j <= 60; j++) {
+      var fj = j / 60;
+      var rj = R * (startFrac + (endFrac - startFrac) * Math.pow(fj, 0.8));
+      var pj = ptInto(_ptLoop, cx, cy, rj, startDeg + sweep * fj);
+      if (j === 0) ctx.moveTo(pj[0], pj[1]); else ctx.lineTo(pj[0], pj[1]);
+    }
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var outMid = ptInto(_midPt, cx, cy, R * (startFrac + (endFrac - startFrac) * 0.62), startDeg + sweep * 0.55);
+    arrow(ctx, outMid[0], outMid[1], startDeg + sweep * 0.55 + 90, 7, accent);
+
+
+    var tKm = g.targetLunarOrbitKm;
+    var tR = tKm > 0 ? Math.max(11, Math.min(26, 9 + Math.log10(tKm) * 5)) : 18;
+    ctx.strokeStyle = '#e5e7eb'; ctx.setLineDash(DASH_33); ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    if (tKm > 0) ctx.arc(moonArr[0], moonArr[1], tR, 0, Math.PI * 2);
+    else ctx.ellipse(moonArr[0], moonArr[1], tR * 1.5, tR * 0.7, -0.5, 0, Math.PI * 2);
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+
+    var eg = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 15);
+    eg.addColorStop(0, '#7dd3fc'); eg.addColorStop(1, '#1d4ed8');
+    ctx.fillStyle = eg;
+    ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2); ctx.fill();
+    label(ctx, 'Earth', cx, cy + 28, '#e5e7eb');
+
+    ctx.fillStyle = '#e5e7eb';
+    ctx.beginPath(); ctx.arc(moonNow[0], moonNow[1], 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9ca3af';
+    ctx.beginPath(); ctx.arc(moonNow[0] - 3, moonNow[1] - 2, 2, 0, Math.PI * 2); ctx.fill();
+    arrow(ctx, moonNow[0] + Math.cos((g.moonDeg + 90) * D2R) * 16,
+      moonNow[1] - Math.sin((g.moonDeg + 90) * D2R) * 16, g.moonDeg + 90, 7, '#e5e7eb');
+    label(ctx, 'Moon', moonNow[0], moonNow[1] + 24, '#e5e7eb');
+
+    ctx.strokeStyle = '#d1d5db'; ctx.setLineDash(DASH_33);
+    ctx.beginPath(); ctx.arc(moonArr[0], moonArr[1], 6, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash(DASH_NONE);
+    if (g.fuelShort) {
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(shipEnd[0], shipEnd[1], 7, 0, Math.PI * 2); ctx.stroke();
+      label(ctx, 'turnaround ' + Math.round(g.reachableApoKm).toLocaleString() + ' km', shipEnd[0], shipEnd[1] - 14, '#ef4444');
+      label(ctx, '✕ ' + g.verdict, shipEnd[0], shipEnd[1] + 24, '#ef4444');
+    } else if (g.intercept) label(ctx, '✓ ' + g.verdict, shipEnd[0], shipEnd[1] + tR + 30, '#34d399');
+    else {
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(shipEnd[0] - 7, shipEnd[1] - 7); ctx.lineTo(shipEnd[0] + 7, shipEnd[1] + 7);
+      ctx.moveTo(shipEnd[0] + 7, shipEnd[1] - 7); ctx.lineTo(shipEnd[0] - 7, shipEnd[1] + 7);
+      ctx.stroke();
+      label(ctx, '✕ ' + g.verdict, shipEnd[0], shipEnd[1] + 24, '#ef4444');
+    }
+
+    if (g.ship) {
+      var sd = ptInto(_shipPt, cx, cy, R * g.ship.frac, g.ship.deg);
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath(); ctx.arc(sd[0], sd[1], 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(sd[0], sd[1], 8, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    var bx = 8, by = h - 86, bw = Math.min(150, w * 0.42), bh = 78;
+    ctx.fillStyle = 'rgba(10,16,32,.92)'; ctx.strokeStyle = 'rgba(147,197,253,.5)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 8); else ctx.rect(bx, by, bw, bh);
+    ctx.fill(); ctx.stroke();
+    var vx = bx + 18, vy = by + bh - 16, L = bw - 34;
+    var ang = Math.min(g.planeDeg, 89) * D2R;
+    if (Math.sin(ang) * L > bh - 34) L = (bh - 34) / Math.sin(ang);
+    var moonEnd = _moonEndPt; moonEnd[0] = vx + (bw - 34); moonEnd[1] = vy;
+    var shipLineEnd = _shipLineEndPt;
+    shipLineEnd[0] = vx + L * Math.cos(ang); shipLineEnd[1] = vy - L * Math.sin(ang);
+    ctx.fillStyle = g.intercept ? 'rgba(52,211,153,.28)' : 'rgba(251,146,60,.32)';
+    ctx.beginPath(); ctx.moveTo(vx, vy);
+    ctx.arc(vx, vy, Math.min(L, bw - 34), 0, -ang, true);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(moonEnd[0], moonEnd[1]); ctx.stroke();
+    ctx.strokeStyle = accent;
+    ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(shipLineEnd[0], shipLineEnd[1]); ctx.stroke();
+    ctx.fillStyle = '#60a5fa';
+    ctx.beginPath(); ctx.arc(vx, vy, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(shipLineEnd[0], shipLineEnd[1], 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.font = 'bold 13px system-ui,sans-serif';
+    label(ctx, (Number.isFinite(g.planeDeg) ? g.planeDeg : 180).toFixed(1) + '°', vx + 30, vy - 8, accent, 'left');
+    ctx.font = '10px system-ui,sans-serif';
+
+    return g;
+  }
+
+
+  return {
+    GUIDANCE_ESTIMATE_DAYS: GUIDANCE_ESTIMATE_DAYS,
+    GUIDANCE_ESTIMATE_RANGE_DAYS: GUIDANCE_ESTIMATE_RANGE_DAYS,
+    MISSION_ESTIMATE_RANGE_DAYS: MISSION_ESTIMATE_RANGE_DAYS,
+    projectNorthPole: projectNorthPole,
+    screenAngleDeg: screenAngleDeg,
+    norm360: norm360,
+    planeChangeDvMps: planeChangeDvMps,
+    parkingSpeedMps: parkingSpeedMps,
+    geometry: geometry,
+    draw: draw,
+    schematicFrac: schematicFrac,
+    reachableApoKm: reachableApoKm,
+    liveGeometry: liveGeometry,
+    plannerVerdict: plannerVerdict, remainingRequiredMps: remainingRequiredMps,
+    drawLive: drawLive
+  };
+});

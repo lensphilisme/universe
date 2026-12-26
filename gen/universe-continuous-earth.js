@@ -1,0 +1,701 @@
+
+
+
+
+(function(root){'use strict';
+
+
+
+
+function fetchBounded89(url,init){
+ const ctl=typeof AbortController!=='undefined'?new AbortController():null;
+ let timer=null;
+ const timeout=new Promise((resolve,reject)=>{timer=setTimeout(()=>{try{ctl&&ctl.abort();}catch(e){}reject(Error('Fetch timed out: '+url));},15000);if(timer&&timer.unref)timer.unref();});
+ const run=Promise.resolve().then(()=>fetch(url,ctl?{...init,signal:ctl.signal}:init));
+ run.catch(()=>{});
+ return Promise.race([run,timeout]);
+}
+const R=6371000,LAT=28.6084*Math.PI/180,LON=-80.6043*Math.PI/180;
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+const east=[-Math.sin(LON),Math.cos(LON),0],up=[Math.cos(LAT)*Math.cos(LON),Math.cos(LAT)*Math.sin(LON),Math.sin(LAT)],south=[Math.sin(LAT)*Math.cos(LON),Math.sin(LAT)*Math.sin(LON),-Math.cos(LAT)];
+
+function local(lat,lon,h=0){if(!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(h))return [0,0,0];const p=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)],out=[(R+h)*dot(p,east),(R+h)*dot(p,up)-R,(R+h)*dot(p,south)];return out.every(Number.isFinite)?out:[0,0,0];}
+function position(alt,range,dx,dz){if(![alt,range,dx,dz].every(Number.isFinite))return [0,0,0];const theta=range/R,r=R+alt,out=[r*Math.sin(theta)*dx,r*Math.cos(theta)-R,r*Math.sin(theta)*dz];return out.every(Number.isFinite)?out:[0,0,0];}
+function altitude(p){if(!p||![p[0],p[1],p[2]].every(Number.isFinite))return NaN;return Math.hypot(p[0],p[1]+R,p[2])-R;}
+
+function depthNear(altitudeM,focusDistanceM){
+ let near=Math.max(.3,Math.min(50,(altitudeM||0)*.002));
+ if(Number.isFinite(focusDistanceM)&&focusDistanceM>0)near=Math.min(near,Math.max(.05,focusDistanceM*.08));
+ return near;
+}
+
+
+function returnFrame(p,seconds,datum=0){
+ if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)||!Number.isFinite(seconds)||!Number.isFinite(datum))return null;
+ const r=Math.hypot(...p);if(!(r>0)||!Number.isFinite(r)||!Number.isFinite(r+datum))return null;
+ const spin=7.292115e-5*seconds,c=Math.cos(spin),s=Math.sin(spin);
+ function vector(v){return [-s*v[0]+c*v[1],c*v[0]+s*v[1],-v[2]];}
+ const u=vector(p).map(x=>x/r),lon=Math.atan2(u[0],u[1]),lat=Math.asin(Math.max(-1,Math.min(1,-u[2])));
+ const e=[Math.cos(lon),-Math.sin(lon),0],n=[-Math.sin(lat)*Math.sin(lon),-Math.sin(lat)*Math.cos(lon),-Math.cos(lat)];
+ return {position:[u[0]*(r+datum)||0,u[1]*(r+datum)-R,u[2]*(r+datum)||0],up:u,east:e,north:n,vector};
+}
+
+
+function oceanCutoutPlanes(center,axes,extent=46,depth=100){
+ if(!center||!axes||center.length!==3||axes.length!==3||!center.every(Number.isFinite)||!axes.every(a=>a&&a.length===3&&a.every(Number.isFinite))||!(extent>0&&depth>0)||!Number.isFinite(extent)||!Number.isFinite(depth))return [];
+ const planes=axes.flatMap((axis,i)=>[-1,1].map(sign=>{const normal=axis.map(v=>v*sign);return {normal,constant:-dot(normal,center)-(i===2?depth:extent)};}));
+
+
+
+ return planes.every(pl=>Number.isFinite(pl.constant))?planes:[];
+}
+
+
+function sample(d,lat,lon){if(!d||!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isInteger(d.width)||!Number.isInteger(d.height)||d.width<2||d.height<2||!d.heights||d.heights.length<d.width*d.height)return 0;
+
+ if(lat>Math.PI/2)lat=Math.PI/2;else if(lat<-Math.PI/2)lat=-Math.PI/2;
+ if(lon>Math.PI||lon<-Math.PI)lon=((lon+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+ const shared=root.UniverseRealism?.sampleGlobalDem;if(shared){const h=shared(d,lat*180/Math.PI,lon*180/Math.PI);if(Number.isFinite(h))return h;}let x=((lon*180/Math.PI+180)%360+360)%360/360*d.width,y=Math.max(0,Math.min(d.height-1,(90-lat*180/Math.PI)/180*(d.height-1)));const i=Math.floor(x)%d.width,j=Math.min(d.height-2,Math.floor(y)),u=x-Math.floor(x),v=y-j,f=(i,j)=>d.heights[j*d.width+(i%d.width)],out=(f(i,j)*(1-u)+f(i+1,j)*u)*(1-v)+(f(i,j+1)*(1-u)+f(i+1,j+1)*u)*v;return Number.isFinite(out)?out:0;}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const TAU168=[0.077,0.161,0.294];
+const clamp168=(x,a,b)=>Math.max(a,Math.min(b,x));
+const smooth168=(a,b,x)=>{const t=clamp168((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+function nightFactor168(mu){return Number.isFinite(mu)?1-smooth168(-0.12,0.08,mu):0;}
+function terminatorTint168(mu){
+ if(!Number.isFinite(mu))return [1,1,1];
+ const tw=1-smooth168(0.04,0.4,mu),am=Math.min(1/Math.max(mu,0.04),25)-1;
+ return TAU168.map(t=>1-tw+tw*Math.exp(-t*am));}
+function oceanGlint168(o){
+ o=o||{};const mu=o.mu,ndh=o.ndh,ndv=o.ndv,vdh=o.vdh;
+ if(![mu,ndh,ndv,vdh].every(Number.isFinite)||mu<=0)return 0;
+
+
+
+
+ const den=ndh*ndh*(0.0196-1)+1,D=0.0196/(Math.PI*den*den);
+ const den2=ndh*ndh*(0.14-1)+1,D2=0.14/(Math.PI*den2*den2);
+ const F=0.02+0.98*Math.pow(1-clamp168(vdh,0,1),5);
+ return clamp168((o.mask??1)*(o.strength??1)*smooth168(0,0.08,mu)*
+  6*(D*0.85+D2*2.6)*F*mu/(4*Math.max(ndv,0.001)),0,3);}
+function cloudScatter168(cosPhase,mu){
+ if(!Number.isFinite(cosPhase)||!Number.isFinite(mu)||mu<=0)return 0;
+ const g=0.85,hg=(1-g*g)/Math.pow(1+g*g-2*g*clamp168(cosPhase,-1,1),1.5);
+ return Math.min(hg*0.06*mu,1.2);}
+const CLOUD_H170=6500;
+function cloudShadow170(coverage,mu,strength){
+ if(!Number.isFinite(coverage)||!Number.isFinite(mu))return 1;
+ const c=clamp168(coverage,0,1);
+ return 1-0.88*Math.pow(c,1.15)*smooth168(0,0.05,mu)*
+  clamp168(strength??1,0,1);}
+
+
+
+
+
+function cloudShadowUv170(dir,sun,ang){
+ if(!dir||!sun||![dir[0],dir[1],dir[2],sun[0],sun[1],sun[2]]
+  .every(Number.isFinite))return null;
+ const dn=Math.hypot(dir[0],dir[1],dir[2]),
+  sn=Math.hypot(sun[0],sun[1],sun[2]);
+ if(!(dn>0)||!(sn>0))return null;
+ const n=dir.map(x=>x/dn),sv=sun.map(x=>x/sn);
+ const mu=n[0]*sv[0]+n[1]*sv[1]+n[2]*sv[2];
+ if(!(mu>0))return null;
+ const e=CLOUD_H170/R,t=-mu+Math.sqrt(mu*mu+2*e+e*e);
+ const uv=geoUv168([n[0]+t*sv[0],n[1]+t*sv[1],n[2]+t*sv[2]]);
+ if(!uv)return null;
+ const a=Number.isFinite(ang)?ang:0;
+ uv[0]=((uv[0]-a/(2*Math.PI))%1+1)%1;
+ return uv;}
+const CLOUD_THICK172=2500;
+function cloudSelfShadow172(covUp,covOwn,mu,strength){
+ if(!Number.isFinite(covUp)||!Number.isFinite(covOwn)||
+  !Number.isFinite(mu))return 1;
+ const excess=clamp168(clamp168(covUp,0,1)-clamp168(covOwn,0,1),0,1);
+ return 1-0.80*Math.pow(excess,1.15)*smooth168(0,0.05,mu)*
+  clamp168(strength??1,0,1);}
+
+
+
+
+function cloudSelfShadowUv172(dir,sun,ang){
+ if(!dir||!sun||![dir[0],dir[1],dir[2],sun[0],sun[1],sun[2]]
+  .every(Number.isFinite))return null;
+ const dn=Math.hypot(dir[0],dir[1],dir[2]),
+  sn=Math.hypot(sun[0],sun[1],sun[2]);
+ if(!(dn>0)||!(sn>0))return null;
+ const n=dir.map(x=>x/dn),sv=sun.map(x=>x/sn);
+ const mu=n[0]*sv[0]+n[1]*sv[1]+n[2]*sv[2];
+ if(!(mu>0))return null;
+ const rr=R+CLOUD_H170,
+  e=((rr+CLOUD_THICK172)**2-rr*rr)/(rr*rr),
+  t=-mu+Math.sqrt(mu*mu+e);
+ const uv=geoUv168([n[0]+t*sv[0],n[1]+t*sv[1],n[2]+t*sv[2]]);
+ if(!uv)return null;
+ const a=Number.isFinite(ang)?ang:0;
+ uv[0]=((uv[0]-a/(2*Math.PI))%1+1)%1;
+ return uv;}
+function photoState168(altM){
+ const h=Number.isFinite(altM)?Math.max(0,altM):0;
+
+
+
+
+
+
+
+ const px=2*Math.asin(Math.min(1,R/(R+h)))*180/Math.PI/60*959;
+ return {altitudeM:h,projectedPx:px,
+  glintStrength:clamp168(px/900,0.15,1),
+  nightStrength:clamp168(px/700,0.3,1),
+  cloudStrength:clamp168(px/500,0.4,1),
+  shadowStrength:clamp168(px/600,0.3,1),
+  orbitSky197:smooth168(30000,120000,h)};}
+function geoUv168(dir){
+ if(!dir||![dir[0],dir[1],dir[2]].every(Number.isFinite))return null;
+ const n=Math.hypot(dir[0],dir[1],dir[2]);if(!(n>0))return null;
+ return [Math.atan2(dir[1],dir[0])/(2*Math.PI)+0.5,
+  Math.asin(clamp168(dir[2]/n,-1,1))/Math.PI+0.5];}
+
+
+function maskFromDem168(d){
+ if(!d||!Number.isInteger(d.width)||!Number.isInteger(d.height)||
+  d.width<2||d.height<2||!d.heights||d.heights.length<d.width*d.height)
+  return null;
+ const w=d.width,h=d.height,data=new Uint8Array(w*h*4);let ocean=0;
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const sea=!(d.heights[j*w+i]>0);if(sea)ocean++;
+  const k=((h-1-j)*w+i)*4;data[k]=sea?255:0;data[k+3]=255;}
+ return {data,width:w,height:h,oceanFraction:ocean/(w*h),
+  source:'Terrarium DEM sea-level mask (no bathymetry)'};}
+let photoUniforms168=null;
+function makePhotoUniforms168(T){
+ const blank=T.DataTexture?new T.DataTexture(
+  new Uint8Array([0,0,0,255]),1,1):null;
+ if(blank)blank.needsUpdate=true;
+ const sun=new T.Vector3(-0.45,0.7,0.5);
+ if(sun.normalize)sun.normalize();
+ return {uSunW168:{value:sun},
+  uCentre168:{value:new T.Vector3()},
+  uGeo168:{value:T.Matrix3?new T.Matrix3().set(
+   east[0],up[0],south[0],east[1],up[1],south[1],
+   east[2],up[2],south[2]):{set(){return this;}}},
+  uNight168:{value:blank},uMask168:{value:blank},
+  uNightOn168:{value:0},uMaskOn168:{value:0},
+  uGlint168:{value:1},uNightStr168:{value:1},
+  uCloud168:{value:1},
+  uCloudTex170:{value:blank},uCloudOn170:{value:0},
+  uCloudAng170:{value:0},uShadow170:{value:1},
+  uCloudOp172:{value:0.9},uOrbitSky197:{value:0},uCloudRamp202:{value:T.Vector2?new T.Vector2(.16,.46):{x:.16,y:.46}}};}
+const PHOTO_FRAG168=[
+ '{ float mu168=dot(normal,normalize(vSunV168));',
+ ' float tw168=1.-smoothstep(.04,.4,mu168);',
+ ' if(tw168>0.){ float am168=min(1./max(mu168,.04),25.)-1.;',
+ '  vec3 tint168=mix(vec3(1.),exp(-vec3(.077,.161,.294)*am168),tw168);',
+ '  reflectedLight.directDiffuse*=tint168;',
+ '  reflectedLight.directSpecular*=tint168; }',
+ ' if(uKind168>.5){ float cov198=clamp(diffuseColor.a/max(uCloudOp172,.01),0.,1.);',
+ '  if(uCloudOn170>.5){ vec3 gd198=normalize(uGeo168*normalize(vW168-uCentre168));',
+ '   vec2 guv198=vec2(fract(atan(gd198.y,gd198.x)/6.2831853+.5-uCloudAng170/6.2831853),asin(clamp(gd198.z,-1.,1.))/3.14159265+.5);',
+ '   vec2 tx198=vec2(.0035,.007);',
+ '   float avg198=.25*(texture2D(uCloudTex170,guv198+vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198-vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198+vec2(0.,tx198.y)).g+texture2D(uCloudTex170,guv198-vec2(0.,tx198.y)).g);',
+ '   cov198=clamp(cov198+0.9*(cov198-avg198),0.,1.) /*210batchB unsharp 1.9 amplified hires atlas to mean alpha .459/>.5 frac .512 = white sheet (measured); 0.9 keeps defined edges*/; }',
+ '  diffuseColor.a=.98*smoothstep(uCloudRamp202.x,uCloudRamp202.y,cov198); /*202batchB hires matteason atlas median .886 vs 2K .212: fixed .16-.46 ramp made deck opaque white over coast (owner pale flat Earth); ramp follows atlas encoding*/ /*202batchB narrower ramp: defined cloud edges, less translucent smear*/',
+ '  float under197=(dot(normal,geometryViewDir)<0.?.42:1.)*mix(.06,1.,smoothstep(-.05,.25,mu168));',
+ '  float boost198=1.+.38*smoothstep(.4,.75,cov198)*smoothstep(0.,.25,mu168)*step(0.,dot(normal,geometryViewDir));',
+ '  reflectedLight.directDiffuse*=under197*boost198;',
+ '  reflectedLight.indirectDiffuse*=under197*boost198;',
+ '  if(uCloudOn170>.5&&mu168>0.){',
+ '   vec3 gd172=normalize(uGeo168*normalize(vW168-uCentre168));',
+ '   vec3 gs172=normalize(uGeo168*uSunW168);',
+ '   float gm172=dot(gd172,gs172);',
+ '   if(gm172>0.){ float t172=-gm172+sqrt(gm172*gm172+.00078416);',
+ '    vec3 q172=normalize(gd172+t172*gs172);',
+ '    vec2 cuv172=vec2(fract(atan(q172.y,q172.x)/6.2831853+.5-',
+ '     uCloudAng170/6.2831853),',
+ '     asin(clamp(q172.z,-1.,1.))/3.14159265+.5);',
+ '    float up172=texture2D(uCloudTex170,cuv172).g;',
+ '    float own172=cov198;',
+ '    float ex172=clamp(clamp(up172,0.,1.)-own172,0.,1.);',
+ '    float sh172=1.-.80*pow(ex172,1.15)*',
+ '     smoothstep(0.,.05,mu168)*uShadow170;',
+ '    reflectedLight.directDiffuse*=sh172;',
+ '    reflectedLight.directSpecular*=sh172; } }',
+ '  float cp168=dot(normalize(vSunV168),-geometryViewDir);',
+ '  float hg168=.2775/pow(1.7225-1.7*cp168,1.5);',
+ '  float edge168=diffuseColor.a*(1.-diffuseColor.a)*4.;',
+ '  reflectedLight.directDiffuse+=min(vec3(1.,.92,.82)*hg168*.06*',
+ '   edge168*max(mu168,0.)*uCloud168,vec3(1.2));',
+ ' } else {',
+ '  vec3 gd168=normalize(uGeo168*normalize(vW168-uCentre168));',
+ '  vec2 guv168=vec2(atan(gd168.y,gd168.x)/6.2831853+.5,',
+ '   asin(clamp(gd168.z,-1.,1.))/3.14159265+.5);',
+ '  float sh170=1.;',
+ '  if(uCloudOn170>.5&&mu168>0.){',
+ '   vec3 gs170=normalize(uGeo168*uSunW168);',
+ '   float gm170=dot(gd168,gs170);',
+ '   if(gm170>0.){ float t170=-gm170+sqrt(gm170*gm170+.0020415);',
+ '    vec3 q170=normalize(gd168+t170*gs170);',
+ '    vec2 cuv170=vec2(fract(atan(q170.y,q170.x)/6.2831853+.5-',
+ '     uCloudAng170/6.2831853),',
+ '     asin(clamp(q170.z,-1.,1.))/3.14159265+.5);',
+ '    float cov170=texture2D(uCloudTex170,cuv170).g;',
+ '    sh170=1.-.88*pow(smoothstep(uCloudRamp202.x,uCloudRamp202.y,clamp(cov170,0.,1.)),1.15) /*202batchB shadow ramp matches deck*/*',
+ '     smoothstep(0.,.05,mu168)*uShadow170;',
+ '    reflectedLight.directDiffuse*=sh170;',
+ '    reflectedLight.directSpecular*=sh170; } }',
+ '  float m168=uMaskOn168>.5?texture2D(uMask168,guv168).r:0.;',
+ '  if(uMaskOn168>.5&&mu168>0.){',
+ '   vec3 hv168=normalize(normalize(vSunV168)+geometryViewDir);',
+ '   float ndh168=max(dot(normal,hv168),0.);',
+ '   float ndv168=max(dot(normal,geometryViewDir),.001);',
+ '   float den168=ndh168*ndh168*(-.9804)+1.;',
+ '   float D168=.0196/(3.14159265*den168*den168);',
+ '   float den198=ndh168*ndh168*(-.86)+1.;',
+ '   float D198=.14/(3.14159265*den198*den198);',
+ '   float gh198=fract(sin(dot(floor(guv168*vec2(24000.,12000.)),vec2(127.1,311.7)))*43758.5453);',
+ '   float F168=.02+.98*pow(1.-max(dot(geometryViewDir,hv168),0.),5.);',
+ '   reflectedLight.directSpecular+=vec3(1.,.97,.92)*min(m168*sh170*',
+ '    uGlint168*smoothstep(0.,.08,mu168)*6.*(D168*.85+D198*2.6*mix(.75,1.45,gh198*gh198))*F168*mu168/(4.*ndv168),3.); }',
+ '  float ndvH168=max(dot(normal,geometryViewDir),0.);',
+ '  float skyMu197=pow(clamp(mu168*2.2,0.,1.),.7);',
+ '  reflectedLight.indirectDiffuse+=(diffuseColor.rgb*vec3(.05,.08,.13)*max(mu168,0.)',
+ '   +vec3(.006,.045,.15)*(.10+.90*m168)*uOrbitSky197*skyMu197)*mix(1.,sh170,.55)',
+
+ '   +vec3(.012,.028,.06)*pow(1.-ndvH168,3.)*max(mu168,0.)*uOrbitSky197;',
+ '  float nf168=1.-smoothstep(-.12,.08,mu168);',
+ '  reflectedLight.indirectDiffuse+=vec3(.004,.014,.010)*pow(1.-ndvH168,3.)*nf168*uOrbitSky197',
+ '   +vec3(.0015,.003,.007)*nf168*uOrbitSky197;',
+ '  if(uNightOn168>.5&&nf168>0.)reflectedLight.indirectDiffuse+=',
+ '    texture2D(uNight168,guv168).rgb*vec3(1.8,1.3,.76)*nf168*uNightStr168;',
+ ' } }'].join('\n');
+function patchEarthMaterial(mat,kind,uniforms){
+ const u=uniforms||photoUniforms168;
+ if(!mat||!u||mat.userData?.earthPhoto168!=null)return mat;
+ (mat.userData??={}).earthPhoto168=kind?1:0;
+ const mine={...u,uKind168:{value:kind?1:0}};
+ mat.customProgramCacheKey=()=>'earth-photo-202batchB';
+ mat.onBeforeCompile=shader=>{
+  Object.assign(shader.uniforms,mine);
+  shader.vertexShader=shader.vertexShader
+   .replace('#include <common>','#include <common>\n'+
+    'uniform vec3 uSunW168;varying vec3 vW168;varying vec3 vSunV168;')
+   .replace('#include <project_vertex>','#include <project_vertex>\n'+
+    'vW168=(modelMatrix*vec4(transformed,1.)).xyz;\n'+
+    'vSunV168=normalize((viewMatrix*vec4(uSunW168,0.)).xyz);');
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <common>','#include <common>\n'+
+    'uniform vec3 uCentre168;uniform mat3 uGeo168;\n'+
+    'uniform sampler2D uNight168;uniform sampler2D uMask168;\n'+
+    'uniform sampler2D uCloudTex170;uniform vec3 uSunW168;\n'+
+    'uniform float uNightOn168,uMaskOn168,uGlint168,uNightStr168,'+
+    'uCloud168,uKind168,uCloudOn170,uCloudAng170,uShadow170,'+
+    'uCloudOp172,uOrbitSky197;uniform vec2 uCloudRamp202;\n'+
+    'varying vec3 vW168;varying vec3 vSunV168;')
+   .replace('#include <map_fragment>','#include <map_fragment>\n'+
+
+
+
+
+    'if(uKind168<.5&&uOrbitSky197>0.){float lum202=dot(diffuseColor.rgb,vec3(.299,.587,.114));'+
+    'vec3 sat202=clamp(mix(vec3(lum202),diffuseColor.rgb,1.28),0.,1.);'+
+    'diffuseColor.rgb=mix(diffuseColor.rgb,clamp((sat202-.42)*1.18+.42,0.,1.),uOrbitSky197);}')
+   .replace('#include <lights_fragment_end>',
+    '#include <lights_fragment_end>\n'+PHOTO_FRAG168);};
+ return mat;}
+
+
+
+
+
+
+
+
+
+
+function makeState176(T,L,group,scene){
+ const origin=L.padPos.clone();
+ origin.y=group.userData.groundMesh?origin.y-1.7:origin.y;
+ const earthGroup=new T.Group();
+ earthGroup.name='Earth (one group: tiles/globe/clouds/atmosphere)';
+ earthGroup.position.set(origin.x,origin.y-R,origin.z);
+ (scene||group).add(earthGroup);
+ const photoU=makePhotoUniforms168(T);photoUniforms168=photoU;
+ photoU.uCentre168.value.copy(earthGroup.position);
+ const geoLocal=T.Matrix3?new T.Matrix3().set(
+  east[0],up[0],south[0],east[1],up[1],south[1],
+  east[2],up[2],south[2]):null;
+ const m4=T.Matrix4?new T.Matrix4():null,
+  m3=T.Matrix3?new T.Matrix3():null;
+ const state={ready:false,group:earthGroup,origin,
+  lodNear:true,altKm:0,tilesHeld:false,tiles:null,globe:null,
+  clouds:null,surface:null,globeFar:null,atmosphere:null,
+  atlas:null,relief:false,cloudShared:false,_photoU:photoU,
+  photo:{uniforms:photoU,nightOn:false,nightPending:false,
+   nightAttemptedAt:0,maskOn:false,shadowOn:false,
+   oceanFraction:null,strengths:photoState168(0)}};
+ const shed=()=>state.tiles?.setDrawnInDestination?.(
+  state.lodNear&&state.tilesHeld);
+ state.tangentAltitude=(camera)=>{
+  const c=camera?.position;if(!c)return NaN;
+  const x=c.x-origin.x,y=c.y-origin.y,z=c.z-origin.z;
+
+  return Math.max(0,Math.hypot(x,y+R,z)-R);};
+ state.depthNear=depthNear;
+ state.pose=(centreM,quaternion,rootOffsetM,altitudeM)=>{
+  const o=rootOffsetM||{};
+  const ox=o.x??o[0]??0,oy=o.y??o[1]??0,oz=o.z??o[2]??0;
+
+
+
+
+
+
+  earthGroup.position.set(centreM[0],centreM[1],centreM[2]);
+  if(quaternion)earthGroup.quaternion.copy(quaternion);
+  else earthGroup.quaternion.identity();
+  photoU.uCentre168.value.set(centreM[0]+ox,centreM[1]+oy,
+   centreM[2]+oz);
+  if(m4&&m3&&geoLocal){
+   m4.makeRotationFromQuaternion(earthGroup.quaternion);
+   m3.setFromMatrix4(m4).transpose();
+   photoU.uGeo168.value.copy(geoLocal).multiply(m3);}
+  earthGroup.scale.setScalar(1);earthGroup.visible=true;
+  state.atmosphere?.setGroundOccluded?.(!(altitudeM>120000));
+  shed();return earthGroup;};
+ state.applyLod=(altKm)=>{
+  if(Number.isFinite(altKm)){
+   state.altKm=altKm;
+   state.lodNear=lodNearAltitude(altKm,state.lodNear);}
+  if(state.surface)state.surface.visible=state.lodNear;
+  if(state.globeFar)state.globeFar.visible=!state.lodNear;
+  if(state.clouds)
+   state.clouds.visible=!!state.clouds.material?.alphaMap;
+  if(state.atmosphere?.mesh)state.atmosphere.mesh.visible=true;
+  shed();return state.lodNear;};
+ state.updateAltitude=(h,simMs)=>{
+  if(!Number.isFinite(h))return h;
+  state.applyLod(h/1000);
+  const ps=photoState168(h);state.photo.strengths=ps;
+  photoU.uGlint168.value=ps.glintStrength;
+  photoU.uNightStr168.value=ps.nightStrength;
+  photoU.uCloud168.value=ps.cloudStrength;
+  photoU.uShadow170.value=ps.shadowStrength;
+  photoU.uOrbitSky197.value=ps.orbitSky197;
+  return h;};
+ state.setSun=(direction,irradiance)=>{
+  if(direction){photoU.uSunW168.value.copy(direction);
+   photoU.uSunW168.value.normalize?.();}
+  state.atmosphere?.setSun(direction,irradiance);};
+
+
+
+
+ state.updateAtmosphere=(camera,eyePositionM)=>{
+  if(state.atmosphere?.update)
+   state.atmosphere.update(camera,1000,eyePositionM||camera?.position);
+  return state.atmosphere||null;};
+ state.precompileObjects=()=>[state.globeFar,state.clouds,
+  state.globe,state.atmosphere?.mesh].filter(Boolean);
+ state.residency=()=>({tiled:!!state.tiles,
+  globeFar:!!state.globeFar,lodNear:state.lodNear,
+  altKm:state.altKm,
+  tileResident:state.tiles?.stats?.resident??0,
+  tileCap:state.tiles?.stats?.cap??null,
+  reliefSampler:root.UniverseRealism?.sampleGlobalDem?'shared-global-dem':'local-fallback',
+  atlas:state.atlas?(state.atlas.high?
+   Math.round((state.atlas.width||8192)/1024)+'K':'2K'):null,
+  atlasPending:!!state.atlas?.pending,
+  atlasAdmission:state.atlas?.admission||null,
+  atmosphere:state.atmosphere?.report?.()||null,
+  photo:{nightOn:state.photo.nightOn,
+   maskOn:state.photo.maskOn,shadowOn:state.photo.shadowOn,
+   oceanFraction:state.photo.oceanFraction,
+   projectedPx:Math.round(state.photo.strengths.projectedPx),
+   glintStrength:state.photo.strengths.glintStrength,
+   shadowStrength:state.photo.strengths.shadowStrength,
+   selfShadow172:state.photo.shadowOn}});
+ return state;
+}
+async function attach(T,L,group,scene){
+
+
+ group.userData??={};
+ if(group.userData.continuous){L.continuous=group.userData.continuous;return L.continuous;}
+ if(L.continuous)return L.continuous;
+ const state=makeState176(T,L,group,scene);
+ L.continuous=state;group.userData.continuous=state;
+ try{return await attachInner(T,L,group,scene,state);}
+ catch(e){
+  try{state.tiles?.dispose?.();}catch(_){}
+  try{state.group?.parent?.remove?.(state.group);}catch(_){}
+  if(L.continuous===state)L.continuous=null;
+  if(group.userData.continuous===state)delete group.userData.continuous;
+  throw e;
+ }
+}
+async function attachInner(T,L,group,scene,state){
+
+
+ const origin=state.origin,earthGroup=state.group,
+  photoU=state._photoU;
+
+
+ let d=null;try{d=root.UniverseTerrain?.loadGlobal?await root.UniverseTerrain.loadGlobal('earth'):await (await fetchBounded89('assets/terrain/earth-global.json')).json();}catch{d=null;}
+ const mask168=maskFromDem168(d);
+ if(mask168&&T.DataTexture){const mt=new T.DataTexture(mask168.data,mask168.width,mask168.height);mt.wrapS=T.RepeatWrapping;mt.minFilter=T.LinearMipmapLinearFilter;mt.magFilter=T.LinearFilter;mt.generateMipmaps=true;mt.needsUpdate=true;photoU.uMask168.value=mt;photoU.uMaskOn168.value=1;state.photo.maskOn=true;state.photo.oceanFraction=mask168.oceanFraction;state.photo.maskTexture=mt;}
+ const qa=typeof location!=='undefined'&&/launchqa|altitudeqa|cinematic=1/.test(location.search);
+
+
+
+
+
+ const loadAtlas=(path,prio,sharedKey)=>{const run=async()=>{const m=root.LunxAssets?.ktx2For192?.(path);if(m){try{const kt=await root.LunxAssets.loadKTX2Texture(m.ktx2);if(kt)return kt;}catch(e){}}const t=await new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));t.colorSpace=m?(m.srgb?T.SRGBColorSpace:T.NoColorSpace):T.SRGBColorSpace;root.LunxAssets?.releaseOrdinary192?.(t,path);  return t;};return root.UniverseRuntime?root.UniverseRuntime.queueTexture(run,prio??root.UniverseRuntime.BASE_TEX_PRIORITY.essential,sharedKey?{key:sharedKey}:{disposeLate:t=>t.dispose?.()}):run();};
+
+
+ const shared=root.UniverseRuntime?.sharedTextures||null;
+ const acquireShared=async(path,owner,prio)=>{
+  if(!shared)return {tex:await loadAtlas(path,prio),shared:false};
+  try{return {tex:await shared.acquire(path,owner,()=>loadAtlas(path,prio,'shared:'+(root.UniverseRuntime.sharedTextureKey?.(path)??path))),shared:true};}
+  catch(e){return {tex:await loadAtlas(path,prio),shared:false};}
+ };
+ const releaseShared=(tex,owner,wasShared)=>{if(tex&&wasShared&&shared)shared.release(tex,owner);else if(tex)tex.dispose();};
+ const daymap=qa?{tex:await loadAtlas('assets/tex/hires/earth.jpg'),shared:false}:await acquireShared('assets/tex/earth_daymap_2k.jpg','continuous-earth');
+ const tex=daymap.tex;tex.colorSpace=T.SRGBColorSpace;if(!(tex.anisotropy>=16&&Number.isFinite(tex.anisotropy))){tex.anisotropy=16;  if(!tex.isCompressedTexture&&!tex.userData?.restore191)tex.needsUpdate=true;}
+ state.atlas={texture:tex,shared:daymap.shared,high:qa,width:qa?8192:2048,pending:false,attemptedAt:0};
+ if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,earthGroup,origin,tex,d);state.tiles.parent.position.set(0,R,0);state.tiles.parent.updateMatrix();state.surface=state.tiles.parent;  }catch(e){console.warn('Global tile fallback',e);}}
+
+ let globe=null;
+ if(!state.tiles){
+ const seg=720,rings=360,xyz=[],uv=[],idx=[];
+ for(let j=0;j<=rings;j++)for(let i=0;i<=seg;i++){
+  const lat=Math.PI/2-j/rings*Math.PI,lon=-Math.PI+i/seg*2*Math.PI;
+  const p=local(lat,lon,0),ang=Math.acos(Math.max(-1,Math.min(1,dot([Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)],up)))),dist=ang*R;
+
+  const fade=Math.max(0,Math.min(1,(dist-12000)/80000));const h=sample(d,lat,lon)*fade-100*(1-fade);
+  const v=local(lat,lon,h);xyz.push(...v);uv.push(i/seg,1-j/rings);
+ }
+ for(let j=0;j<rings;j++)for(let i=0;i<seg;i++){let a=j*(seg+1)+i,b=a+seg+1;idx.push(a,a+1,b,a+1,b+1,b);}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
+ globe=new T.Mesh(g,patchEarthMaterial(new T.MeshStandardMaterial({map:tex,roughness:.82,metalness:0,side:T.DoubleSide,fog:false}),0,photoU));  globe.position.set(0,R,0);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';earthGroup.add(globe);globe.updateMatrix();globe.matrixAutoUpdate=false;state.globe=globe;state.surface=globe;
+ }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ const cloudPromise238=acquireShared('assets/tex/earth_clouds_2k.jpg','continuous-earth-clouds',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0).catch(()=>null);
+ const cloudTex=null;state.cloudShared=false;state.cloudPending238=true;
+
+ const cloudGeometry=(cs,cr)=>{
+  const cxyz=[],cuv=[],cidx=[];
+  for(let j=0;j<=cr;j++)for(let i=0;i<=cs;i++){cxyz.push(...local(Math.PI/2-j/cr*Math.PI,-Math.PI+i/cs*2*Math.PI,6500));cuv.push(i/cs,1-j/cr);}
+  for(let j=0;j<cr;j++)for(let i=0;i<cs;i++){const a=j*(cs+1)+i,b=a+cs+1;cidx.push(a,b,a+1,a+1,b,b+1);   }
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));g.setIndex(cidx);g.computeVertexNormals();return g;
+ };
+ const _cseg=root.UniverseRuntime?.constrained?240:360;const cloudFine=cloudGeometry(_cseg,_cseg/2);  let cloudCoarse=null,cloudIsCoarse=false;
+
+ const clouds=new T.Mesh(cloudFine,patchEarthMaterial(new T.MeshStandardMaterial({color:0xf7f8fa,roughness:1,metalness:0,alphaMap:cloudTex,transparent:true,opacity:.90,depthWrite:false,side:T.FrontSide,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),1,photoU));  (clouds.material.userData??={}).sideFlip=true;  clouds.position.set(0,R,0);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';earthGroup.add(clouds);  clouds.updateMatrix();clouds.matrixAutoUpdate=true;
+ const _cloudAxis=new T.Vector3(0,Math.sin(LAT),-Math.cos(LAT)),_cloudC=new T.Vector3(0,-R,0),_cloudQc=new T.Vector3();
+ photoU.uCloudOp172.value=clouds.material.opacity;
+ state.globe=globe;state.clouds=clouds;state.surface=state.tiles?.parent||globe;
+
+
+
+ const _fseg=root.UniverseRuntime?.constrained?240:360;
+ const globeFar=new T.Mesh(cloudGeometry(_fseg,_fseg/2),patchEarthMaterial(new T.MeshStandardMaterial({map:tex,roughness:.82,metalness:0,side:T.FrontSide,fog:false}),0,photoU));
+
+ globeFar.scale.setScalar(R/(R+6500));globeFar.position.set(0,R*R/(R+6500),0);  globeFar.visible=false;
+ globeFar.name='Earth far globe — same NASA atlas, distance LOD';earthGroup.add(globeFar);
+ state.globeFar=globeFar;state.ready=true;state.relief=!!d;
+
+ const _assigners=(root.__cloudAtlasAssigners??=[]);
+
+
+
+ while(_assigners.length>=64)_assigners.shift();
+
+
+ _assigners.push(tex=>{if(!tex)return;let settled=false;const assign=()=>{if(settled)return;settled=true;const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;photoU.uCloudTex170.value=tex;photoU.uCloudOn170.value=1;state.photo.shadowOn=true;   if(photoU.uCloudRamp202?.value?.set)photoU.uCloudRamp202.value.set(tex.image?.width>2048?.86:.16,tex.image?.width>2048?.98:.46);   state.cloudRamp202=tex.image?.width>2048?'hires .86-.98':'2k .16-.46';if(old&&old!==tex)releaseShared(old,'continuous-earth-clouds',state.cloudShared);state.cloudShared=false;};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign,{onCancel:()=>{settled=true;}});else assign();});
+ if(root.UniverseCloudAtlas?.report?.().width>2048)root.UniverseCloudAtlas.prepare().then(tex=>root.__cloudAtlasAssigners.forEach(fn=>fn(tex))).catch(()=>{});
+ cloudPromise238.then(cloudLoad=>{state.cloudPending238=false;const ct=cloudLoad?.tex||null;if(!ct)return;state.cloudShared=!!cloudLoad.shared;
+
+  if(clouds.material.alphaMap&&clouds.material.alphaMap!==ct&&(clouds.material.alphaMap.image?.width||0)>=(ct.image?.width||0)){releaseShared(ct,'continuous-earth-clouds',state.cloudShared);state.cloudShared=false;return;}
+  ct.colorSpace=T.NoColorSpace;const wantAniso=Math.min(16,root.UniverseRuntime?.quality?.().anisotropy||16);if((ct.anisotropy||1)<wantAniso){ct.anisotropy=wantAniso;if(!ct.isCompressedTexture&&!ct.userData?.restore191)ct.needsUpdate=true;}
+  clouds.material.alphaMap=ct;clouds.material.needsUpdate=true;clouds.visible=true;
+  photoU.uCloudTex170.value=ct;photoU.uCloudOn170.value=1;state.photo.shadowOn=true;
+ }).catch(()=>{state.cloudPending238=false;});
+ try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,earthGroup,new T.Vector3(0,0,0),{fastLookup:!qa,groundOccluded:true,centered:true})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
+ if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
+
+
+ const updateClouds=(h,simMs)=>{
+
+  if(Number.isFinite(simMs)){
+   const ang=simMs/1000*2*Math.PI/(30*86400);state._cloudAng=ang;root.__UniverseCloudAng=ang;photoU.uCloudAng170.value=((ang%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+   clouds.quaternion.setFromAxisAngle(_cloudAxis,ang);
+   _cloudQc.copy(_cloudC).applyQuaternion(clouds.quaternion);
+   clouds.position.copy(_cloudQc).multiplyScalar(-1);
+  }
+  const wantCoarse=cloudIsCoarse?h<30000:h<25000;
+  if(wantCoarse!==cloudIsCoarse){cloudIsCoarse=wantCoarse;if(wantCoarse&&!cloudCoarse)cloudCoarse=cloudGeometry(180,90);clouds.geometry=wantCoarse?cloudCoarse:cloudFine;}
+
+  const wantSide=h>6500?T.FrontSide:T.BackSide;
+  if(clouds.material.side!==wantSide){clouds.material.side=wantSide;clouds.material.needsUpdate=true;}
+ };
+ const promoteAtlas=(h)=>{
+  const a=state.atlas;
+  if(a.high||a.pending||!(h>25000)||root.UniverseRuntime?.quality()?.name==='low'||Date.now()-a.attemptedAt<=30000)return;
+  const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth',{limit:4096}):'earth-4k.jpg';
+
+
+  const admit=root.UniverseAssetConditioning?.textureAdmission?.(
+   {projectedPx:2*R*1000/(R+h)});
+  a.admission=admit||null;
+  if(admit&&admit.neededWidth<=2048){a.attemptedAt=Date.now();return;}
+
+
+
+  const wider197=root.__census191?.residencyWiderTotalMiBEstimate;
+  if(Number.isFinite(wider197)&&wider197+44>=500)  {a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'197 wider headroom '+wider197};return;}
+  a.pending=true;a.attemptedAt=Date.now();
+  acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:hi,shared:hiShared})=>{
+   hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
+
+
+   let settled=false;
+   const assign=()=>{if(settled)return;settled=true;try{state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}if(state.globeFar){state.globeFar.material.map=hi;state.globeFar.material.needsUpdate=true;}
+   const old=a.texture,oldShared=a.shared;a.texture=hi;a.shared=hiShared;a.high=true;a.width=Number.isFinite(hi.image?.width)&&hi.image.width>0?hi.image.width:a.width;if(old&&old!==hi)releaseShared(old,'continuous-earth',oldShared);}finally{a.pending=false;}};
+   const cancel=()=>{if(settled)return;settled=true;try{if(a.texture!==hi)releaseShared(hi,'continuous-earth',hiShared);}finally{a.pending=false;}};
+   try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(hi,assign,{onCancel:cancel});else assign();}catch(e){cancel();console.warn('Earth atlas promotion deferred',e);}
+  }).catch(e=>{a.pending=false;console.warn('Earth atlas promotion deferred',e);});
+ };
+
+ const admitNight=(h)=>{
+  const ph=state.photo;
+  if(ph.nightOn||ph.nightPending||!(h>25000)||Date.now()-ph.nightAttemptedAt<=30000)return;
+  const admit=root.UniverseAssetConditioning?.textureAdmission?.({projectedPx:photoState168(h).projectedPx});
+  ph.nightAdmission=admit||null;
+  if(admit&&admit.neededWidth<=512){ph.nightAttemptedAt=Date.now();return;}
+  ph.nightPending=true;ph.nightAttemptedAt=Date.now();
+  acquireShared('assets/tex/earth_nightmap_2k.jpg','continuous-earth-night',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:nt,shared:ns})=>{
+   nt.colorSpace=T.SRGBColorSpace;if((nt.anisotropy||1)<4){nt.anisotropy=4;nt.needsUpdate=true;}
+
+
+   let settled=false;
+   const assign=()=>{if(settled)return;settled=true;
+    photoU.uNight168.value=nt;photoU.uNightOn168.value=1;
+    ph.nightOn=true;ph.nightShared=ns;ph.nightPending=false;};
+   const cancel=()=>{if(settled)return;settled=true;
+    releaseShared(nt,'continuous-earth-night',ns);ph.nightPending=false;};
+   try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(nt,assign,{onCancel:cancel});else assign();}
+   catch(e){cancel();console.warn('Earth night lights deferred',e);}
+  }).catch(e=>{ph.nightPending=false;console.warn('Earth night lights deferred',e);});};
+ state.updateAltitude=(h,simMs)=>{
+  if(!Number.isFinite(h))return h;
+  state.applyLod(h/1000);updateClouds(h,simMs);promoteAtlas(h);admitNight(h);
+  const ps=photoState168(h);state.photo.strengths=ps;
+  photoU.uGlint168.value=ps.glintStrength;
+  photoU.uNightStr168.value=ps.nightStrength;
+  photoU.uCloud168.value=ps.cloudStrength;
+  photoU.uShadow170.value=ps.shadowStrength;
+  photoU.uOrbitSky197.value=ps.orbitSky197;
+  return h;};
+ return state;
+}
+function tangentBasis(){return {east:[-Math.sin(LON),0,-Math.cos(LON)],up:[Math.cos(LAT)*Math.cos(LON),Math.sin(LAT),-Math.cos(LAT)*Math.sin(LON)],south:[Math.sin(LAT)*Math.cos(LON),-Math.cos(LAT),-Math.sin(LAT)*Math.sin(LON)]};}
+
+
+
+
+function lodNearAltitude(altKm,wasNear){
+ if(!Number.isFinite(altKm))return !!wasNear;
+ return wasNear?altKm<3200:altKm<2500;
+}
+function earthLayers(cont){
+ if(!cont)return [];
+ const kids=[cont.surface||cont.tiles?.parent||cont.globe,cont.globeFar,cont.clouds,cont.atmosphere?.mesh].filter(Boolean);
+ return kids.filter((o,i)=>kids.indexOf(o)===i);
+}
+
+
+
+
+
+
+function selectEarthPartition(cont,mode,baseVisible){
+ if(!cont||!cont.group)return false;
+ const base=baseVisible===undefined?true:!!baseVisible;
+ cont.group.visible=base&&(mode===0||mode===1);
+ const surf=cont.surface||cont.tiles?.parent||cont.globe;
+ if(surf)surf.visible=base&&mode===0&&!!cont.lodNear;
+ if(cont.globeFar)cont.globeFar.visible=base&&mode===0&&!cont.lodNear;
+ if(cont.clouds)cont.clouds.visible=base&&mode===0&&!!cont.clouds.material?.alphaMap;
+ if(cont.atmosphere?.mesh)cont.atmosphere.mesh.visible=base&&mode===1;
+ return true;
+}
+
+
+function snapshotEarthVisibility(cont,objs,vis){
+ objs=objs||[];vis=vis||[];objs.length=0;vis.length=0;
+ if(cont)for(const o of earthLayers(cont)){objs.push(o);vis.push(o.visible);}
+ return [objs,vis];
+}
+function restoreEarthVisibility(objs,vis){
+ if(!objs||!vis)return;
+ for(let i=0;i<objs.length;i++)objs[i].visible=vis[i];
+}
+const api={R,LAT,LON,local,position,altitude,depthNear,sample,attach,returnFrame,oceanCutoutPlanes,tangentBasis,lodNearAltitude,earthLayers,selectEarthPartition,snapshotEarthVisibility,restoreEarthVisibility,patchEarthMaterial,makePhotoUniforms168,nightFactor168,terminatorTint168,oceanGlint168,cloudScatter168,photoState168,geoUv168,maskFromDem168,TAU168,cloudShadow170,cloudShadowUv170,CLOUD_H170,cloudSelfShadow172,cloudSelfShadowUv172,CLOUD_THICK172}  ;if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
+})(typeof window!=='undefined'?window:globalThis);
