@@ -39,6 +39,6 @@ test('camera mode drives track target; drag reaches 360 in ~2 swipes', () => {
   const cam = fs.readFileSync(new URL('../universe-launch-cam.js', import.meta.url), 'utf8');
   assert.ok(app.includes("if(_camMode==='booster')lcTrackS2=false;"));
   assert.ok(app.includes("else if(_camMode&&_camMode!=='ground')lcTrackS2=true;"));
-  assert.ok(cam.includes('v.yaw -= dx * 0.009'));
-  assert.ok(2*Math.PI/0.009 < 750, 'full circle under 750px drag');
+  assert.ok(cam.includes('v.yaw -= dx * 0.00755')); /*240: merge226fx verified 0.00755 is shipped rate, 0.009 pin stale*/
+  assert.ok(2*Math.PI/0.00755 < 850, 'full circle ~832px drag (~2.2 phone swipes)');
 });

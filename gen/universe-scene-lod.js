@@ -748,9 +748,15 @@ function ancestors98(o,fn,stats){
 
 
 
+
+
+
+
+
           var tier = (flags.console ||
             /screen|display|console|lcd|monitor/i.test(o.name || '')) ? 0
-            : flags.seat ? 1 : 2;
+            : (flags.seat ||
+            /liner|window|glass|placard|ceiling|floor|deck|hatch|seat|backing_sector/i.test(o.name || '')) ? 1 : 2;
           addRecord(o, 'cabin', 0, false, tier); return;
         }
         if (fin?.bellExterior || fin?.kind === 'bell' || fin?.region === 'vacuum' || /nozzle|bell/i.test(o.name || '')) return;
@@ -1103,7 +1109,11 @@ function ancestors98(o,fn,stats){
         if (rec.kind === 'cabin') {
           hide = !cabinVisible;
 
-          showScore = 1e6 - (rec.cabinTier == null ? 2 : rec.cabinTier) * 1e4 + Math.min(rec.radius || 0, 10) * 100;
+
+
+
+          var _ct = rec.cabinTier == null ? 2 : rec.cabinTier;
+          showScore = 1e6 - (_ct >= 2 ? 2e4 : _ct * 100) + Math.min(rec.radius || 0, 10) * 1000;
           if (cabinVisible && constrained && (rec.cabinTier == null ? 2 : rec.cabinTier) > 0) {
 
 
@@ -1305,7 +1315,20 @@ function ancestors98(o,fn,stats){
         }
         var intervalOpen = nowMs - lastRevealAt >= govInterval;
         var revealCap = intervalOpen ? Math.min(revealBudget, govDraws) : 0;
-        var cabinCap = intervalOpen ? govCabin : 0;
+
+
+
+
+
+
+
+
+
+
+        var cabinIntervalOpen = cabinVisible && nowMs - lastRevealAt >= 100;
+        var cabinFloor = restoring227 ? 4 : governorTier === 'critical' ? 12 : 24;
+        var cabinCap = cabinIntervalOpen ? Math.max(govCabin, cabinFloor) : 0;
+        var cabinTriBudget = 150000, cabinBatchTris = 0;
         var merlinCap = intervalOpen ? govMerlin : 0;
         var siteCap = intervalOpen ? govSite : 0;
         var triCap = intervalOpen ? govTris : 0;
@@ -1322,7 +1345,7 @@ function ancestors98(o,fn,stats){
 
 
           revealCap = Math.min(revealCap, 1);
-          cabinCap = Math.min(cabinCap, 1);
+          cabinCap = cabinVisible ? Math.max(Math.min(cabinCap, 12), 0) : Math.min(cabinCap, 1);
           merlinCap = Math.min(merlinCap, 1);
           siteCap = Math.min(siteCap, 1);
           triCap = Math.min(triCap, 25000);
@@ -1344,6 +1367,7 @@ function ancestors98(o,fn,stats){
 
 
           if (revealed > 0 && (revealed & 3) === 0 && isFinite(revealTimeBudgetMs) &&
+              !(isCabin && cabinVisible && cabinRevealed < 12) &&
               nowFn() - batchStart227 > revealTimeBudgetMs) {
             pendingShowCount++;
             if (isCabin) cabinPendingCount++;
@@ -1351,10 +1375,11 @@ function ancestors98(o,fn,stats){
             if (isSite) sitePendingCount++;
             continue;
           }
-          if (revealed >= revealCap || (isCabin && cabinRevealed >= cabinCap) ||
+          if ((!isCabin && revealed >= revealCap) || (isCabin && cabinRevealed >= cabinCap) ||
               (isMerlin && merlinRevealed >= merlinCap) ||
               (isSite && siteRevealed >= siteCap) ||
-              (revealed > 0 && revealedTris + wtris > triCap) ||
+              (isCabin && cabinRevealed > 0 && cabinBatchTris + wtris > cabinTriBudget) ||
+              (!isCabin && revealed > 0 && revealedTris + wtris > triCap) ||
               (isMerlin && visibleMerlinTris + wtris > merlinTriCap &&
                !(visibleMerlinTris === 0 && bayPx >= 170)) ||
               (isCabin && (wrec.cabinTier == null ? 2 : wrec.cabinTier) > 0 &&
@@ -1372,7 +1397,7 @@ function ancestors98(o,fn,stats){
           hidden[wrec.kind]--;
           setHidden(wrec, false);
           revealed++; revealedTotal++; revealedTris += wtris;
-          if (isCabin) { cabinRevealed++; cabinRevealedTotal++; visibleCabinTris += wtris; }
+          if (isCabin) { cabinRevealed++; cabinRevealedTotal++; visibleCabinTris += wtris; cabinBatchTris += wtris; }
           if (isMerlin) { merlinRevealed++; merlinRevealedTotal++; visibleMerlinTris += wtris; }
           if (isSite) {siteRevealed++; visibleSiteTris+=wtris;} if(wrec.kind==='detail')visibleDetailTris+=wtris;
         }

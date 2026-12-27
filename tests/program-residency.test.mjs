@@ -80,7 +80,11 @@ test('destination prebuild ids: only chosen flight, Moon change prebuilds Moon',
   assert.match(app, /destinationPrebuildIds\(dest,\[\.\.\.destinationPrebuilt\]/);
   const onchange = app.slice(app.indexOf("lcBind('lcMissionDestination'"));
   const handler = onchange.slice(0, onchange.indexOf("lcBind('lcTargetAlt'"));
-  assert.doesNotMatch(handler, /prebuildDestinationAtPadIdle\(\)/, '153 pad destination choice does not prebuild duplicate destination');
+  /* 153: pad destination choice records intent only (no pad compile
+   * storm); destination build starts on SECO coast instead. */
+  assert.match(handler, /153 pad destination choice records intent only/);
+  assert.match(app, /if\(ev\.type==='seco'\)\{if\(typeof prebuildDestinationAtPadIdle==='function'\)prebuildDestinationAtPadIdle\(\);/,
+    'SECO coast starts destination prebuild');
 });
 
 test('warmup needed-only: speculative back-side variants skipped, baseline count evidence', () => {
@@ -103,7 +107,10 @@ test('warmup needed-only: speculative back-side variants skipped, baseline count
   const shaders = Array.from({ length: 7 }, (_, i) => obj(mat(i, i < 2)));
   const w = R.createShaderWarmup(renderer, {}, {}, [...plain, ...shaders], () => true);
   const rep = w.report();
-  assert.equal(rep.queued, 18, 'needed-only warmup 23 -> 18 queued variants');
+  /* fps219: alphaTest VALUE is a uniform (Three keys only
+   * alphaTest>0), so the 9 plain materials are 6 distinct
+   * programs, not 9: 6 + 7 front + 2 needed back = 15. */
+  assert.equal(rep.queued, 15, 'needed-only + honest key warmup 23 -> 15 queued variants');
   assert.equal(rep.backSideVariants, 2, 'only flame + fluid back sides');
   assert.equal(rep.speculativeSkipped, 5, '5 speculative variants never compiled');
   while (w.report().queued) w.pump();
@@ -129,9 +136,9 @@ test('destination compile: needed objects only, deduped keys, relief progress, b
 
 test('departure-ui staged sub-steps: hud, panel, controls separate frames', () => {
   const plan = A.handoffPlan({ mobile: true });
-  assert.deepEqual(plan.steps.slice(2), /* 158 gate-free plan */
+  assert.deepEqual(plan.steps.slice(2), /*240: plan is now activate-transfer, engage-chase, then UI sub-steps*/
     ['departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
-  const fn = app.slice(app.indexOf('function lcContinueDragon'),
+  const fn = app.slice(app.indexOf('function lcContinueDragon(st)'), /*240: skip @world stub comment naming it first*/
     app.indexOf('async function lcLoadWeatherPack'));
   const order = plan.steps.map((n) => fn.indexOf("name:'" + n + "'"));
   assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])),
@@ -139,7 +146,7 @@ test('departure-ui staged sub-steps: hud, panel, controls separate frames', () =
   assert.match(app, /programSample\('handoff:'\+step\.name\)/, 'watchdog/ledger sample between sub-steps');
 });
 
-test('pad-only materials release budgeted by distance, staged recompile on return (158)', () => {
+test('pad-only materials release budgeted at separation, staged recompile on return', () => {
   const window = {};
   vm.runInContext(read('lunx-model.js'), vm.createContext({ window, console, setTimeout }));
   const { createColdResourceManager } = window.LunxModel;
@@ -172,9 +179,12 @@ test('pad-only materials release budgeted by distance, staged recompile on retur
   r = mgr.update([]);
   assert.ok(r.materialsRestored <= 2, 'restore capped per window, no recompile storm');
   const lunx = read('lunx-model.js');
-  assert.match(lunx, /distanceResidency\(distanceM\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
-  assert.doesNotMatch(lunx, /releaseFarResidency|releaseLaunchResidency/);
+  /* 158: phase-named releaseFar/LaunchResidency replaced by
+   * distance-only residency, which enables budgeted material
+   * dispose; reset() gained component/capsule resets first. */
+  assert.match(lunx, /distanceResidency\(distanceM\)\{[\s\S]*?coldManager\.setDisposeMaterials\?\.\(true\)/);
   assert.match(lunx, /reset\(\)\{resetComponentRegistry\(\);resetFlownCapsule\(\);streamLoading\(false\);coldManager\.setDisposeMaterials\?\.\(false\)/);
+  assert.match(app, /queueDisposeBatch\(\[\.\.\.mats\]\)/, 'evicted surface materials dispose budgeted over frames (240: padEffectMaterialsQueued renamed into disposeSurfGroup)');
   assert.match(app, /effectWarmup\.enqueue\(L\.effectWarmupObjects,\{force:true\}\)/,
     'return-to-pad warmup re-enqueue recompiles staged');
 });

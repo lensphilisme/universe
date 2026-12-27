@@ -2381,7 +2381,7 @@ MOONS.forEach(function(mn,idx){if(isSimulationEntry()&&mn.n!=='Moon')return;
 
 
 
-  if(mn.n==='Moon'){moonShadowUniforms.uUmbraGlow.value.set(0.30,0.07,0.02);moonShadowUniforms.uOpposition.value=1.6;moonShadowUniforms.uRegolith173.value.set(0.30,1);moonShadowUniforms.uEarthshine173.value=0.008;}
+  if(mn.n==='Moon'){moonShadowUniforms.uUmbraGlow.value.set(0.30,0.07,0.02);moonShadowUniforms.uOpposition.value=0.55;moonShadowUniforms.uRegolith173.value.set(0.30,0.6);moonShadowUniforms.uEarthshine173.value=0.045;  }
   else if(mn.n!=='Titan'){moonShadowUniforms.uOpposition.value=0.6;moonShadowUniforms.uRegolith173.value.set(0.35,0.7);}  }
 
 
@@ -8462,7 +8462,7 @@ function renderDestinationFrame(){
  const partition=!!(typeof renderer.clearDepth==='function'&&(closePatches.length||capsuleVisible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)&&foreground.size);
  if(tf?.visualReport)tf.visualReport.depthPartition=partition?'near-ground depth pass':'single scene pass';
  try{
-  if(!partition){worldAmbient.intensity=.16+.39*Math.max(0,Math.min(1,(targetBody.radiusKm/view.rangeKm)**2))*(view.id==='earth'?1:.5);worldHemi.intensity=worldAmbient.intensity*.6;_renderDest197();trace.push('single-scene');}
+  if(!partition){worldAmbient.intensity=.30+.45*Math.max(0,Math.min(1,(targetBody.radiusKm/view.rangeKm)**2))*(view.id==='earth'?1:.5);worldHemi.intensity=worldAmbient.intensity*.75;  _renderDest197();trace.push('single-scene');}
   else{
    const savedObj=_destSavedObj,savedVis=_destSavedVis;savedObj.length=0;savedVis.length=0;for(const o of worldRoot.children){if(o.userData?.worldKind!=='destination'&&o.userData?.worldKind!=='rig')continue;savedObj.push(o);savedVis.push(o.visible);}  const background=worldScene.background,autoClear=renderer.autoClear,farPlane=worldCamera.far,nearPlane=worldCamera.near;
 
@@ -8475,7 +8475,7 @@ function renderDestinationFrame(){
    const earthAtmoVisible=!!(earthGroupReady()&&earthCont().group.visible&&earthCont().atmosphere?.mesh?.visible);
    const atmosphereWasVisible=earthAtmoVisible||!!(activeAtmosphere?.mesh.visible&&!(earthGroupReady()&&view.id==='earth'));
    try{
-    worldAmbient.intensity=.08;worldHemi.intensity=.048;
+    worldAmbient.intensity=.14;worldHemi.intensity=.09;
     _destSelect(0);
     worldCamera.near=Math.max(nearPlane,Math.min(near,view.rangeKm*50,DEST_STAR_RADIUS_M/2));worldCamera.updateProjectionMatrix();
     renderer.autoClear=true;_renderDest197();trace.push('distant-world');
@@ -8524,7 +8524,7 @@ function renderDestinationFrame(){
       const eclipseFactor=shadowFactorAtKm(craftKm,view.id);
       const eclipse=eclipseFactor<=0.02;
       worldSun.intensity=2.65*solar*eclipseFactor;
-      {const _phase=.5+.5*(sdir.x*view.offset[0]+sdir.y*view.offset[1]+sdir.z*view.offset[2]),_solid=Math.max(0,Math.min(1,(targetBody.radiusKm/view.rangeKm)**2)),_alb=view.id==='earth'?1:view.id==='moon'?.35:view.id==='mars'?.5:.5;worldAmbient.intensity=.16+.39*_phase*_solid*_alb;if(cabinView)worldAmbient.intensity*=.45;worldHemi.intensity=worldAmbient.intensity*.6;if(tf?.visualReport)tf.visualReport.bounceIntensity=worldAmbient.intensity;}
+      {const _phase=.5+.5*(sdir.x*view.offset[0]+sdir.y*view.offset[1]+sdir.z*view.offset[2]),_solid=Math.max(0,Math.min(1,(targetBody.radiusKm/view.rangeKm)**2)),_alb=view.id==='earth'?1:view.id==='moon'?.35:view.id==='mars'?.5:.5;worldAmbient.intensity=.30+.45*_phase*_solid*_alb;if(cabinView)worldAmbient.intensity*=.45;worldHemi.intensity=worldAmbient.intensity*.75;   if(tf?.visualReport)tf.visualReport.bounceIntensity=worldAmbient.intensity;}
 
 
 

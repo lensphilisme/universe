@@ -63,6 +63,7 @@ function create(T,body,origin,height){
  const cloth=new T.Mesh(fabric,new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide,envMapIntensity:.35}));
  const strings=new T.LineSegments(cords,new T.LineBasicMaterial({color:0xdad4bc,opacity:.67,transparent:true,depthWrite:false}));
  cloth.name='Reefed recovery fabric';strings.name='Suspension lines';
+ cloth.visible=strings.visible=false;
  const objects=[cloth,strings];
 
 
@@ -186,7 +187,8 @@ function create(T,body,origin,height){
  function update(snapshot){
   const h=state(snapshot);out.count=out.spray=out.heave=out.tiltX=out.tiltZ=out.slack=0;out.water=false;
   anchor.visible=!!h;
-  if(!h){age=-1;entry=null;return out;}
+  if(!h){age=-1;entry=null;cloth.visible=strings.visible=false;
+   if(water)water.visible=particles.visible=crown.visible=false;return out;}
   out.water=h.water;out.slack=h.slack;out.count=h.count;
   const level=sea(snapshot,h);
   cloth.visible=strings.visible=h.count>0;

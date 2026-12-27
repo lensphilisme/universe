@@ -59,6 +59,6 @@ test('navy ring guards: solar FrontSide/matte, shield disc inside rim, lining sm
   assert.match(src, /photovoltaic laminate'[^}]*side:T\.FrontSide/);
   assert.match(src, /const radius=low\*\.94;/);
   assert.match(src, /section inner lining[\s\S]{0,400}m\.map=null;m\.normalMap=null/);
-  assert.match(src, /dragon-paint-226/);
+  assert.ok(!/dpBW=/.test(src), '241 owner gradient exact, no binarisation');
   assert.ok(!/photovoltaic laminate'[^}]*DoubleSide/.test(src), 'no solar backface disc');
 });

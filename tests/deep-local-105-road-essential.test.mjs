@@ -169,8 +169,10 @@ test('road essential: success unchanged — sequential maps, material, caching, 
   assert.equal(normal.colorSpace, undefined, 'normal linear as before');
   const mat = h.materials.find((m) => m.map === albedo);
   assert.ok(mat, 'road material created from the uploaded maps');
-  assert.equal(mat.normalMap, normal);
-  assert.equal(mat.roughnessMap, roughness);
+  /* fix242 laneG: normal/roughness KTX2 samples read black on the
+   * served route (ring/roads pitch black); albedo-only fallback. */
+  assert.equal(mat.normalMap, undefined);
+  assert.equal(mat.roughnessMap, undefined);
   assert.equal(s.road.material, mat, 'material assigned to the road');
   assert.equal(s.road.receiveShadow, true);
   assert.equal(s.roadMaterials, 1);

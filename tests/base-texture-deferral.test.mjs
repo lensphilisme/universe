@@ -206,7 +206,7 @@ test('texture queue: priority order, FIFO within priority, gate holds all', asyn
 test('app wiring: loadTex registers with scheduler, neutral colour, fail-open', () => {
   assert.match(app, /baseTexScheduler\.register\(key,\{tier:tier,parent:baseTexParent\(key\)\}\)/,
     'loadTex routes through the scheduler');
-  assert.match(app, /if\(tier!=='upfront'\)mat\.color\.set\(baseTexNeutral\(key\)\);/,
+  assert.match(app, /if\(tier!=='upfront'\)mat\.color\.set\(key==='sun'\?0xffffff:baseTexNeutral\(key\)\); \/\*193 deferred Sun stays white disc, Moon catalogue grey\*\//,
     'queued/deferred bodies render in uniform catalogue colour until the real map lands');
   assert.match(app, /mat\.map=t;mat\.color\.set\(0xffffff\);/,
     'catalogue tint resets when the real texture applies');
@@ -253,7 +253,7 @@ test('script diet: preloads present, defer-all preserves order (deep-local-73)',
   // before app.js binds controls by id). Was 57 with universe-heavy.js,
   // universe-observation.js and universe-flight-recorder.js.
   assert.ok(!scripts.includes('universe-transit.js') && !scripts.includes('universe-retarget.js'), 'deep-local-98 dead transit/retarget stay deleted');
-  assert.equal(scripts.length, 73, /*165 universe-sever-debris Simulation-only*/ /*164 universe-asset-conditioning Simulation-only*/ /*163 universe-evidence Simulation-only*/ /*162 universe-cutaway Simulation-only*/ /* deep-local-161 entry-aero Simulation-only */ /* deep-local-160 universe-plumes Simulation-only */ /* deep-local-159 universe-spine Simulation-only */ /*153 universe-components Simulation-only*/ 'no script added or dropped'); // 65 since deep-local-99 retired sim-observation (66 since deep-local-98 transit+retarget) (68 since deep-local-85 augments)
+  assert.equal(scripts.length, 74, 'no script added or dropped'); // 240: shell.html is the shared source for both worlds (simulation entry ships 65, observation 30); 74 since world-split modules (realism-observation/flight, simulation-world, vehicles, trajectory-map, evidence, ui-ux...) — was 65 at deep-local-99
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

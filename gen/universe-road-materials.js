@@ -353,6 +353,36 @@ function cancelRoadRetry(s){
 function roadCancelledError(k){
  var e=new Error('Road texture upload cancelled: road:'+k);e.roadCancelled=true;return e;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+function sanitizeDressedGeometry(g){
+ if(!g||typeof g!=='object')return g;
+ if(g.userData){delete g.userData.v60StreamSource;delete g.userData.cpuRelease195;}
+ if(g.attributes&&g.attributes.color&&g.deleteAttribute)g.deleteAttribute('color');
+ var n=g.attributes&&g.attributes.normal,bad=!n||!n.count;
+ if(n&&!bad){
+  for(var i=0;i<n.count;i++){
+   var x=n.getX(i),y=n.getY(i),z=n.getZ(i);
+   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)||(x===0&&y===0&&z===0)){bad=true;break;}
+  }
+ }
+ if(bad&&g.computeVertexNormals)g.computeVertexNormals();
+ return g;
+}
 async function apply(T,L,group,obj,s){
  if(!s||typeof s!=='object')return;
  if(s.roadMaterialPromise)return s.roadMaterialPromise;
@@ -419,7 +449,12 @@ async function apply(T,L,group,obj,s){
   try{map=await load('albedo',true);loaded.push(map);normal=await load('normal',false);loaded.push(normal);roughness=await load('roughness',false);loaded.push(roughness);
    if(st.cancelled)throw roadCancelledError('apply');}
   catch(e){for(const t of loaded)try{t.dispose?.();}catch(_){}throw e;}
-  const mat=new T.MeshStandardMaterial({map,normalMap:normal,roughnessMap:roughness,normalScale:new T.Vector2(.65,.65),roughness:1,metalness:0,color:0xd6d6d6});
+
+
+
+
+
+  const mat=new T.MeshStandardMaterial({map,roughness:1,metalness:0,color:0xffffff});
   let count=0;const p=new T.Vector3();
   function surface(o,force=false){
    if(!o.isMesh||!o.geometry?.attributes?.position||!o.material||Array.isArray(o.material)||o.material.transparent)return;
@@ -435,7 +470,7 @@ async function apply(T,L,group,obj,s){
    for(let i=0;i<pos.count;i++){p.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
     if(!Number.isFinite(p.x)||!Number.isFinite(p.z)){try{g.dispose?.();}catch(_){}return;}
     uv.setXY(i,p.x/3,p.z/3);}
-   g.setAttribute('uv',uv);o.geometry=g;o.material=mat;o.receiveShadow=true;count++;
+   g.setAttribute('uv',uv);sanitizeDressedGeometry(g);o.geometry=g;o.material=mat;o.receiveShadow=true;count++;
   }
   surface(s.road,true);const ring=find98(obj,'env_asphalt_ring');walk98(ring,o=>surface(o,true));walk98(find98(obj,'env_roads'),o=>surface(o));
 
@@ -549,7 +584,7 @@ function metreUV(T,o,scale){
  const g=o.geometry.clone(),p=g.attributes.position,uv=new T.Float32BufferAttribute(new Float32Array(p.count*2),2),v=new T.Vector3();
  updateWorldMatrix98(o,true,false);
  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);uv.setXY(i,v.x/scale,v.z/scale);}
- g.setAttribute('uv',uv);o.geometry=g;
+ g.setAttribute('uv',uv);sanitizeDressedGeometry(g);o.geometry=g;
 }
 function leafMap(T){
  const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d'),r=random(2929);
@@ -566,6 +601,38 @@ function batch(T,group,name,geometry,material,items){
  items.forEach((v,i)=>{dummy.position.copy(v.p);dummy.quaternion.copy(v.q);dummy.scale.copy(v.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);if(v.c)mesh.setColorAt(i,v.c);});
  mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
  mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;mesh.computeBoundingSphere?.();group.add(mesh);return mesh;
+}
+
+
+
+
+
+
+let _patchAlpha=null;
+function patchAlphaMap(T){
+ if(_patchAlpha)return _patchAlpha;
+ const n=128,c=document.createElement('canvas');c.width=c.height=n;
+ const ctx=c.getContext('2d'),im=ctx.createImageData(n,n);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const d=Math.hypot(x/(n-1)*2-1,y/(n-1)*2-1);
+  const a=Math.max(0,Math.min(1,(1-d)/.45)),s=a*a*(3-2*a),k=(y*n+x)*4;
+  im.data[k]=im.data[k+1]=im.data[k+2]=Math.round(255*s);im.data[k+3]=255;
+ }
+ ctx.putImageData(im,0,0);
+ _patchAlpha=new T.CanvasTexture(c);
+ _patchAlpha.wrapS=_patchAlpha.wrapT=T.ClampToEdgeWrapping;
+ return _patchAlpha;
+}
+function patchGeometry(T){
+ const g=new T.CircleGeometry(1,24),p=g.attributes.position,r=random(90210);
+ for(let i=1;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),d=Math.hypot(x,y);
+  if(d>.5){const s=.74+r()*.26;p.setXY(i,x*s,y*s);}
+ }
+ const uv=new T.Float32BufferAttribute(new Float32Array(p.count*2),2);
+ for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/2+.5,p.getY(i)/2+.5);
+ g.setAttribute('uv',uv);
+ return g;
 }
 function groundDetail(T,L,layer,group,s,report){
  const cfg=group.userData.surfaceConfig,hd=group.userData.siteImagery,r=random(4451);
@@ -588,15 +655,16 @@ function groundDetail(T,L,layer,group,s,report){
   const y=cfg?.realDem&&window.UniverseTerrain?UniverseTerrain.worldHeight(cfg,x,z):s.cap;
   if(!Number.isFinite(y))continue;
   if(cw<=0)violations++;
-  const rad=1.6+r()*4.2;
-  items[fam].push({p:new T.Vector3(x,y+.02+r()*.02,z),q:new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,0,r()*Math.PI*2)),s:new T.Vector3(rad,rad*(.6+r()*.6),1),c:new T.Color().setRGB(.82+r()*.3,.82+r()*.3,.8+r()*.28)});
+  const rad=1.1+r()*2.6;
+  const lum=.86+r()*.22;
+  items[fam].push({p:new T.Vector3(x,y+.02+r()*.02,z),q:new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,0,r()*Math.PI*2)),s:new T.Vector3(rad,rad*(.6+r()*.6),1),c:new T.Color().setRGB(lum*.97,lum,lum*1.02)});
  }
  report.groundFamilies=0;report.detailPatches=0;
  FAMILIES.forEach(([name,base,speck,rough],i)=>{
   const list=items[name].slice(0,900);if(!list.length)return;
   const maps=detailMaps(T,900+i*37,base,speck,rough,'road-'+name);
-  const mat=new T.MeshStandardMaterial({...maps,roughness:1,metalness:0,normalScale:new T.Vector2(.85,.85),polygonOffset:true,polygonOffsetFactor:-1});
-  const m=batch(T,layer,'Ground detail '+name,new T.CircleGeometry(1,18),mat,list);
+  const mat=new T.MeshStandardMaterial({...maps,alphaMap:patchAlphaMap(T),transparent:true,opacity:.88,depthWrite:false,roughness:1,metalness:0,normalScale:new T.Vector2(.85,.85),polygonOffset:true,polygonOffsetFactor:-1});
+  const m=batch(T,layer,'Ground detail '+name,patchGeometry(T),mat,list);
   if(m){m.castShadow=false;report.groundFamilies++;report.detailPatches+=list.length;}
  });
  report.exclusionViolations=violations;
@@ -638,8 +706,8 @@ function speciesScatter(T,L,layer,group,s,report){
  batch(T,layer,'Live oak trunks',new T.CylinderGeometry(.6,1,1,8),bark,oakTrunk);
  batch(T,layer,'Live oak crowns',new T.PlaneGeometry(1,1),foliage,oakCanopy);
  batch(T,layer,'Scrub palmetto fans',new T.PlaneGeometry(1,1),foliage,palmetto);
- const cm=new T.MeshBasicMaterial({color:0x141a12,transparent:true,opacity:.34,depthWrite:false});
- const cmesh=batch(T,layer,'Contact grounding shadows',new T.CircleGeometry(1,20),cm,contact);
+ const cm=new T.MeshBasicMaterial({color:0x141a12,alphaMap:patchAlphaMap(T),transparent:true,opacity:.34,depthWrite:false});
+ const cmesh=batch(T,layer,'Contact grounding shadows',patchGeometry(T),cm,contact);
  if(cmesh)cmesh.castShadow=false;
  report.species={slashPine:pineTrunk.length,liveOak:oakTrunk.length,palmetto:Math.round(palmetto.length/6)};
  report.contactShadows=contact.length;
@@ -677,7 +745,7 @@ function enhance(T,L,group,obj,s){
  const layer=new T.Group();layer.name='Launch site detail — metres';group.add(layer);
  const report={concreteMeshes:0,vehicleMeshes:0,vehiclesScaled:0,vehiclesHidden:0,vegetationMeshes:0,treesRebuilt:0,treesExcluded:0,leafClusters:0,grassClumps:0,grassSpecies:{},maskViolations:0,grassReady:false};
  s.realism={root:obj,layer,report};
- const maps=concreteMaps(T),concrete=new T.MeshStandardMaterial({...maps,color:0xe1dfd9,roughness:.94,metalness:0,normalScale:new T.Vector2(.6,.6)});
+ const maps=concreteMaps(T),concrete=new T.MeshStandardMaterial({...maps,color:0xe8e4da,roughness:.94,metalness:0,normalScale:new T.Vector2(.3,.3)  });
  const treeNodes=[],vehicleNodes=[],seen=new Set(),r=random(20261206),G=window.UniverseSiteGrade;
 
 
@@ -733,7 +801,7 @@ function enhance(T,L,group,obj,s){
   }else if(/concrete|cement/.test(n+' '+ancestry)&&!/paint|stripe|marking|sign|bolt|pipe|grate/.test(n)&&!o.material.transparent&&o.geometry?.attributes?.position){
 
    const b=box98(new T.Box3(),o),v=b.getSize(new T.Vector3());
-   if(v.x>1&&v.z>1&&v.y<Math.min(v.x,v.z)*.22){metreUV(T,o,3.5);o.material=concrete;o.receiveShadow=true;report.concreteMeshes++;}
+   if(v.x>1&&v.z>1&&v.y<Math.min(v.x,v.z)*.22){metreUV(T,o,7);o.material=concrete;o.receiveShadow=true;report.concreteMeshes++;}
   }
  });
 

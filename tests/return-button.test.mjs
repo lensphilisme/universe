@@ -11,7 +11,7 @@ test('return button commands Earth return during transfer',()=>{
 test('earth retarget arms deorbit from departure phases',()=>{
  assert.match(app,/UniversePhysics\.returnPhaseFor\(initial\.propulsion\.guidancePhase/); /* deep-local-89 retarget arms by phase */
  assert.match(phys,/guidancePhase==='return-deorbit'/);
- assert.match(app,/case 'return-deorbit':return 'Return to Earth — deorbit burn'/);
+ assert.match(app,/case 'return-deorbit':\{const _rw=f\.state\.propulsion\._returnWarning;return 'Return to Earth — deorbit burn'/); /*240 warning suffix pin*/
 });
 import '../universe-physics.js';
 const P=globalThis.UniversePhysics;

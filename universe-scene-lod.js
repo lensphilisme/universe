@@ -748,9 +748,15 @@ function ancestors98(o,fn,stats){
              LCD screens first (the point of the screens view, never
              subpixel-culled), then seats, then everything else by
              size. Tier is classify-time only; nothing is retextured. */
+          /* laneC240: liner/window/placard/ceiling/floor are
+             essential cabin read, not tier-2 detail — proof240
+             cabin/screens/window were near-black because the
+             governor revealed ~2 meshes/400 ms and the liner
+             queued behind hundreds of console pieces. */
           var tier = (flags.console ||
             /screen|display|console|lcd|monitor/i.test(o.name || '')) ? 0
-            : flags.seat ? 1 : 2;
+            : (flags.seat ||
+            /liner|window|glass|placard|ceiling|floor|deck|hatch|seat|backing_sector/i.test(o.name || '')) ? 1 : 2;
           addRecord(o, 'cabin', 0, false, tier); return;
         }
         if (fin?.bellExterior || fin?.kind === 'bell' || fin?.region === 'vacuum' || /nozzle|bell/i.test(o.name || '')) return;
@@ -1102,8 +1108,12 @@ function ancestors98(o,fn,stats){
         var admit228 = !rec.decided, decide228 = false;
         if (rec.kind === 'cabin') {
           hide = !cabinVisible;
-          /* Screens/console first, seats next, then largest first. */
-          showScore = 1e6 - (rec.cabinTier == null ? 2 : rec.cabinTier) * 1e4 + Math.min(rec.radius || 0, 10) * 100;
+          /* laneC240: essential band (tier 0/1) interleaved by
+             size — largest liner/seat/console/screen first, so
+             the first reveal batches already read as a lit cabin;
+             tier-2 detail after. */
+          var _ct = rec.cabinTier == null ? 2 : rec.cabinTier;
+          showScore = 1e6 - (_ct >= 2 ? 2e4 : _ct * 100) + Math.min(rec.radius || 0, 10) * 1000;
           if (cabinVisible && constrained && (rec.cabinTier == null ? 2 : rec.cabinTier) > 0) {
             /* Far/small cabin detail on a 243x416 render: meshes
                spanning under ~2 CSS px are invisible; keeping them
@@ -1305,7 +1315,20 @@ function ancestors98(o,fn,stats){
         }
         var intervalOpen = nowMs - lastRevealAt >= govInterval;
         var revealCap = intervalOpen ? Math.min(revealBudget, govDraws) : 0;
-        var cabinCap = intervalOpen ? govCabin : 0;
+        /* laneC240: a CHOSEN cabin view must read immediately.
+           The fps governor (critical at SwiftShader/phone ascent
+           rates) throttled cabin reveal to 2 draws/400 ms, so
+           886 cabin meshes took minutes and cabin/screens/window
+           sat near-black (proof240). Cabin batches now run on
+           their own 100 ms cadence with a floor of 24 essential
+           meshes (12 under critical/restore), still bounded by
+           a per-batch cabin triangle budget and the visible
+           cabin tri cap below; non-cabin reveals keep the
+           governor exactly. */
+        var cabinIntervalOpen = cabinVisible && nowMs - lastRevealAt >= 100;
+        var cabinFloor = restoring227 ? 4 : governorTier === 'critical' ? 12 : 24; /* restore keeps sequenced re-reveal */
+        var cabinCap = cabinIntervalOpen ? Math.max(govCabin, cabinFloor) : 0; /*240 cabin pending255 drained during ascent after leaving cabin view: reveals only while cabin is the chosen view*/
+        var cabinTriBudget = 150000, cabinBatchTris = 0;
         var merlinCap = intervalOpen ? govMerlin : 0;
         var siteCap = intervalOpen ? govSite : 0;
         var triCap = intervalOpen ? govTris : 0;
@@ -1322,7 +1345,7 @@ function ancestors98(o,fn,stats){
              one reveal per interval under critical, detail kept
              by distance, nothing cut. */
           revealCap = Math.min(revealCap, 1);
-          cabinCap = Math.min(cabinCap, 1);
+          cabinCap = cabinVisible ? Math.max(Math.min(cabinCap, 12), 0) : Math.min(cabinCap, 1); /* laneC240 chosen cabin keeps its floor */
           merlinCap = Math.min(merlinCap, 1);
           siteCap = Math.min(siteCap, 1);
           triCap = Math.min(triCap, 25000);
@@ -1344,6 +1367,7 @@ function ancestors98(o,fn,stats){
           /* log227b wall-time bound: stop the batch once it has spent
            * revealTimeBudgetMs, whatever the count/tri caps allow. */
           if (revealed > 0 && (revealed & 3) === 0 && isFinite(revealTimeBudgetMs) &&
+              !(isCabin && cabinVisible && cabinRevealed < 12) && /* laneC240 essential cabin batch completes */
               nowFn() - batchStart227 > revealTimeBudgetMs) {
             pendingShowCount++;
             if (isCabin) cabinPendingCount++;
@@ -1351,10 +1375,11 @@ function ancestors98(o,fn,stats){
             if (isSite) sitePendingCount++;
             continue;
           }
-          if (revealed >= revealCap || (isCabin && cabinRevealed >= cabinCap) ||
+          if ((!isCabin && revealed >= revealCap) || (isCabin && cabinRevealed >= cabinCap) ||
               (isMerlin && merlinRevealed >= merlinCap) ||
               (isSite && siteRevealed >= siteCap) ||
-              (revealed > 0 && revealedTris + wtris > triCap) ||
+              (isCabin && cabinRevealed > 0 && cabinBatchTris + wtris > cabinTriBudget) ||
+              (!isCabin && revealed > 0 && revealedTris + wtris > triCap) ||
               (isMerlin && visibleMerlinTris + wtris > merlinTriCap &&
                !(visibleMerlinTris === 0 && bayPx >= 170)) ||
               (isCabin && (wrec.cabinTier == null ? 2 : wrec.cabinTier) > 0 &&
@@ -1372,7 +1397,7 @@ function ancestors98(o,fn,stats){
           hidden[wrec.kind]--;
           setHidden(wrec, false);
           revealed++; revealedTotal++; revealedTris += wtris;
-          if (isCabin) { cabinRevealed++; cabinRevealedTotal++; visibleCabinTris += wtris; }
+          if (isCabin) { cabinRevealed++; cabinRevealedTotal++; visibleCabinTris += wtris; cabinBatchTris += wtris; }
           if (isMerlin) { merlinRevealed++; merlinRevealedTotal++; visibleMerlinTris += wtris; }
           if (isSite) {siteRevealed++; visibleSiteTris+=wtris;} if(wrec.kind==='detail')visibleDetailTris+=wtris;
         }

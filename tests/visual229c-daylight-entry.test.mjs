@@ -28,5 +28,5 @@ test('229c turbulence clock is sim-flow, capped, no wall-only crawl',()=>{
 });
 test('229c Dragon hatch recess black, no pale triangle / navy ring guards kept',()=>{
  assert.match(vd,/multiplyScalar\(\.18\)/);
- assert.match(vd,/dragon-paint-226/); // black/white binarised paint kept
+ assert.ok(!/dpBW=/.test(vd)); // 241 owner authored gradient exact, binarisation removed
 });

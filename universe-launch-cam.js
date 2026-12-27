@@ -238,7 +238,8 @@ function expandBox98(box,object,precise,stats){
      if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
      else tmpVec.fromBufferAttribute(positionAttribute,i);
      tmpVec.applyMatrix4(o.matrixWorld);
-     box.expandByPoint(tmpVec);
+     if(Number.isFinite(tmpVec.x)&&Number.isFinite(tmpVec.y)&&
+        Number.isFinite(tmpVec.z))box.expandByPoint(tmpVec); /* fix242 laneG */
     }
    }else{
     if(o.boundingBox!==undefined){
@@ -249,7 +250,15 @@ function expandBox98(box,object,precise,stats){
      tmpBox.copy(geometry.boundingBox);
     }
     tmpBox.applyMatrix4(o.matrixWorld);
-    box.union(tmpBox);
+    /* fix242 laneG: one NaN geometry/matrix in a subtree (CPU-
+       released cabin mesh measured in product: cabinBox/consoleBox
+       all-NaN, seatBox valid, eye NaN, solid-blue cabin) poisoned
+       the whole union. A non-finite part box contributes nothing;
+       finite parts still bound the anchor exactly. */
+    if(Number.isFinite(tmpBox.min.x)&&Number.isFinite(tmpBox.min.y)&&
+       Number.isFinite(tmpBox.min.z)&&Number.isFinite(tmpBox.max.x)&&
+       Number.isFinite(tmpBox.max.y)&&Number.isFinite(tmpBox.max.z))
+     box.union(tmpBox);
    }
   }
   var kids=Array.isArray(o.children)?o.children:[];
@@ -338,7 +347,7 @@ function ancestors98(o,fn,stats){
      Top/bottom pitch stays off the exact vertical so lookAt never
      meets a parallel up vector. */
   var DEFAULTS = {
-    'top': { yaw: 0, pitch: 1.35, dist: 170, fov: 60 },
+    'top': { yaw: 0, pitch: 1.35, dist: 135, fov: 60 }, /* laneC240 frame vehicle+pad, not slab (pitch stays under pole-transport threshold) */
     'bottom': { yaw: 0, pitch: -1.35, dist: 130, fov: 60 },
     /* Chase frames the whole vehicle PLUS the live exhaust: at 300 m
        the 70 m stack (top ~70 m above the track point) and the ~75 m
@@ -347,11 +356,14 @@ function ancestors98(o,fn,stats){
        is visible end to end and the booster renders whole — at the old
        210 m the stack top was cut off at the top of the frame (v2 GPU
        wide shot), and at the older 70 m the plume ran past the bottom. */
-    'chase': { yaw: 3.5, pitch: 0.18, dist: 300, fov: 60 },
-    'orbit': { yaw: 0.7, pitch: 0.42, dist: 320, fov: 60 },
+    /* laneC240: 300 m/yaw 3.5 read as a tiny dark rocket at the
+       pad (proof240); 215 m on the lit side still fits stack top
+       and plume tip by the launch-cam test geometry. */
+    'chase': { yaw: 0.9, pitch: 0.14, dist: 215, fov: 60 },
+    'orbit': { yaw: 0.7, pitch: 0.38, dist: 230, fov: 60 },
     'booster': { yaw: 0.7, pitch: 0.18, dist: 125, fov: 60 },
-    'dragon': { yaw: 0.7, pitch: 0.18, dist: 24, fov: 60 },
-    'cutaway': { yaw: 0.7, pitch: 0.18, dist: 110, fov: 60 }, /*162 whole-stack inspection*/
+    'dragon': { yaw: 0.7, pitch: 0.18, dist: 17, fov: 60 }, /* laneA241 default framing only: 8 m Dragon+trunk readable (~45% frame height); chosen view/zoom persistence and 24 m destination zoom base unchanged */
+    'cutaway': { yaw: 0.7, pitch: 0.12, dist: 100, fov: 60 }, /*162 whole-stack inspection; laneC240 closer so internals read*/
     'cabin': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'screens': { yaw: 0, pitch: 0, dist: 0, fov: 55 },
     'window-fwd': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
@@ -1137,7 +1149,7 @@ function ancestors98(o,fn,stats){
     var v = state.views[state.mode];
     if (!v) return false;
     if (isOrbit(state.mode)) {
-      v.yaw -= dx * 0.00755; /* 698px/full 360 */
+      v.yaw -= dx * 0.00755; /* 832px/full 360 (240: comment math corrected) */
       /* Flight-route audit: yaw accumulated unbounded — a long
        * drag session (or one huge dx) left yaw at millions of
        * radians, where sin/cos lose the angle. Wrap to [-pi,pi];
@@ -1581,16 +1593,34 @@ function ancestors98(o,fn,stats){
       seatBox = _anchorCacheHasSeat
         ? _seatBox.copy(_localSeat).applyMatrix4(rootM) : null;
     }
+    /* fix242 laneG: never hand a NaN eye to the camera (solid-blue
+       cabin, lastPos NaN). A non-finite cabin box is no anchor:
+       caller falls back to the legacy pose, next refresh retries. */
+    if(![cabinBox.min.x,cabinBox.min.y,cabinBox.min.z,
+         cabinBox.max.x,cabinBox.max.y,cabinBox.max.z].every(Number.isFinite)){
+      _anchorCacheEmpty=true;_anchorCacheAt=0;return null;}
+    if(consoleBox&&![consoleBox.min.x,consoleBox.max.x].every(Number.isFinite))consoleBox=null;
+    if(seatBox&&![seatBox.min.x,seatBox.max.x].every(Number.isFinite))seatBox=null;
     cabinBox.getCenter(_cc); cabinBox.getSize(_cs);
     if (consoleBox) consoleBox.getCenter(_fc); else _fc.copy(_cc);
     if (seatBox) seatBox.getCenter(_sc); else _sc.copy(_cc);
+    /* laneC240: seat->console is mostly along the capsule axis
+       (crew reclined, displays overhead); zeroing forward.y and
+       putting the eye midway seats->console looked straight up
+       at a clipped placard (proof240 SMOKE). Keep the full 3D
+       forward; eye sits behind/above the seats, look at the
+       console-seat midpoint so seats, displays and liner frame. */
     _forward.copy(_fc).sub(_sc);
-    _forward.y = 0;
-    if (_forward.length() < 0.05) _forward.set(0, 0, 1);
+    if (_forward.length() < 0.05) _forward.set(0, 1, 0);
     _forward.normalize();
-    _lateral.crossVectors(_forward, _upTmp.set(0, 1, 0)).normalize();
-    _middle.copy(_sc).lerp(_fc, 0.48);
-    _middle.y = Math.max(cabinBox.min.y + 0.65, Math.min(cabinBox.max.y - 0.65, _middle.y + 0.48));
+    _lateral.crossVectors(_forward, _upTmp.set(0, 1, 0));
+    if (_lateral.lengthSq() < 1e-8) _lateral.set(1, 0, 0);
+    _lateral.normalize();
+    _middle.copy(_sc).addScaledVector(_forward, -1.05);
+    _middle.y += 0.30;
+    _middle.x = Math.max(cabinBox.min.x + 0.30, Math.min(cabinBox.max.x - 0.30, _middle.x));
+    _middle.y = Math.max(cabinBox.min.y + 0.30, Math.min(cabinBox.max.y - 0.30, _middle.y));
+    _middle.z = Math.max(cabinBox.min.z + 0.30, Math.min(cabinBox.max.z - 0.30, _middle.z));
     _fillNames(_anchorInfo.cabinNames, found.cabin);
     _fillNames(_anchorInfo.consoleNames, found.console);
     _fillNames(_anchorInfo.seatNames, found.seat);
@@ -1640,6 +1670,28 @@ function ancestors98(o,fn,stats){
    if(state.lastTarget&&state.lastTarget.copy)state.lastTarget.copy(target);
    else state.lastTarget=target.clone();
   }
+  /* laneB241 ground tracking zoom: a real launch-site tracking
+     camera zooms as the vehicle climbs. The old ground view kept
+     the 74° surface FOV for the whole ascent, so by T+23 (1.2 km)
+     the stack was an invisible dot and the chosen ground view had
+     effectively lost the ship (proof240-t23/final). After liftoff
+     the FOV now follows range so the ~70 m stack keeps about half
+     the frame height, clamped to a 1.5° telephoto floor; at pad
+     range the clamp returns the surface FOV untouched, so pad
+     framing is unchanged and the zoom-in is continuous with range.
+     A manual wheel/pinch zoom (window.surfFov changes after
+     liftoff) takes over immediately and auto-zoom stays off until
+     the next countdown; drag-look is the surface scene's and is
+     never fought here. */
+  var GROUND_TRACK = { shipM: 70, fill: 0.5, minFov: 1.5 };
+  function groundTrackFov(rangeM, baseFov) {
+    var base = Number.isFinite(baseFov) && baseFov > 0 ? baseFov : 74;
+    if (!Number.isFinite(rangeM) || rangeM <= 0) return base;
+    var want = 2 * Math.atan(GROUND_TRACK.shipM /
+      (2 * GROUND_TRACK.fill * rangeM)) * 180 / Math.PI;
+    return clamp(want, Math.min(GROUND_TRACK.minFov, base), base);
+  }
+  var _groundZoom = { baseFov: null, userZoom: false, rangeM: null, fov: null };
   /* Drive the launch camera for this frame. Returns true when the
      camera was positioned (every non-ground view), false for ground —
      there the surface scene keeps its own drag-look camera. */
@@ -1648,7 +1700,27 @@ function ancestors98(o,fn,stats){
     if (T && L) { state._T = T; state._L = L; }
     if (m === 'ground') {
       var gf = (typeof window !== 'undefined' && window.surfFov) || 74;
-      setCamFov(cam, gf, 0.3);
+      var gt = (st && Number.isFinite(st.t)) ? st.t : null;
+      if (gt == null || gt <= 0) {
+        _groundZoom.baseFov = gf; _groundZoom.userZoom = false;
+        _groundZoom.rangeM = null; _groundZoom.fov = gf;
+        setCamFov(cam, gf, 0.3);
+      } else {
+        if (_groundZoom.baseFov == null) _groundZoom.baseFov = gf;
+        else if (Math.abs(gf - _groundZoom.baseFov) > 0.01)
+          _groundZoom.userZoom = true; /* manual zoom wins, at once */
+        if (_groundZoom.userZoom || !cam || !cam.position ||
+            !st.trackPos) {
+          _groundZoom.fov = gf; setCamFov(cam, gf, 0.3);
+        } else {
+          var range = Math.hypot(st.trackPos.x - cam.position.x,
+            st.trackPos.y - cam.position.y,
+            st.trackPos.z - cam.position.z);
+          _groundZoom.rangeM = range;
+          _groundZoom.fov = groundTrackFov(range, _groundZoom.baseFov);
+          setCamFov(cam, _groundZoom.fov, 0.3);
+        }
+      }
       /* sep229c: remember the rendered ground pose so a forced
          ground -> chase switch at separation can glide from it
          instead of teleporting. Sep flags are NOT updated here:
@@ -1719,7 +1791,12 @@ function ancestors98(o,fn,stats){
           : clamp((nowMs - ss.prevNowMs) / 1000, SEP229.minDt, SEP229.maxDt);
         var dtSim = (simT != null && ss.prevSimT != null)
           ? clamp(simT - ss.prevSimT, 0, 3600) : dtReal;
-        var dtE = clamp(Math.max(dtReal, dtSim), SEP229.minDt, SEP229.maxDt);
+        /*240 shake: dtSim is quantized by 0.1s mission steps
+         * (0/0.1/0.2 per frame at phone fps), so max(dtReal,dtSim)
+         * pulsed spring gains frame-to-frame in every orbit view.
+         * Filter runs on wall dt; warp rigidity still via rate in
+         * sepFollow229 (dtSim/dtReal). */
+        var dtE = clamp(dtReal, SEP229.minDt, SEP229.maxDt);
         /* Separation transitions (flags persist after the event;
            only the rising edge starts a blend). */
         var fSep = !!(st && st.sep), fSide = !!(st && st.sideSep);
@@ -2033,9 +2110,28 @@ function ancestors98(o,fn,stats){
     state.directReport=null;
     var a = cabinAnchors(T, L);
     if (a) {
-      if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console); }
-      else if (m === 'screens') { eye.copy(a.middle).lerp(a.console, 0.35); look.copy(a.console); }
+      if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console).lerp(a.seats, 0.30); }
+      else if (m === 'screens') { eye.copy(a.seats).lerp(a.console, 0.18); eye.y += 0.35; look.copy(a.console); }
       else {eye.copy(a.middle);look.copy(a.console);}
+      /*240 cabin shake: eye/look come from the stepped vehicle
+       * mesh (0.1s mission steps); smooth both through the same
+       * damped follow as orbit views, drag applied after, exact. */
+      {
+        var cs=_sepState();
+        if(!cs._cabin240)cs._cabin240={eye:{x:[eye.x,eye.y,eye.z],xV:[0,0,0],VF:[0,0,0],prevDes:[eye.x,eye.y,eye.z],seededVel:false},
+          look:{x:[look.x,look.y,look.z],xV:[0,0,0],VF:[0,0,0],prevDes:[look.x,look.y,look.z],seededVel:false},mode:null,now:null};
+        var c240=cs._cabin240,now240=(st&&Number.isFinite(st.camNowMs))?st.camNowMs:Date.now();
+        var dt240=c240.now==null?SEP229.minDt:clamp((now240-c240.now)/1000,SEP229.minDt,SEP229.maxDt);
+        c240.now=now240;
+        if(c240.mode!==m){c240.mode=m;
+          c240.eye.x=[eye.x,eye.y,eye.z];c240.eye.prevDes=[eye.x,eye.y,eye.z];c240.eye.seededVel=false;
+          c240.look.x=[look.x,look.y,look.z];c240.look.prevDes=[look.x,look.y,look.z];c240.look.seededVel=false;}
+        else{
+          sepFollow229(c240.eye,[eye.x,eye.y,eye.z],dt240,dt240,dt240,2);
+          sepFollow229(c240.look,[look.x,look.y,look.z],dt240,dt240,dt240,2);
+          eye.set(c240.eye.x[0],c240.eye.x[1],c240.eye.x[2]);
+          look.set(c240.look.x[0],c240.look.x[1],c240.look.x[2]);}
+      }
       cam.position.copy(eye);
       /* deep-local-114: cabin look direction goes vertical as the
        * nose pitches up; fixed world up snapped roll at that pole.
@@ -2145,7 +2241,9 @@ function ancestors98(o,fn,stats){
       anchorInfo: state.anchorInfo || null,
       direct:state.directReport||null,
       lastPos: state.lastPos ? state.lastPos.toArray() : null,
-      lastTarget: state.lastTarget ? state.lastTarget.toArray() : null
+      lastTarget: state.lastTarget ? state.lastTarget.toArray() : null,
+      groundTrack: { rangeM: _groundZoom.rangeM, fov: _groundZoom.fov,
+        userZoom: _groundZoom.userZoom } /* laneB241 */
     };
   }
 
@@ -2233,6 +2331,7 @@ function ancestors98(o,fn,stats){
       glide: _sep229.glide, otherCount: _sep229.otherCount,
       otherRadius: _sep229.otherRadius } : null; },
     apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect,
+    GROUND_TRACK: GROUND_TRACK, groundTrackFov: groundTrackFov, /* laneB241 */
     /* Polish37: blur/hidden/context-loss can swallow pointerup —
        clear every tracked pointer so the next move cannot drag
        the camera with no finger down. */

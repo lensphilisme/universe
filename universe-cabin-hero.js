@@ -787,7 +787,7 @@ function telemetryReport(upper){return (upper&&bankByUpper.get(upper))?.report||
 
 // Cabin-only light budget. The same original interior gets this finish
 // in launch, orbit and reentry. No global exposure or exterior material edits.
-const CABIN_LIGHTING=Object.freeze({diffuseScale:.68,maxDiffuseLuminance:.43,environmentScale:.48,nonLampEmission:.035,screenLinearGain:.72,pointCandela:3,spotCandela:4,areaIntensity:1.25,directionalIntensity:.35,ambientIntensity:.22});
+const CABIN_LIGHTING=Object.freeze({diffuseScale:.88,maxDiffuseLuminance:.58,environmentScale:.68,nonLampEmission:.07,screenLinearGain:1,pointCandela:5.5,spotCandela:7,areaIntensity:2.2,directionalIntensity:.55,ambientIntensity:.38}); /* laneC240: was diffuse .68/lights halved/screen gain .72 — cabin read near-black in proof240 */
 function balanceCabinLighting(T,cabin){
  const policy=CABIN_LIGHTING,report={materials:0,screenMaterials:0,lights:0,lightTypes:{},emissionReduced:0,maxDiffuseLuminance:0,policy:{...policy}};
  const materials=new Map(),lights=[];
@@ -808,7 +808,7 @@ function balanceCabinLighting(T,cabin){
    else if(n.isMeshStandardMaterial||n.isMeshPhysicalMaterial){
     if(n.color){
      const y=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;
-     const limit=lamp?.26:ceiling?.16:liner?.30:policy.maxDiffuseLuminance;
+     const limit=lamp?.38:ceiling?.34:liner?.46:policy.maxDiffuseLuminance; /* laneC240 lit liner/ceiling */
      const factor=Math.min(policy.diffuseScale,y>0?limit/y:1);
      n.color.multiplyScalar(factor);
      report.maxDiffuseLuminance=Math.max(report.maxDiffuseLuminance,.2126*n.color.r+.7152*n.color.g+.0722*n.color.b);
@@ -816,7 +816,7 @@ function balanceCabinLighting(T,cabin){
     if(Number.isFinite(n.envMapIntensity))n.envMapIntensity*=policy.environmentScale;
     if(n.emissive&&Number.isFinite(n.emissiveIntensity)){
      const peak=Math.max(n.emissive.r,n.emissive.g,n.emissive.b);
-     const emissionCap=lamp?.085:policy.nonLampEmission;
+     const emissionCap=lamp?.30:policy.nonLampEmission; /* laneC240 luminaires actually glow */
      if(peak*n.emissiveIntensity>emissionCap){n.emissiveIntensity=emissionCap/peak;report.emissionReduced++;}
     }
    }else if(n.isMeshBasicMaterial&&n.color){n.color.multiplyScalar(lamp?.35:ceiling?.45:.68);}
@@ -833,7 +833,7 @@ function balanceCabinLighting(T,cabin){
  for(const light of lights){
   const before=light.intensity;if(!Number.isFinite(before))continue;
   const ceiling=light.isPointLight?policy.pointCandela:light.isSpotLight?policy.spotCandela:light.isRectAreaLight?policy.areaIntensity:light.isDirectionalLight?policy.directionalIntensity:policy.ambientIntensity;
-  light.intensity=Math.min(before*.55,ceiling);
+  light.intensity=Math.min(before*.92,ceiling); /* laneC240: authored cabin lights keep their level (capped), not halved */
   report.lights++;const type=light.type||'Light',entry=report.lightTypes[type]||(report.lightTypes[type]={count:0,before:0,after:0});entry.count++;entry.before+=before;entry.after+=light.intensity;
  }
  return report;
@@ -1487,19 +1487,37 @@ function directCamera(T,upper,mode,aspect=16/9){
  const box=new T.Box3(),surfaces=[],opaque=[];
  walk98(cabin,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;
-  let n=o,_nd=0;while(n&&n!==cabin&&_nd++<512){if(!n.visible)return;n=n.parent;}
+  /* laneC240: scene-LOD hides cabin meshes until revealed;
+     pose discovery must use geometry regardless of current
+     visibility, or screens/window fall back to the cabin pose
+     (proof240 black screens / wall window views). */
+  let n=o,_nd=0;while(n&&n!==cabin&&_nd++<512){n=n.parent;}
   const matrix=inverse.clone().multiply(o.matrixWorld),p=o.geometry.attributes.position;
   const name=o.name||'',kind=classification(name,o.material?.name||'');
   const screen=kind==='displayGlass'&&displayIndex(o,cabin);
   const pane=kind==='windowGlass'||o.userData.spacecraftGlazing;
   if(!screen&&!pane){
-   if(!Array.isArray(o.material)&&o.material&&!o.material.transparent&&o.material.opacity!==0){
+   if(o.geometry.attributes.position.array?.length&&!Array.isArray(o.material)&&o.material&&!o.material.transparent&&o.material.opacity!==0){ /* fix242 laneG: skip CPU-released proxies */
     const proxy=new T.Mesh(o.geometry,o.material);proxy.matrixAutoUpdate=false;proxy.matrixWorld.copy(matrix);opaque.push(proxy);
    }
    return;
   }
   const bounds=new T.Box3(),points=[],v=new T.Vector3();
-  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(matrix);bounds.expandByPoint(v);points.push(v.clone());}
+  /* fix242 laneG: CPU-released pane geometry (count>0, array
+   * length 0) made every point NaN, so window-fwd/side poses
+   * were always null and fell back to the cabin pose. Skip
+   * non-finite points; if none survive, use the preserved
+   * geometry boundingBox corners (real pane extent, no fake
+   * geometry) transformed into cabin-local space. */
+  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(matrix);
+   if(Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z)){bounds.expandByPoint(v);points.push(v.clone());}}
+  if(!points.length&&o.geometry.boundingBox){
+   const bb=o.geometry.boundingBox;
+   for(const x of[bb.min.x,bb.max.x])for(const y of[bb.min.y,bb.max.y])for(const z of[bb.min.z,bb.max.z]){
+    v.set(x,y,z).applyMatrix4(matrix);
+    if(Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z)){bounds.expandByPoint(v);points.push(v.clone());}}
+  }
+  if(!points.length)return;
   const idx=o.geometry.index,count=idx?idx.count:p.count,normal=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3();
   // Opposite faces cancel in a closed pane. Align each triangle normal
   // to the largest triangle before averaging the dominant plane.
@@ -1510,15 +1528,50 @@ function directCamera(T,upper,mode,aspect=16/9){
    if(area>largest){largest=area;reference.copy(cross).normalize();}faces.push(cross);
   }
   for(const cross of faces){const dot=cross.dot(reference);if(Math.abs(dot)>cross.length()*.65)normal.addScaledVector(cross,dot<0?-1:1);}
-  if(normal.lengthSq()<1e-20)return;normal.normalize();
-  const center=bounds.getCenter(new T.Vector3());surfaces.push({name,screen,pane,center,normal,points});box.union(bounds);
+  const center=bounds.getCenter(new T.Vector3());
+  if(!Number.isFinite(center.x+center.y+center.z))return;
+  /* fix242 laneG: released panes have no triangles to average;
+   * normal is filled from cabin centre below. */
+  const hasNormal=normal.lengthSq()>=1e-20;
+  if(hasNormal)normal.normalize();
+  surfaces.push({name,screen,pane,center,normal:hasNormal?normal:null,points});box.union(bounds);
  });
  const cabinCenter=new T.Vector3();
  const seat=find98(cabin,'Four_independent_seat_assemblies');
  if(seat){updateWorldMatrix98(seat,true,true);box98(new T.Box3(),seat).getCenter(cabinCenter).applyMatrix4(inverse);}
  else{const liner=find98(cabin,'Segmented_curved_cabin_liner')||cabin;box98(new T.Box3(),liner).getCenter(cabinCenter).applyMatrix4(inverse);}
- const screens=surfaces.filter(s=>s.screen).sort((a,b)=>a.screen-b.screen),panes=surfaces.filter(s=>s.pane).sort((a,b)=>a.name.localeCompare(b.name));
- const chosen=mode==='screens'?screens:panes.length?[panes[mode==='window-side'?1:0]].filter(Boolean):[];
+ if(!Number.isFinite(cabinCenter.x+cabinCenter.y+cabinCenter.z)){
+  if(box.isEmpty())return remember(null);
+  box.getCenter(cabinCenter);
+ }
+ for(const s of surfaces)if(!s.normal){
+  s.normal=cabinCenter.clone().sub(s.center);
+  if(s.normal.lengthSq()<1e-12)s.normal.set(0,1,0);s.normal.normalize();
+ }
+ const screens=surfaces.filter(s=>s.screen).sort((a,b)=>a.screen-b.screen),panes=surfaces.filter(s=>s.pane);
+ /* laneC240: panes were picked by name order ([0]=fwd,[1]=side),
+    which need not match geometry — proof240 window views faced
+    interior wall/grey slab. Pick by outward direction: forward
+    pane faces most along seat->console, side pane is the most
+    lateral remaining pane. Outward = away from cabin centre. */
+ let chosen=screens;
+ if(mode!=='screens'){
+  const consoleNode=find98(cabin,'Flight_display_console');
+  const consoleCenter=new T.Vector3();
+  if(consoleNode){updateWorldMatrix98(consoleNode,true,true);box98(new T.Box3(),consoleNode).getCenter(consoleCenter).applyMatrix4(inverse);}
+  else consoleCenter.copy(cabinCenter).add(new T.Vector3(0,1,0));
+  const fwd=consoleCenter.clone().sub(cabinCenter);
+  if(fwd.lengthSq()<1e-8)fwd.set(0,1,0);fwd.normalize();
+  const scored=panes.map(pn=>{
+   const out=pn.center.clone().sub(cabinCenter);
+   if(out.lengthSq()<1e-8)out.copy(pn.normal);out.normalize();
+   return{pn,out,along:out.dot(fwd)};});
+  scored.sort((a,b)=>b.along-a.along);
+  const fwdPane=scored[0]||null;
+  const sidePane=scored.slice(1).sort((a,b)=>Math.abs(a.along)-Math.abs(b.along))[0]||fwdPane;
+  const pick=mode==='window-side'?sidePane:fwdPane;
+  chosen=pick?[pick.pn]:[];
+ }
  if(!chosen.length||mode==='screens'&&new Set(chosen.map(s=>s.screen)).size!==3)return remember(null);
  const center=chosen.reduce((v,s)=>v.add(s.center),new T.Vector3()).multiplyScalar(1/chosen.length),toward=cabinCenter.clone().sub(center),normal=new T.Vector3();
  for(const s of chosen){const n=s.normal.clone();if(n.dot(toward)<0)n.negate();normal.add(n);}
@@ -1537,23 +1590,28 @@ function directCamera(T,upper,mode,aspect=16/9){
  let pose=null;
  if(mode==='screens'){
   // Stay on the display normal; never slide to an oblique side angle.
-  const candidates=[1.15,1,0.85,0.72,0.6,1.35,1.55].map(k=>Math.max(.10,fit*k));
+  /* laneC240: portrait phones need a closer eye + wider fov or
+     the eye sits behind the seat backs and the bank reads black;
+     prefer all three displays clear, then fov near 82. */
+  const candidates=[0.55,0.7,0.85,1,1.15,1.35].map(k=>Math.max(.35,fit*k));
   let best=null;
   for(const distance of candidates){
-   const eye=center.clone().addScaledVector(normal,distance),fov=2*Math.atan(extent*1.12/Math.max(.01,distance-depth))*180/Math.PI;
-   const visible=chosen.filter(s=>!blocked(eye,s.center)).length,score=visible*100-(fov>100?50:0)-Math.abs(fov-65)*.03;
+   const eye=center.clone().addScaledVector(normal,distance),fov=2*Math.atan(extent*1.06/Math.max(.01,distance-depth))*180/Math.PI;
+   const visible=chosen.filter(s=>!blocked(eye,s.center)).length,score=visible*100-Math.max(0,fov-98)*2-Math.abs(fov-82)*.05;
    if(!best||score>best.score)best={eye,fov:Math.max(24,Math.min(100,fov)),visible,score};
   }
   if(best)pose={eye:best.eye,target:center,up,fov:best.fov,visible:best.visible,total:chosen.length,normal};
  }else{
   // Eye remains INSIDE the pane and looks along its outward normal.
   // Try only straight-line positions; never move outside the capsule.
-  const d=Math.max(.08,Math.min(.65,fit*.68));let best=null;
-  for(const distance of [d,d*.75,d*.5,d*1.25]){
+  /* laneC240: eye close to the pane so the outside view fills
+     the frame instead of dark liner around a small porthole. */
+  const d=Math.max(.14,Math.min(.42,fit*.45));let best=null;
+  for(const distance of [d,d*.75,d*1.3,d*.55]){
    const eye=center.clone().addScaledVector(normal,distance),clear=!blocked(eye,center);
    if(!best||clear&&!best.clear)best={eye,clear};if(clear)break;
   }
-  if(best)pose={eye:best.eye,target:center.clone().addScaledVector(normal,-Math.max(.2,d)),up,fov:65,visible:best.clear?1:0,total:1,normal};
+  if(best)pose={eye:best.eye,target:center.clone().addScaledVector(normal,-2),up,fov:72,visible:best.clear?1:0,total:1,normal};
  }
  if(pose){pose.cabin=cabin;pose.meshes=chosen.map(s=>s.name);pose.mode=mode;}
  return remember(pose);

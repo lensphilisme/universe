@@ -16,7 +16,7 @@ test('entry and canopy lighting responds to heat and phase',()=>{
 test('shield and gas emission depend on local temperature and optical depth',()=>{
  assert.match(rv,/drGrain\)\*uDragonGlow\*uDragonGlow/);
  assert.match(rv,/198fire shell lower-band/);
- assert.match(rv,/strength\*strength\*3\.6\*opticalStep/);
+ assert.match(rv,/strength\*strength\*2\.3\*opticalStep/); /* laneA241 downstream wake translucent, was 3.6 solid slab */
  assert.match(fl,/opticalStep\*\(\.82\+1\.08\*uThrottle\)/);
  assert.match(fl,/uDensity\*mixGas\*tail\*dilution/);
 });

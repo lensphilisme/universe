@@ -492,6 +492,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
     !Number.isFinite(section.center.z)))section=null;
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
+ if(skin)return; /*242 no noise diffuse-darkening on shell/tank/trunk skins: stipple read as cracks post-separation; authored albedo exact*/
  const strength=kind==='ablator'?.13:heat?.14:kind==='tank'?.13:kind==='ceramic'?.03:skin?.095:.065; /*226 ceramic whole shell, noise read as cracks*/
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
@@ -814,7 +815,7 @@ function trunkTiles(T,section){
    }
    const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=8;map.needsUpdate=true;
    window.LunxAssets?.proceduralSet192?.({map},'vehicle-trunk-solar',256); /*192 baked KTX2 twin, generator fallback*/
-   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.68,metalness:.05,envMapIntensity:.10,side:T.FrontSide}); /*225 FrontSide+matte: DoubleSide backfaces formed flat navy annulus around capsule head-on (owner 219 ring); real panels only face outward*/
+   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.42,metalness:.05,envMapIntensity:.38,side:T.FrontSide}); /*242 solar cells readable, not black slab (scalar only)*/ /*225 FrontSide+matte: DoubleSide backfaces formed flat navy annulus around capsule head-on (owner 219 ring); real panels only face outward*/
    for(const [source,g] of groups){
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(g.color,3));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();
     const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true,tiles:g.pos.length/15};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);
@@ -1084,24 +1085,14 @@ function stage1Livery(T,booster){
 // Dielectric Fresnel is evaluated by the renderer, not painted onto glass.
 function authoredDragonPaint(name){return /V44\s+(?:LunX painted front shell|wraparound satin gradient)/i.test(_name106(name));} /* deep-local-106 Symbol/huge name */
 function dragonPaintFinish(m){
- // Preserve authored color, maps and gradient. A satin dielectric surface
- // uses bounded authored normal detail instead of generated panel noise.
- m.metalness=0;m.metalnessMap=null;m.roughness=.78;m.roughnessMap=null;m.envMapIntensity=.14; /*226 white shell, env wash off*/
- /*217: authored gradient runs to pure black at the nose; in orbit that
-  * reads as broken/missing panels against black space (moon216 coast).
-  * Lift only the black floor to charcoal composite in-shader; white
-  * shell, LunX lettering and gradient shape are untouched. */
- if(typeof m.onBeforeCompile==='function'&&!m.userData?.dragonPaint218){
-  if(m.userData)m.userData.dragonPaint218=true;
-  const old=m.onBeforeCompile;
-  m.onBeforeCompile=function(shader,renderer){
-   old.call(this,shader,renderer);
-   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-    '#include <map_fragment>\nfloat dpLum=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722)); vec3 dpC=max(diffuseColor.rgb,vec3(0.0)); float dpSat=max(dpC.r,max(dpC.g,dpC.b))-min(dpC.r,min(dpC.g,dpC.b)); vec3 dpBW=mix(vec3(0.028,0.030,0.034),vec3(0.94,0.94,0.93),smoothstep(0.34,0.52,dpLum)); /*226 owner: black/white as liftoff, authored grey gradient/windows/recess -> true black or white, lighting alone shades it*/ vec3 dpGold=pow(dpC,vec3(0.55))*0.85; float dpWarm=smoothstep(0.05,0.18,dpC.r-dpC.b)*smoothstep(0.08,0.25,dpSat); diffuseColor.rgb=mix(dpBW,dpGold,dpWarm); /*226 warm LunX gold only; blue-grey painted windows go black, not lifted*/');
-  };
-  m.customProgramCacheKey=()=>'dragon-paint-226';
- }
- if(m.normalMap)m.normalScale?.setScalar(.05); /*226 stipple read as cracked panels*/
+ // Owner correction 241: his own authored gradient, exactly. The GLB
+ // albedo (black nose -> gradient -> white shell, LunX lettering, painted
+ // windows) is NOT transformed: no 217 black-floor lift, no 218/225 pow
+ // lift, no 226 black/white binarisation. diffuseColor reaches lighting
+ // exactly as authored; only scalar surface response is bounded so the
+ // shell stays whole (no env wash, no normal stipple reading as cracks).
+ m.metalness=0;m.metalnessMap=null;m.roughness=.72;m.roughnessMap=null;m.envMapIntensity=.22; /*242 readable whole shell in orbit light, still no env wash*/
+ if(m.normalMap)m.normalScale?.setScalar(.02); /*242 stipple read as cracked panels post-separation*/
  if('clearcoat'in m)m.clearcoat=0;if('clearcoatRoughness'in m)m.clearcoatRoughness=.5;
  if('specularIntensity'in m)m.specularIntensity=.35; /*226*/
  return m;
@@ -1179,19 +1170,21 @@ function apply(T,booster,upper,stage2,options={}){
    // Authored paint and logo maps remain intact, while glossy metal behavior
    // from source maps is disabled on these opaque visual panels.
    if(kind==='ceramic'){
-    m.roughness=.82;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=region==='trunk'?.13:.14;m.color.multiplyScalar(region==='trunk'?.90:.94); /*226 owner white shell: .56/.70 grey wash removed; blowout is rig exposure, not albedo*/
+    m.roughness=.80;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=region==='trunk'?.20:.22; /*242 orbit-readable shell/trunk*/m.color.multiplyScalar(region==='trunk'?.90:.94); /*226 owner white shell: .56/.70 grey wash removed; blowout is rig exposure, not albedo*/
     if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.25;
-    if(m.normalMap)m.normalScale?.setScalar(.08); /*226 cracked-panel stipple off*/
+    if(m.normalMap)m.normalScale?.setScalar(.03); /*242 cracked-panel stipple off*/
    }
    if(kind==='ceramic'&&part==='dragon'&&region!=='trunk'){m.color.set(0x17191b);m.map=null;m.normalMap=null;m.roughnessMap=null;m.roughness=.92;m.envMapIntensity=.06;m.side=0;if('specularIntensity'in m)m.specularIntensity=.15;} /*226 recess/inner plastic was grey stippled cracked cards; black smooth composite*/
    if(kind==='hatch'){if(part==='dragon'){m.color.multiplyScalar(.18);m.map=null;m.normalMap=null;}m.envMapIntensity=.08; /*226, visual229c pale hatch-liner triangle by X -> black recess, whole black/white */m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;} /*218 hatch surround*/
-   if(kind==='tank'){m.envMapIntensity=.27;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.20);}
+   if(kind==='tank'){m.envMapIntensity=.32;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.06);} /*242 stage2/trunk tank whole, no stipple*/
    if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}
    if(kind==='tank'||kind==='ceramic'||kind==='weld'){
-    // Vary finish per original panel without touching the authored artwork.
-    let h=0;for(const ch of o.name)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;
-    m.color.multiplyScalar(.96+(h%9)*.005);
-    if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));m.roughnessMap=roughnessVariant(maps,h);m.roughness=1;}
+    /*242 whole shell: no per-panel colour multiply and no per-panel
+     * roughness-offset variant — adjacent panels stepped in albedo and
+     * sheen at every seam and read as cracked/broken panels after
+     * capsule separation (owner). One shared finish across panels;
+     * authored albedo/gradient untouched. */
+    if(o.geometry.attributes.uv&&!m.roughnessMap){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));m.roughnessMap=maps.roughnessMap;m.roughness=1;}
    }
    if(kind==='vacuum'){m.roughness=.77;m.metalness=.32;m.envMapIntensity=.24;m.metalnessMap=null;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'||kind==='pipe'||kind==='fastener'){
