@@ -71,6 +71,24 @@ for(const sh of Object.values(heatShields)){
  * returned the inherited Object, so beginEarthReturn built a
  * shield with undefined id/ablative/capacity (NaN shield). */
 function heatShield(id){return Object.prototype.hasOwnProperty.call(heatShields,id)?heatShields[id]:heatShields.leo;}
+/*242 laneF designer pricing only: entry heat load the fitted
+ * shield must absorb on Earth return, from the integrated
+ * loads above (LEO entry ~200 MJ/m2, lunar return ~420).
+ * Mars/other returns are not priced here — load null, never
+ * invented; the designer warns unpriced. Warn-and-allow. */
+function entryHeatPrice(destination,shieldId){
+ const sh=heatShield(shieldId);
+ const loadMJm2=destination==='moon'?420
+  :destination==='earth'||destination==='manual'?200:null;
+ const capacityMJm2=sh.capacityJm2/1e6;
+ return {destination:typeof destination==='string'?destination.slice(0,64):null,
+  shieldId:sh.id,loadMJm2,capacityMJm2,
+  usedFrac:loadMJm2==null?null:loadMJm2/capacityMJm2,
+  marginMJm2:loadMJm2==null?null:capacityMJm2-loadMJm2,
+  survives:loadMJm2==null?null:loadMJm2<=capacityMJm2,
+  entrySpeedKms:destination==='moon'?11.0
+   :destination==='earth'||destination==='manual'?7.8:null};}
+
 const _smooth01=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
 
 /* deep-local-153 canonical component state. Guidance/Return commands
@@ -1811,12 +1829,137 @@ function availDvMps(prop,fuelKg){
  return isp*G0*Math.log((prop.dryKg+
   Math.max(0,Number.isFinite(fuelKg)?fuelKg:0))/prop.dryKg);
 }
+/*240 lunar-orbit clamp made explicit: guidance targets
+ * 50..2,000 km circular (below 50 km mascon/terrain risk in
+ * this model, above 2,000 the elliptical capture is cheaper).
+ * The walkthrough now offers the 50 km floor itself, and any
+ * out-of-range declaration is recorded on prop, never silent. */
+function lunarOrbitTargetKm(prop){
+ const want=prop&&Number.isFinite(prop.lunarOrbitAltKm)?
+  prop.lunarOrbitAltKm:0;
+ if(!(want>0))return 0;
+ const clamped=Math.max(50,Math.min(2000,want));
+ if(prop)prop._lunarOrbitClamped=clamped!==want?
+  {requestedKm:want,flownKm:clamped,
+   reason:'guidance circular range 50-2000 km'}:null;
+ return clamped;}
+/*242 laneE owner add: autopilot lunar-orbit count before TEI.
+ * Choice 1 / 3 / 6 / custom (custom bounds 1..30, labelled in
+ * the walkthrough). Guidance counts COMPLETED lunar orbits by
+ * periapsis passages (Moon-relative radial velocity - -> + near
+ * periapsis, bound orbit, at least 0.6 period since arming/the
+ * last count so a near-circular orbit's small radial wobble
+ * cannot double-count) and only then arms TEI/return
+ * (return-wait window search). Return pressed any time sets
+ * returnToEarth first and is never gated by the count; manual
+ * guidance (prop flag or walkthrough-published mode) counts
+ * and labels but never auto-arms. Warn-and-allow: an
+ * unaffordable count still flies, physics decides. */
+const LUNAR_ORBITS_MIN=1,LUNAR_ORBITS_MAX=30,
+ LUNAR_ORBIT_MAINT_MPS=15; /* priced allowance per extra orbit */
+function parseLunarOrbitsBeforeReturn(value,customValue){
+ let choice=null,requested=null;
+ if(value&&typeof value==='object'){
+  choice=value.choice!=null?String(value.choice):
+   value.count!=null?String(value.count):null;
+  if(customValue===undefined)customValue=
+   value.custom!=null?value.custom:value.customCount;}
+ else if(value!=null&&value!=='')choice=String(value);
+ if(choice==='custom'){requested=Number(customValue);}
+ else if(choice!=null&&choice!==''){requested=Number(choice);}
+ const valid=Number.isFinite(requested)&&requested>0;
+ const rounded=valid?Math.round(requested):LUNAR_ORBITS_MIN;
+ const count=Math.max(LUNAR_ORBITS_MIN,
+  Math.min(LUNAR_ORBITS_MAX,rounded));
+ return {count,
+  choice:choice==='custom'||(valid&&[1,3,6].indexOf(count)<0)?
+   'custom':String(count),
+  requested:valid?requested:null,valid,
+  clamped:valid&&count!==rounded,
+  min:LUNAR_ORBITS_MIN,max:LUNAR_ORBITS_MAX};}
+function lunarOrbitsTarget(prop){
+ const raw=prop&&(prop.lunarOrbitsBeforeReturn!=null?
+   prop.lunarOrbitsBeforeReturn:
+   prop.lunarOrbitCount!=null?prop.lunarOrbitCount:
+   prop._lunarOrbitsChoice);
+ const parsed=parseLunarOrbitsBeforeReturn(
+  raw!=null?raw:root.__universeLunarOrbitsBeforeReturn,
+  prop&&prop.lunarOrbitsCustom!=null?prop.lunarOrbitsCustom:
+   root.__universeLunarOrbitsCustom);
+ if(prop){prop._lunarOrbitsTarget=parsed.count;
+  prop._lunarOrbitsChoiceParsed=parsed;}
+ return parsed;}
+function lunarOrbitManual(prop){
+ return !!(prop&&(prop.manualGuidance===true||
+  prop.guidanceMode==='manual'))||
+  root.__universeGuidanceMode==='manual';}
+/* Sample: {elapsed,rM,vrM,vM,epsM,periM,apoM,eM}. Returns the
+ * live counter state; arms return on prop when the chosen
+ * count completes (autopilot only, never over a Return press
+ * already made). Exported for tests. */
+function updateLunarOrbitCounter(prop,sample){
+ if(!prop||!sample||!Number.isFinite(sample.elapsed)||
+    !Number.isFinite(sample.rM)||!Number.isFinite(sample.vrM)||
+    !Number.isFinite(sample.epsM))return null;
+ const target=lunarOrbitsTarget(prop).count;
+ if(!Number.isFinite(prop._lunarOrbitsCompleted))
+  prop._lunarOrbitsCompleted=0;
+ const muM=bodies.moon[1];
+ const aM=sample.epsM<0?-muM/(2*sample.epsM):Infinity;
+ const periodS=Number.isFinite(aM)&&aM>0?
+  2*Math.PI*Math.sqrt(aM*aM*aM/muM):null;
+ const periM=Number.isFinite(sample.periM)?sample.periM:
+  Number.isFinite(aM)&&Number.isFinite(sample.eM)?
+   aM*(1-sample.eM):sample.rM;
+ const apoM=Number.isFinite(sample.apoM)?sample.apoM:
+  Number.isFinite(aM)&&Number.isFinite(sample.eM)?
+   aM*(1+sample.eM):sample.rM;
+ if(prop._lunarOrbitCountArmedAt===undefined)
+  prop._lunarOrbitCountArmedAt=sample.elapsed;
+ const sinceRef=sample.elapsed-Math.max(
+  prop._lunarOrbitCountArmedAt,
+  Number.isFinite(prop._lunarOrbitLastCountAt)?
+   prop._lunarOrbitLastCountAt:-Infinity);
+ const bound=sample.epsM<0&&sample.rM>bodies.moon[0];
+ const nearPeri=sample.rM<=Math.max(periM*1.5,periM+6e5);
+ const crossed=Number.isFinite(prop._lunarOrbitPrevVrM)&&
+  prop._lunarOrbitPrevVrM<0&&sample.vrM>=0;
+ let counted=false;
+ if(bound&&nearPeri&&crossed&&periodS&&
+    sinceRef>=0.6*periodS&&!prop.returnToEarth){
+  prop._lunarOrbitsCompleted+=1;counted=true;
+  prop._lunarOrbitLastCountAt=sample.elapsed;}
+ prop._lunarOrbitPrevVrM=sample.vrM;
+ const completed=prop._lunarOrbitsCompleted;
+ const remaining=Math.max(0,target-completed);
+ const manual=lunarOrbitManual(prop);
+ let armed=false;
+ if(remaining===0&&!manual&&!prop.returnToEarth&&
+    prop.guidancePhase==='lunar-orbit'){
+  prop.returnToEarth=true;prop.guidancePhase='return-wait';
+  prop._lunarReturnArmedByAutopilot=true;
+  prop._lunarReturnArmedAt=sample.elapsed;armed=true;}
+ const live={target,completed,remaining,counted,armed,manual,
+  periodS,periAltKm:(periM-bodies.moon[0])/1000,
+  apoAltKm:(apoM-bodies.moon[0])/1000,
+  altKm:(sample.rM-bodies.moon[0])/1000,
+  speedKmh:Number.isFinite(sample.vM)?sample.vM*3.6:null,
+  periSpeedKmh:Number.isFinite(aM)&&periM>0?
+   Math.sqrt(Math.max(0,muM*(2/periM-1/aM)))*3.6:null,
+  apoSpeedKmh:Number.isFinite(aM)&&apoM>0?
+   Math.sqrt(Math.max(0,muM*(2/apoM-1/aM)))*3.6:null,
+  fuelKg:Number.isFinite(prop.fuelKg)?prop.fuelKg:null,
+  availDvMps:availDvMps(prop,prop.fuelKg),
+  phase:prop.guidancePhase||null,elapsed:sample.elapsed};
+ prop._lunarOrbitLive=live;
+ root.__universeLunarOrbitLive=live;
+ return live;}
 function captureDvEstMps(prop,m){
  if(!m||!m.vRelMoon||!(m.dist>0)||!Number.isFinite(norm(m.vRelMoon)))
   return Infinity;
  const muM=bodies.moon[1];
  const rp=prop&&prop.lunarOrbitAltKm>0?bodies.moon[0]+
-  Math.max(50,Math.min(2000,prop.lunarOrbitAltKm))*1000:3e6;
+  lunarOrbitTargetKm(prop)*1000:3e6;
  const apoM=prop&&prop.lunarOrbitAltKm>0?rp:2.8e7;
  const epsM=norm(m.vRelMoon)*norm(m.vRelMoon)/2-muM/m.dist;
  const vPeri=Math.sqrt(Math.max(0,2*(epsM+muM/rp)));
@@ -2080,14 +2223,18 @@ function returnCorrectionPlan(s,earth,moon,moonPred){
   /* moon229: needed priced priceBurn; flown dv scales to
    * what is aboard (reserve withheld), like Newton branch. */
   plan.neededMps=Math.abs(bestDv);
-  const _useDv=plan.neededMps<=Math.max(0,avail-5)?bestDv:
+  /*240 corridor-now: a trim the tank can fully fund burns in
+   * full even inside the 5 m/s reserve — reaching the corridor
+   * now beats reserving for a later trim that may not exist.
+   * Unaffordable still scales to avail-5 (later MCC leverage). */
+  const _useDv=plan.neededMps<=avail?bestDv:
    Math.sign(bestDv)*Math.max(0,avail-5);
   const pred=gammaOf(_useDv);
   plan.vec=vHat.map(x=>x*_useDv);
   plan.dvMps=Math.abs(_useDv);
   plan.perigeeKm=pred.perigeeAltM/1000;
   plan.gammaDeg=pred.gammaDeg;plan.etaS=pred.t;
-  plan.affordable=plan.neededMps<=Math.max(0,avail-5);
+  plan.affordable=plan.neededMps<=avail; /*240 corridor-now*/
   if(plan.gammaDeg!==null&&plan.gammaDeg>-8.5&&
      plan.gammaDeg<-3.5)plan.mode='correction-corridor';
   return plan;}
@@ -2157,11 +2304,45 @@ function returnCorrectionPlan(s,earth,moon,moonPred){
   const vHat=unit(sub(s.v,earth.v||_guidZero));
   const along=vec[0]*vHat[0]+vec[1]*vHat[1]+vec[2]*vHat[2];
   vec=vHat.map(x=>x*along);pred=predOf(vec,_retPlanScr2);}
- plan.neededMps=Math.hypot(vec[0],vec[1],vec[2]);
- plan.affordable=plan.neededMps<=Math.max(0,avail-5);
- if(!plan.affordable&&plan.neededMps>0){
-  const use=Math.max(0,avail-5);
-  vec=vec.map(x=>x*use/plan.neededMps);
+ /*240 true price: dvCap is a flown-tranche safety cap, not the
+  * corridor price — capped far-miss plans read needed=90 m/s
+  * with perigee still 77,339 km (G2). Continue Newton in
+  * pricing only (priceBurn predictor, nothing flown) to price
+  * the real corridor burn; flown vec stays capped/tranched. */
+ plan.neededCapped=Math.hypot(vec[0],vec[1],vec[2])>=dvCap-1e-9&&
+  Math.abs(pred.perigeeAltM-65000)>3e6;
+ let neededTrue=Math.hypot(vec[0],vec[1],vec[2]);
+ if(plan.neededCapped){
+  let pVec=vec.slice(),pPred=pred;
+  for(let iter=0;iter<10;iter++){
+   const err=pPred.perigeeAltM-65000;
+   if(Math.abs(err)<12000)break;
+   const g=[0,0,0];let ok=true;
+   for(let i=0;i<3;i++){
+    const trial=pVec.slice();trial[i]+=2;
+    const tp=predOf(trial,_retPlanScr2);
+    if(tp.moonImpact){ok=false;break;}
+    g[i]=(tp.perigeeAltM-pPred.perigeeAltM)/2;}
+   const gg=g[0]*g[0]+g[1]*g[1]+g[2]*g[2];
+   if(!ok||!(gg>1))break;
+   let step=[-err*g[0]/gg,-err*g[1]/gg,-err*g[2]/gg];
+   const sn=Math.hypot(step[0],step[1],step[2]);
+   if(sn>400)step=step.map(x=>x*400/sn);
+   const trialVec=pVec.map((x,i)=>x+step[i]);
+   const trialPred=predOf(trialVec,_retPlanScr2);
+   if(trialPred.moonImpact)break;
+   if(Math.abs(trialPred.perigeeAltM-65000)>
+      Math.abs(err)&&iter>0)break;
+   pVec=trialVec;pPred=trialPred;
+   if(Math.hypot(pVec[0],pVec[1],pVec[2])>4000)break;}
+  neededTrue=Math.hypot(pVec[0],pVec[1],pVec[2]);
+  plan.neededPerigeeKm=pPred.perigeeAltM/1000;}
+ plan.neededMps=neededTrue;
+ plan.affordable=plan.neededMps<=avail; /*240 corridor-now*/
+ const _vecMag=Math.hypot(vec[0],vec[1],vec[2]);
+ if(_vecMag>0&&plan.neededMps>avail){
+  const use=Math.min(_vecMag,Math.max(0,avail-5));
+  vec=vec.map(x=>x*use/_vecMag);
   pred=predOf(vec,_retPlanScr2);}
  plan.vec=vec;plan.dvMps=Math.hypot(vec[0],vec[1],vec[2]);
  plan.perigeeKm=pred.perigeeAltM/1000;plan.gammaDeg=pred.gammaDeg;
@@ -3883,7 +4064,8 @@ function finitePropulsionCmd(s,target,points){
     const cheapPointAhead=eps<0&&vr>0&&r<0.85*rApo;
     if(plan.dvMps>=0.5&&prop.fuelKg>3&&
        (plan.mode==='correction-corridor'||plan.perigeeKm<3000||
-        plan.dvMps<=40)&&
+        plan.dvMps<=40||Math.abs(plan.perigeeKm-65)<
+        Math.abs(plan.basePerigeeKm-65))&& /*240 improves-any tranche: hyperbolic/far-miss partial no longer deferred whole; 25 m/s tranche + cumulative cap guard the tank*/
        (!cheapPointAhead||plan.dvMps<=60))
      return startReturnCorrection(s,plan);
     if(!plan.affordable)
@@ -3917,7 +4099,9 @@ function finitePropulsionCmd(s,target,points){
       return _cmdZero();}
      if(plan.dvMps>=0.5&&prop.fuelKg>3&&
         (plan.mode==='correction-corridor'||
-         plan.perigeeKm<3000||plan.dvMps<=40))
+         plan.perigeeKm<3000||plan.dvMps<=40||
+         Math.abs(plan.perigeeKm-65)<
+         Math.abs(plan.basePerigeeKm-65))) /*240 improves-any*/
       return startReturnCorrection(s,plan);}
     if(shipMoonDist>5e7)return _cmdZero();
     return _cmdUnitScaled(vVec,-1e6);}
@@ -4426,7 +4610,8 @@ function finitePropulsionCmd(s,target,points){
     if(plan.mode==='free-return')prop._returnWarning=null;
     const baseErr=Math.abs(plan.basePerigeeKm-65);
     const planErr=Math.abs(plan.perigeeKm-65);
-    const improves=planErr<baseErr*0.75;
+    const improves=planErr<baseErr*0.75||
+     (vr<0&&planErr<baseErr); /*240 inbound far-miss partial burns its tranche now — deferring 12 h can pass perigee; cumulative cap below still guards*/
     /* No huge partial burn that still misses by tens of Mm:
      * leverage improves toward apoapsis/inbound, so defer
      * and re-price (overshoot probe burned 211 m/s to a
@@ -5176,7 +5361,7 @@ function finitePropulsionCmd(s,target,points){
      * perilune near that altitude (capture/circularisation
      * burns then work at the right radius, Oberth-cheap). */
     const aimDist=prop.lunarOrbitAltKm>0?
-     bodies.moon[0]+Math.max(50,Math.min(2000,prop.lunarOrbitAltKm))*1000+600000
+     bodies.moon[0]+lunarOrbitTargetKm(prop)*1000+600000
      :3000000;
     if(base.err&&(prop.lunarOrbitAltKm>0?
         (base.dist>aimDist*1.2||base.dist<aimDist*0.85):
@@ -5223,8 +5408,7 @@ function finitePropulsionCmd(s,target,points){
       * least-infeasible still burns; nothing is refused. */
      const priceOf=(m,vec,wide,out)=>m.dist<(wide?8e6:4.5e6)?teiCapturePriceInto(m,prop,
       vec?norm(vec):0,{apoM:prop.lunarOrbitAltKm>0?
-       bodies.moon[0]+Math.max(50,Math.min(2000,
-        prop.lunarOrbitAltKm))*1000:2.8e7},out||{}):null;
+       bodies.moon[0]+lunarOrbitTargetKm(prop)*1000:2.8e7},out||{}):null;
      const scoreOld=(m,vec)=>Math.abs(m.dist-aimDist)+
       (prop.lunarOrbitAltKm>0?0:5e5*periAngleOf(m))+
       (vec?5e4*norm(vec):0);
@@ -5422,6 +5606,18 @@ function finitePropulsionCmd(s,target,points){
   const rM=norm(rMVec),vM=norm(vMVec),epsM=vM*vM/2-muM/rM;
   const hM=_crossInto(rMVec,vMVec,_guidHM),
    eMVec=_eccInto(vMVec,hM,muM,rM,rMVec,_guidEM),eM=norm(eMVec);
+  /*242 laneE: count completed lunar orbits (periapsis
+   * passages) in the stay orbit, publish live orbit state for
+   * the walkthrough labels, and arm TEI/return only when the
+   * chosen 1/3/6/custom count completes. Return/manual
+   * override inside the counter; capture/circularise phases
+   * do not count (the stay starts at lunar-orbit). */
+  if(prop.guidancePhase==='lunar-orbit'&&epsM<0){
+   const _aM=-muM/(2*epsM);
+   const _live=updateLunarOrbitCounter(prop,{elapsed:s.elapsed,
+    rM,vrM:dot(rMVec,vMVec)/Math.max(1,rM),vM,epsM,
+    periM:_aM*(1-eM),apoM:_aM*(1+eM),eM});
+   if(_live&&_live.armed)return _cmdZero();}
   /* Missed intercept must not stick in 'arrival' forever
    * (headless incl-10 case: closest approach 52,827 km, then
    * months labelled arrival). Receding, unbound and far from
@@ -5449,7 +5645,7 @@ function finitePropulsionCmd(s,target,points){
    * fuel-optimal elliptical capture, unchanged. */
   if(prop.lunarOrbitAltKm>0&&epsM<0){
    const rtM=bodies.moon[0]+
-    Math.max(50,Math.min(2000,prop.lunarOrbitAltKm))*1000;
+    lunarOrbitTargetKm(prop)*1000;
    const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
    /* Once achieved, coast: osculating periapsis swings
     * under Earth perturbation and chasing it burned
@@ -5529,6 +5725,21 @@ function finitePropulsionCmd(s,target,points){
     * 57 kg during a one-orbit stay, dropping available TEI
     * delta-v below the 283 m/s window need (proof). Only
     * impact-risk perilune is corrected. */
+   /*242 laneE multi-orbit stay: perilune decays ~500-1,000 km
+    * per elliptical orbit (return-wait proof), so a chosen
+    * 3/6/custom stay needs the same apoapsis perilune guard
+    * return-wait flies, capped at the priced allowance
+    * (15 m/s per chosen orbit) so it cannot eat TEI reserve.
+    * One-orbit stays with a healthy perilune never burn. */
+   if(prop.guidancePhase==='lunar-orbit'&&
+      periM<bodies.moon[0]+9e5&&rM>0.85*apoM&&
+      (eM<=1e-6||dot(eMVec,rMVec)/(eM*rM)<-Math.cos(0.5))&&
+      prop.fuelKg>250){
+    if(prop._lunarMaintBurned===undefined)
+     startBurn(prop,'_lunarMaint');
+    if(trackBurn(prop,'_lunarMaint')<
+       LUNAR_ORBIT_MAINT_MPS*lunarOrbitsTarget(prop).count)
+     return _cmdUnitScaled(vMVec,1e6);}
    if(prop.guidancePhase==='lunar-orbit'&&
       periM>bodies.moon[0]+1e5)return _cmdZero();
    const cosNuM=eM>1e-6?dot(eMVec,rMVec)/(eM*rM):1;
@@ -5761,6 +5972,6 @@ return {hooks:{
      prop,'aft',ambient).actualThrustN;
    }
    if(s.returnVehicle&&!s.returnVehicle.kitAttached){const _capDry=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?Math.max(dragonReturn.massKg,(prop.dryKg||0)-6185):dragonReturn.massKg;s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?_capDry+prop.fuelKg:prop.massKg;}}}
-},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep}};
+},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,entryHeatPrice,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,lunarOrbitTargetKm,parseLunarOrbitsBeforeReturn,lunarOrbitsTarget,updateLunarOrbitCounter,LUNAR_ORBITS_MIN,LUNAR_ORBITS_MAX,LUNAR_ORBIT_MAINT_MPS,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep}};
 });
 })(typeof window==='undefined'?globalThis:window);

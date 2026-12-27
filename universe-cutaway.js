@@ -55,6 +55,16 @@ function propellantLevels(input){
  * and damages the part; liquid names the propellant level that
  * fills it. */
 const INFERRED=[
+ /* laneC240: translucent shell outlines per assembly — the
+    ghosted GLB shell alone (opacity .16, clipped) read as
+    "rocket missing" with floating spheres (proof240). These
+    keep the vehicle silhouette in place around its internals. */
+ {assembly:'centre',id:'centre-shell-outline',label:'Core shell outline (inferred)',
+  shape:'shell',componentId:'structure',y0:0,y1:41,r:1.86},
+ {assembly:'stage2',id:'stage2-shell-outline',label:'Stage 2 shell outline (inferred)',
+  shape:'shell',componentId:'structure',y0:-6,y1:12,r:1.86},
+ {assembly:'capsule',id:'capsule-shell-outline',label:'Dragon shell outline (inferred)',
+  shape:'shell',componentId:'structure',y0:-4.2,y1:4.4,r:1.92},
  {assembly:'centre',id:'core-lox-tank',label:'Core LOX tank (inferred)',
   shape:'tank',componentId:'tank',liquid:'centre',fluid:'lox',
   y0:14,y1:36,r:1.62},
@@ -269,7 +279,7 @@ function createRig(T){
   meshes.push(mesh);return mesh;
  };
  for(const spec of INFERRED){
-  if(spec.shape==='tank'||spec.shape==='line'||spec.shape==='disc'){
+  if(spec.shape==='tank'||spec.shape==='line'||spec.shape==='disc'||spec.shape==='shell'){
    const shell=mk(spec,cyl);shell.userData.role='shell';
    if(spec.liquid){const liquid=mk(spec,cyl);
     liquid.userData.role='liquid';}
@@ -315,9 +325,9 @@ function updateRig(rig,state,anchors,lod,nowMs){
  const now=Number.isFinite(nowMs)?nowMs:
   (typeof performance!=='undefined'?performance.now():Date.now());
  const revealBudget=lod&&Number.isFinite(lod.revealBudget)?
-  Math.max(0,Math.floor(lod.revealBudget)):6;
+  Math.max(0,Math.floor(lod.revealBudget)):14; /* laneC240: 6/80ms at low fps left cutaway half-built */
  const revealIntervalMs=lod&&Number.isFinite(lod.revealIntervalMs)?
-  Math.max(0,lod.revealIntervalMs):80;
+  Math.max(0,lod.revealIntervalMs):50;
  let revealLeft=(lod&&lod.deferReveal)||now-(rig.lastRevealAt??-Infinity)<revealIntervalMs
   ?0:revealBudget;
  /* Eligibility first: meshes that cannot show this frame (empty
@@ -361,15 +371,22 @@ function updateRig(rig,state,anchors,lod,nowMs){
   if(role==='pod'&&lod&&!lod.showPods&&p.shape==='pods'){
    mesh.visible=false;continue;}
   const squash=1-.3*p.deformation;
-  const col=role==='liquid'&&p.fluidColour?p.fluidColour:p.colour;
+  /* laneC240: internals must read at phone size — fluid-tinted
+     tank shells, strong liquids, faint white shell outline;
+     temperature colour still drives non-fluid parts. */
+  let col=role==='liquid'&&p.fluidColour?p.fluidColour:p.colour;
+  if(p.shape==='shell')col=[.92,.96,1];
+  else if(role!=='liquid'&&p.fluidColour)
+   col=p.fluidColour.map((v,i)=>v*.65+p.colour[i]*.35);
   if(mesh.material.color?.setRGB)
    mesh.material.color.setRGB(col[0],col[1],col[2]);
-  mesh.material.opacity=role==='liquid'?Math.min(.85,p.opacity+.3)
-   :p.opacity;
+  mesh.material.opacity=p.shape==='shell'?.38 /* fix242 laneG: .16 shell outline read as missing rocket/floating spheres against sky+terrain */
+   :role==='liquid'?Math.min(.92,p.opacity+.37)
+   :Math.min(.85,p.opacity+.25);
   const idx=mesh.userData.index||0,n=p.count||1;
   const ang=n>1?(idx/n)*Math.PI*2+(p.assembly==='capsule'?.78:0):0;
   const rx=(p.ringR||0)*Math.sin(ang),rz=(p.ringR||0)*Math.cos(ang);
-  if(p.shape==='tank'||p.shape==='disc'){
+  if(p.shape==='tank'||p.shape==='disc'||p.shape==='shell'){
    const h=(p.y1??p.y+.16)-(p.y0??p.y-.16),y0=p.y0??p.y-.16;
    if(role==='liquid'){
     const f=p.propellantFraction;

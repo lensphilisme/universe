@@ -732,7 +732,7 @@ function attach(T,section){
  }
  if(box.isEmpty())return;
  box.getCenter(group.position);group.position.y=section.y+CG;body.add(group);
- walk98(body,o=>{if(o.isMesh&&/dragon_(?:capsule|outer)_surface/i.test(o.name)){if(o.geometry?.index)o.geometry.computeVertexNormals();const ms=Array.isArray(o.material)?o.material:[o.material];for(const m of ms)if(m&&'flatShading' in m){m.flatShading=false;if('roughness' in m)m.roughness=Math.min(m.roughness??.45,.42);m.needsUpdate=true;}}});
+ walk98(body,o=>{if(o.isMesh&&/dragon_(?:capsule|outer)_surface/i.test(o.name)){if(o.geometry?.index)o.geometry.computeVertexNormals();const ms=Array.isArray(o.material)?o.material:[o.material];for(const m of ms)if(m&&'flatShading' in m){m.flatShading=false;m.needsUpdate=true;} /*242 keep vehicle-detail scalar finish: .42 roughness clamp made glossy facets read cracked*/}});
  const {bell,housing,saddle}=geometry(T),matricesLocal=matrices(T);
  const nozzles=new T.InstancedMesh(bell,new T.MeshStandardMaterial({vertexColors:true,metalness:.82,roughness:.34,flatShading:false,envMapIntensity:.85,side:T.DoubleSide}),24);
  const pods=new T.InstancedMesh(housing,new T.MeshStandardMaterial({vertexColors:true,roughness:.4,metalness:.06,flatShading:false,envMapIntensity:.7,side:T.DoubleSide}),4);

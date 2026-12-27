@@ -63,6 +63,7 @@ function create(T,body,origin,height){
  const cloth=new T.Mesh(fabric,new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide,envMapIntensity:.35})); /* visual229c day-side: env 1 blew white gores / tinted shade navy; sun+fill own it */
  const strings=new T.LineSegments(cords,new T.LineBasicMaterial({color:0xdad4bc,opacity:.67,transparent:true,depthWrite:false}));
  cloth.name='Reefed recovery fabric';strings.name='Suspension lines';
+ cloth.visible=strings.visible=false; /*fix242 laneH: h11 orbit probe showed Suspension lines vis=true in parking orbit; recovery geometry starts hidden and only update() with a real canopy/water state may show it*/
  const objects=[cloth,strings];
  // Use the same wave field, impact ring and hydrostatic solver as the
  // return worker. The wave patch fades to the existing terrain at its edge.
@@ -186,7 +187,8 @@ function create(T,body,origin,height){
  function update(snapshot){
   const h=state(snapshot);out.count=out.spray=out.heave=out.tiltX=out.tiltZ=out.slack=0;out.water=false;
   anchor.visible=!!h;
-  if(!h){age=-1;entry=null;return out;}
+  if(!h){age=-1;entry=null;cloth.visible=strings.visible=false;
+   if(water)water.visible=particles.visible=crown.visible=false;return out;} /*fix242 laneH no canopy/water state in flight = no lines/cloth/water, regardless of stale flags*/
   out.water=h.water;out.slack=h.slack;out.count=h.count;
   const level=sea(snapshot,h);
   cloth.visible=strings.visible=h.count>0;

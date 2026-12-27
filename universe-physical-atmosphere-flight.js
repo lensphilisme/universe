@@ -385,10 +385,23 @@ function attach(T,group,origin,options={}){
  float mu=dot(d,sunDir),pr=3./(16.*3.14159265)*(1.+mu*mu),g=asym,hg=max(.001,1.+g*g-2.*g*mu),pm=(1.-g*g)/(4.*3.14159265*hg*sqrt(hg));
  vec3 radiance=solar*4.2*(sumR*br*pr+sumM*bm*pm+ms171*sumMS171*0.05); /*197earth ISS limb thinner paler, disc skylight in surface shader*/ /*171/174 second-order isotropic 1/4pi, labelled approx*/
  vec3 trans=exp(-(br*viewOD.x+be*viewOD.y+bo171*viewOD.z));
- // Sky rays already represent integrated radiance. Do not multiply
- // by optical opacity a second time over black space (old dark-sky bug).
- // Ground rays blend haze with the surface using mean transmittance.
- float alpha=groundRay?clamp(1.-dot(trans,vec3(.2126,.7152,.0722)),.0001,1.):1.;
+ // laneB241: optically thick tangent rays are the brightest part
+ // of a real daytime sky (multiple scattering), never black. The
+ // single-scatter sum alone can come out near zero on those rays
+ // in the product pass, painting the black horizon band. Floor
+ // the radiance by the opaque fraction with a daylight horizon
+ // tint, scaled by solar so night/terminator stays dark.
+ radiance+=solar*vec3(.055,.075,.095)*(1.-dot(trans,vec3(.2126,.7152,.0722)));
+ // laneB241 black horizon band: sky rays forced alpha=1, so any
+ // near-horizon ray whose integrated radiance came out near zero
+ // replaced the daylight sky dome with opaque black (measured
+ // (3,4,4) band over a (131,158,165) dome; uniforms eyeKm/sunDir/
+ // radius/top/toKm all sane, lookup on/off and solar x5 unchanged).
+ // Alpha is optical opacity for every ray: rgb=radiance/alpha
+ // blended at alpha still contributes exactly radiance over black
+ // space (no double opacity), and over the dome/surface the
+ // background shows through by the ray's real transmittance.
+ float alpha=clamp(1.-dot(trans,vec3(.2126,.7152,.0722)),.0001,1.);
  gl_FragColor=vec4(radiance/max(alpha,.02),alpha);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>

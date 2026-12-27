@@ -146,7 +146,10 @@ function entryState(input){
  /* Wake: trailing ionised gas, length grows with flux/speed, dies
   * with flux; damaged/failed assemblies shed a longer turbulent wake. */
  const wakeStrength=clamp01(shockGlow*(0.55+0.45*clamp01(flux/8e5)));
- const wakeLengthM=wakeStrength*(6+26*clamp01(Math.log10(Math.max(1,flux))/6.3))*
+ /* laneA241: luminous wake length trimmed (was 6+26*log term,
+  * ~25 m at 0.8 MW/m2, swallowing chase framing as a solid
+  * slab); ~20 m at peak intact flux, damaged/failed still longer. */
+ const wakeLengthM=wakeStrength*(5+21*clamp01(Math.log10(Math.max(1,flux))/6.3))*
   (1+0.7*shieldDmg+(i.failed?.5:0));
  /* Ablation: PICA pyrolysis above ~90 kW/m2 (153/returnThermal pin);
   * rate = excess flux x shield area / effective heat of ablation.
