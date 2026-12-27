@@ -46,9 +46,11 @@ const P = globalThis.UniversePhysics;
  *     at current mass regardless of tank), so dry needed =
  *     funded needed (23.74 m/s), dry shallow trim needed
  *     0.5625 / affordable=false. Flown burn still fuel-gated.
- *  G2 needed is dvCap-limited, not a true corridor price:
- *     full-fuel 100 Mm circular needed = dv = 90 m/s cap with
- *     perigee still 77,339 km; mode stays 'correction'.
+ *  G2 FIXED 240: needed is the true corridor price (pricing-
+ *     only Newton past the dvCap): 100 Mm circular needed
+ *     ~1,307 m/s (analytic vis-viva ~1,303) landing predicted
+ *     perigee ~67 km; flown dv stays the 90 m/s cap tranche,
+ *     perigee 77,339 km, neededCapped=true.
  *  G3 avail < 5 m/s burns nothing (10 kg aboard, dv 0): the
  *     reserve floor, not physics, decides.
  *  G4 Partial burn deferral: return-coast only starts the
@@ -114,10 +116,10 @@ test('tiny fuel: plan scales dv to avail-5, affordable=false, needed>avail, neve
     /* moon229: needed priced priceBurn = 90 cap (G2) at every
      * tank level; the old 41.02 was a truncated-burn artefact
      * (Newton vec 41, only ~16 could actually burn). */
-    [60, 11.784271063656725, 90],
-    [30, 3.4041049341002, 90],
-    [10, 0, 90], // G3: reserve floor eats avail 2.80
-    [0, 0, 90],
+    [60, 11.784271063656725, 1307.3], /*240 true price*/
+    [30, 3.4041049341002, 1307.3],
+    [10, 0, 1307.3], // G3: reserve floor eats avail 2.80
+    [0, 0, 1307.3],
   ];
   const dirs = [];
   for (const [fuelKg, dv, needed] of cases) {
@@ -128,12 +130,12 @@ test('tiny fuel: plan scales dv to avail-5, affordable=false, needed>avail, neve
     near(plan.dvMps, dv, 1e-6, `fuel ${fuelKg} scaled dv`);
     near(plan.dvMps, Math.max(0, plan.availMps - 5), 1e-9,
       'dv = max(0, avail-5)');
-    near(plan.neededMps, needed, 1e-4, `fuel ${fuelKg} needed`);
+    near(plan.neededMps, needed, 1, `fuel ${fuelKg} needed`); /*240*/
     assert.ok(plan.neededMps > plan.availMps,
       `needed ${plan.neededMps} > avail ${plan.availMps}`);
     assert.equal(plan.affordable, false);
     assert.equal(plan.affordable,
-      plan.neededMps <= Math.max(0, plan.availMps - 5));
+      plan.neededMps <= plan.availMps); /*240 corridor-now*/
     assert.equal(plan.mode, 'correction');
     near(Math.hypot(...plan.vec), plan.dvMps, 1e-9, '|vec| = dv');
     near(plan.basePerigeeKm, 93045.19, 1, 'base perigee km');
@@ -158,9 +160,11 @@ test('full fuel affords the capped plan; free-return zero even dry; shallow trim
   const full = planOf(stateA({ fuelKg: 20000 }));
   assert.equal(full.affordable, true);
   near(full.availMps, 3139.591059187318, 1e-6, 'full avail');
-  near(full.neededMps, 90, 1e-9, 'G2: needed = dvCap 90');
-  near(full.dvMps, full.neededMps, 1e-9, 'affordable: dv = needed');
-  near(full.perigeeKm, 77338.91, 1, 'G2: still far from corridor');
+  near(full.neededMps, 1326.5, 2, '240 G2: true corridor price');
+  assert.equal(full.neededCapped, true);
+  near(full.neededPerigeeKm, 67.8, 2, '240 priced burn lands perigee');
+  near(full.dvMps, 90, 1e-9, 'flown dv stays dvCap tranche');
+  near(full.perigeeKm, 77338.91, 1, 'capped tranche still far');
   assert.equal(full.mode, 'correction');
 
   /* Inside the corridor (gamma -6.24 deg): free return,

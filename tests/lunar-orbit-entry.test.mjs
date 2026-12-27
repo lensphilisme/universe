@@ -125,6 +125,10 @@ function flyToLunarOrbit(declaredKg, altKm, maxDays = 160) {
   const s = P.start([r0, 0, 0], [0, Math.sqrt(muE / r0), 0]);
   s.propulsion = { dryKg: 10030, fuelKg: declaredKg, ispS: 300,
     thrustN: 1600, usedDeltaVMps: 0, heatShield: 'lunar',
+    /* fix242 laneG: laneE default is return after 1 lunar orbit,
+     * which arms TEI during this stay test; declare a long stay
+     * so capture/stay assertions keep their original meaning. */
+    lunarOrbitsBeforeReturn: 30,
     lunarOrbitAltKm: altKm };
   let t = 0;
   while (t < maxDays * 86400) {

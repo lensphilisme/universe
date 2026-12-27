@@ -321,17 +321,23 @@ test('moon218 step arms correction/coast from mid-transfer', () => {
 });
 
 test('moon218 step gaps pinned: deferral, dry, moon-impact', () => {
-  /* GAP: hyperbolic high-perigee inbound — plan stored,
-   * phase stays return-transfer, nothing burned in 1 h
-   * (deferred to the 3 h re-price; corridor not priced). */
+  /* 240 FIXED: hyperbolic high-perigee inbound burns its
+   * 25 m/s tranche now (improves-any gate) instead of
+   * deferring whole to the 3 h re-price; corridor still
+   * far, cumulative cap guards the tank. */
   const high = hyper(Re + 20e6, 800, -60);
   const highRun = stepReturn(high.s);
-  assert.deepEqual(highRun.phases, ['return-transfer']);
-  assert.equal(highRun.fuelUsed, 0);
+  assert.deepEqual(highRun.phases,
+    ['return-correction', 'return-coast']);
+  assert.ok(highRun.fuelUsed > 50 && highRun.fuelUsed < 200,
+    `tranche fuel ${highRun.fuelUsed.toFixed(0)} kg`);
   assert.equal(high.s.propulsion._returnPlan.mode, 'correction');
   assert.ok(high.s.propulsion._returnPlan.perigeeKm > 15000,
-    `deferred perigee ` +
+    `still far perigee ` +
     `${high.s.propulsion._returnPlan.perigeeKm.toFixed(0)} km`);
+  assert.ok(high.s.propulsion._returnPlan.perigeeKm <
+    high.s.propulsion._returnPlan.basePerigeeKm,
+    'tranche moves perigee toward corridor');
 
   /* Dry outbound — moon229 pricing reports need honestly
    * (~20.8 m/s, unaffordable); step coasts return-transfer. */

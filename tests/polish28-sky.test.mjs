@@ -103,7 +103,7 @@ test('phase brightness: Lambert + opposition surge', () => {
   const ratio = E.phaseBrightness(0, 1.6) / E.phaseBrightness(90, 1.6);
   near(ratio, 7.4, 0.3, 'Moon full/quarter (Lambert 3.14, measured ~11)');
   assert.equal(E.oppositionSurge(0, 0), 1, 'atmosphere bodies unchanged');
-  assert.match(app, /uOpposition\.value=1\.6/, 'Moon wired');
+  assert.match(app, /uOpposition\.value=0\.55/, 'Moon wired (242: surge capped, capture was washed pale)');
   assert.match(app, /uNightEmissive\.value=1/, 'Earth city-light gate wired');
 });
 

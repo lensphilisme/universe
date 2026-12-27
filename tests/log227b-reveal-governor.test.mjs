@@ -251,7 +251,7 @@ const CT={Group:FakeGroup,Mesh:FakeMesh,
   MeshBasicMaterial:class{constructor(o){Object.assign(this,o);this.color={setRGB(){}};}},
   CylinderGeometry:class{},SphereGeometry:class{},BoxGeometry:class{}};
 
-test('log227b cutaway rig reveals <=6 draws/batch, tanks first, defer holds new, completes',()=>{
+test('log227b cutaway rig reveals <=14 draws/batch, shells/tanks first, defer holds new, completes',()=>{
   const CA=loadCut(); const rig=CA.createRig(CT);
   assert.ok(rig.meshes.length>20,'rig meshes '+rig.meshes.length);
   assert.ok(rig.meshes.every(m=>!m.visible),'none visible before entry');
@@ -262,7 +262,7 @@ test('log227b cutaway rig reveals <=6 draws/batch, tanks first, defer holds new,
     capsule:{position:new V3(),quaternion:{x:0,y:0,z:0,w:1}}};
   const lod=CA.lodForAngularSize(600);
   let r=CA.updateRig(rig,state,anchors,lod,0);
-  assert.ok(r.newlyRevealed<=6&&r.meshes<=6,'first batch bounded '+r.meshes);
+  assert.ok(r.newlyRevealed<=14&&r.meshes<=14,'first batch bounded '+r.meshes); /* laneC240 */
   assert.ok(r.pending>0,'rest pending');
   const shownRoles=rig.meshes.filter(m=>m.visible).map(m=>m.userData.role);
   assert.ok(shownRoles.every(x=>x==='shell'),'tanks/discs first: '+shownRoles);
@@ -280,5 +280,5 @@ test('log227b cutaway rig reveals <=6 draws/batch, tanks first, defer holds new,
   // exit resets stagger
   CA.updateRig(rig,{active:false},anchors,lod,21000);
   r=CA.updateRig(rig,state,anchors,lod,22000);
-  assert.ok(r.newlyRevealed<=6,'re-entry restaggers');
+  assert.ok(r.newlyRevealed<=14,'re-entry restaggers');
 });
