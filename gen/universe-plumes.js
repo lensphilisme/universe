@@ -149,7 +149,7 @@
 
     const mdotRated = rated / (ispS * G0);
     const flowFrac = Math.sqrt(clamp(mdotKgS / Math.max(mdotRated, 1e-9), 0, 1.44));
-    const baseLen = cls === 'superdraco' ? 9.5 : cls === 'draco' ? 1.15 : 50;
+    const baseLen = cls === 'superdraco' ? 9.5 : cls === 'draco' ? 1.6 : 50;
     const lengthM = baseLen * flowFrac *
       (cls === 'draco' ? 1 + 0.8 * ex.vacuumFactor
         : cls === 'superdraco' ? 1 + 0.35 * ex.vacuumFactor
@@ -172,7 +172,7 @@
       class: cls, thrustN, throttle, mdotKgS, ispS,
       lengthM, widthM,
       brightness: clamp01(Math.sqrt(throttle) *
-        (cls === 'draco' ? 0.55 : 1)),
+        (cls === 'draco' ? 0.8 : 1)),
       expansion: clamp(0.25 + ex.vacuumFactor, 0, 1.25),
       turbulence: nz.turbulence, hot: nz.hot === 1,
       regime: ex.regime, pressureRatio: ex.pressureRatio,

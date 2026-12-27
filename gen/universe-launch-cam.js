@@ -238,7 +238,8 @@ function expandBox98(box,object,precise,stats){
      if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
      else tmpVec.fromBufferAttribute(positionAttribute,i);
      tmpVec.applyMatrix4(o.matrixWorld);
-     box.expandByPoint(tmpVec);
+     if(Number.isFinite(tmpVec.x)&&Number.isFinite(tmpVec.y)&&
+        Number.isFinite(tmpVec.z))box.expandByPoint(tmpVec);
     }
    }else{
     if(o.boundingBox!==undefined){
@@ -249,7 +250,15 @@ function expandBox98(box,object,precise,stats){
      tmpBox.copy(geometry.boundingBox);
     }
     tmpBox.applyMatrix4(o.matrixWorld);
-    box.union(tmpBox);
+
+
+
+
+
+    if(Number.isFinite(tmpBox.min.x)&&Number.isFinite(tmpBox.min.y)&&
+       Number.isFinite(tmpBox.min.z)&&Number.isFinite(tmpBox.max.x)&&
+       Number.isFinite(tmpBox.max.y)&&Number.isFinite(tmpBox.max.z))
+     box.union(tmpBox);
    }
   }
   var kids=Array.isArray(o.children)?o.children:[];
@@ -338,7 +347,7 @@ function ancestors98(o,fn,stats){
 
 
   var DEFAULTS = {
-    'top': { yaw: 0, pitch: 1.35, dist: 170, fov: 60 },
+    'top': { yaw: 0, pitch: 1.35, dist: 135, fov: 60 },
     'bottom': { yaw: 0, pitch: -1.35, dist: 130, fov: 60 },
 
 
@@ -347,11 +356,14 @@ function ancestors98(o,fn,stats){
 
 
 
-    'chase': { yaw: 3.5, pitch: 0.18, dist: 300, fov: 60 },
-    'orbit': { yaw: 0.7, pitch: 0.42, dist: 320, fov: 60 },
+
+
+
+    'chase': { yaw: 0.9, pitch: 0.14, dist: 215, fov: 60 },
+    'orbit': { yaw: 0.7, pitch: 0.38, dist: 230, fov: 60 },
     'booster': { yaw: 0.7, pitch: 0.18, dist: 125, fov: 60 },
-    'dragon': { yaw: 0.7, pitch: 0.18, dist: 24, fov: 60 },
-    'cutaway': { yaw: 0.7, pitch: 0.18, dist: 110, fov: 60 },
+    'dragon': { yaw: 0.7, pitch: 0.18, dist: 17, fov: 60 },
+    'cutaway': { yaw: 0.7, pitch: 0.12, dist: 100, fov: 60 },
     'cabin': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'screens': { yaw: 0, pitch: 0, dist: 0, fov: 55 },
     'window-fwd': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
@@ -1581,16 +1593,34 @@ function ancestors98(o,fn,stats){
       seatBox = _anchorCacheHasSeat
         ? _seatBox.copy(_localSeat).applyMatrix4(rootM) : null;
     }
+
+
+
+    if(![cabinBox.min.x,cabinBox.min.y,cabinBox.min.z,
+         cabinBox.max.x,cabinBox.max.y,cabinBox.max.z].every(Number.isFinite)){
+      _anchorCacheEmpty=true;_anchorCacheAt=0;return null;}
+    if(consoleBox&&![consoleBox.min.x,consoleBox.max.x].every(Number.isFinite))consoleBox=null;
+    if(seatBox&&![seatBox.min.x,seatBox.max.x].every(Number.isFinite))seatBox=null;
     cabinBox.getCenter(_cc); cabinBox.getSize(_cs);
     if (consoleBox) consoleBox.getCenter(_fc); else _fc.copy(_cc);
     if (seatBox) seatBox.getCenter(_sc); else _sc.copy(_cc);
+
+
+
+
+
+
     _forward.copy(_fc).sub(_sc);
-    _forward.y = 0;
-    if (_forward.length() < 0.05) _forward.set(0, 0, 1);
+    if (_forward.length() < 0.05) _forward.set(0, 1, 0);
     _forward.normalize();
-    _lateral.crossVectors(_forward, _upTmp.set(0, 1, 0)).normalize();
-    _middle.copy(_sc).lerp(_fc, 0.48);
-    _middle.y = Math.max(cabinBox.min.y + 0.65, Math.min(cabinBox.max.y - 0.65, _middle.y + 0.48));
+    _lateral.crossVectors(_forward, _upTmp.set(0, 1, 0));
+    if (_lateral.lengthSq() < 1e-8) _lateral.set(1, 0, 0);
+    _lateral.normalize();
+    _middle.copy(_sc).addScaledVector(_forward, -1.05);
+    _middle.y += 0.30;
+    _middle.x = Math.max(cabinBox.min.x + 0.30, Math.min(cabinBox.max.x - 0.30, _middle.x));
+    _middle.y = Math.max(cabinBox.min.y + 0.30, Math.min(cabinBox.max.y - 0.30, _middle.y));
+    _middle.z = Math.max(cabinBox.min.z + 0.30, Math.min(cabinBox.max.z - 0.30, _middle.z));
     _fillNames(_anchorInfo.cabinNames, found.cabin);
     _fillNames(_anchorInfo.consoleNames, found.console);
     _fillNames(_anchorInfo.seatNames, found.seat);
@@ -1643,12 +1673,54 @@ function ancestors98(o,fn,stats){
 
 
 
+
+
+
+
+
+
+
+
+
+
+  var GROUND_TRACK = { shipM: 70, fill: 0.5, minFov: 1.5 };
+  function groundTrackFov(rangeM, baseFov) {
+    var base = Number.isFinite(baseFov) && baseFov > 0 ? baseFov : 74;
+    if (!Number.isFinite(rangeM) || rangeM <= 0) return base;
+    var want = 2 * Math.atan(GROUND_TRACK.shipM /
+      (2 * GROUND_TRACK.fill * rangeM)) * 180 / Math.PI;
+    return clamp(want, Math.min(GROUND_TRACK.minFov, base), base);
+  }
+  var _groundZoom = { baseFov: null, userZoom: false, rangeM: null, fov: null };
+
+
+
   function apply(T, L, cam, st) {
     var m = state.mode;
     if (T && L) { state._T = T; state._L = L; }
     if (m === 'ground') {
       var gf = (typeof window !== 'undefined' && window.surfFov) || 74;
-      setCamFov(cam, gf, 0.3);
+      var gt = (st && Number.isFinite(st.t)) ? st.t : null;
+      if (gt == null || gt <= 0) {
+        _groundZoom.baseFov = gf; _groundZoom.userZoom = false;
+        _groundZoom.rangeM = null; _groundZoom.fov = gf;
+        setCamFov(cam, gf, 0.3);
+      } else {
+        if (_groundZoom.baseFov == null) _groundZoom.baseFov = gf;
+        else if (Math.abs(gf - _groundZoom.baseFov) > 0.01)
+          _groundZoom.userZoom = true;
+        if (_groundZoom.userZoom || !cam || !cam.position ||
+            !st.trackPos) {
+          _groundZoom.fov = gf; setCamFov(cam, gf, 0.3);
+        } else {
+          var range = Math.hypot(st.trackPos.x - cam.position.x,
+            st.trackPos.y - cam.position.y,
+            st.trackPos.z - cam.position.z);
+          _groundZoom.rangeM = range;
+          _groundZoom.fov = groundTrackFov(range, _groundZoom.baseFov);
+          setCamFov(cam, _groundZoom.fov, 0.3);
+        }
+      }
 
 
 
@@ -1719,7 +1791,12 @@ function ancestors98(o,fn,stats){
           : clamp((nowMs - ss.prevNowMs) / 1000, SEP229.minDt, SEP229.maxDt);
         var dtSim = (simT != null && ss.prevSimT != null)
           ? clamp(simT - ss.prevSimT, 0, 3600) : dtReal;
-        var dtE = clamp(Math.max(dtReal, dtSim), SEP229.minDt, SEP229.maxDt);
+
+
+
+
+
+        var dtE = clamp(dtReal, SEP229.minDt, SEP229.maxDt);
 
 
         var fSep = !!(st && st.sep), fSide = !!(st && st.sideSep);
@@ -2033,9 +2110,28 @@ function ancestors98(o,fn,stats){
     state.directReport=null;
     var a = cabinAnchors(T, L);
     if (a) {
-      if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console); }
-      else if (m === 'screens') { eye.copy(a.middle).lerp(a.console, 0.35); look.copy(a.console); }
+      if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console).lerp(a.seats, 0.30); }
+      else if (m === 'screens') { eye.copy(a.seats).lerp(a.console, 0.18); eye.y += 0.35; look.copy(a.console); }
       else {eye.copy(a.middle);look.copy(a.console);}
+
+
+
+      {
+        var cs=_sepState();
+        if(!cs._cabin240)cs._cabin240={eye:{x:[eye.x,eye.y,eye.z],xV:[0,0,0],VF:[0,0,0],prevDes:[eye.x,eye.y,eye.z],seededVel:false},
+          look:{x:[look.x,look.y,look.z],xV:[0,0,0],VF:[0,0,0],prevDes:[look.x,look.y,look.z],seededVel:false},mode:null,now:null};
+        var c240=cs._cabin240,now240=(st&&Number.isFinite(st.camNowMs))?st.camNowMs:Date.now();
+        var dt240=c240.now==null?SEP229.minDt:clamp((now240-c240.now)/1000,SEP229.minDt,SEP229.maxDt);
+        c240.now=now240;
+        if(c240.mode!==m){c240.mode=m;
+          c240.eye.x=[eye.x,eye.y,eye.z];c240.eye.prevDes=[eye.x,eye.y,eye.z];c240.eye.seededVel=false;
+          c240.look.x=[look.x,look.y,look.z];c240.look.prevDes=[look.x,look.y,look.z];c240.look.seededVel=false;}
+        else{
+          sepFollow229(c240.eye,[eye.x,eye.y,eye.z],dt240,dt240,dt240,2);
+          sepFollow229(c240.look,[look.x,look.y,look.z],dt240,dt240,dt240,2);
+          eye.set(c240.eye.x[0],c240.eye.x[1],c240.eye.x[2]);
+          look.set(c240.look.x[0],c240.look.x[1],c240.look.x[2]);}
+      }
       cam.position.copy(eye);
 
 
@@ -2145,7 +2241,9 @@ function ancestors98(o,fn,stats){
       anchorInfo: state.anchorInfo || null,
       direct:state.directReport||null,
       lastPos: state.lastPos ? state.lastPos.toArray() : null,
-      lastTarget: state.lastTarget ? state.lastTarget.toArray() : null
+      lastTarget: state.lastTarget ? state.lastTarget.toArray() : null,
+      groundTrack: { rangeM: _groundZoom.rangeM, fov: _groundZoom.fov,
+        userZoom: _groundZoom.userZoom }
     };
   }
 
@@ -2233,6 +2331,7 @@ function ancestors98(o,fn,stats){
       glide: _sep229.glide, otherCount: _sep229.otherCount,
       otherRadius: _sep229.otherRadius } : null; },
     apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect,
+    GROUND_TRACK: GROUND_TRACK, groundTrackFov: groundTrackFov,
 
 
 

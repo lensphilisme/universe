@@ -492,6 +492,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
     !Number.isFinite(section.center.z)))section=null;
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
+ if(skin)return;
  const strength=kind==='ablator'?.13:heat?.14:kind==='tank'?.13:kind==='ceramic'?.03:skin?.095:.065;
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
@@ -814,7 +815,7 @@ function trunkTiles(T,section){
    }
    const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=8;map.needsUpdate=true;
    window.LunxAssets?.proceduralSet192?.({map},'vehicle-trunk-solar',256);
-   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.68,metalness:.05,envMapIntensity:.10,side:T.FrontSide});
+   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.42,metalness:.05,envMapIntensity:.38,side:T.FrontSide});
    for(const [source,g] of groups){
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(g.color,3));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();
     const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true,tiles:g.pos.length/15};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);
@@ -1086,22 +1087,12 @@ function authoredDragonPaint(name){return /V44\s+(?:LunX painted front shell|wra
 function dragonPaintFinish(m){
 
 
- m.metalness=0;m.metalnessMap=null;m.roughness=.78;m.roughnessMap=null;m.envMapIntensity=.14;
 
 
 
 
- if(typeof m.onBeforeCompile==='function'&&!m.userData?.dragonPaint218){
-  if(m.userData)m.userData.dragonPaint218=true;
-  const old=m.onBeforeCompile;
-  m.onBeforeCompile=function(shader,renderer){
-   old.call(this,shader,renderer);
-   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-    '#include <map_fragment>\nfloat dpLum=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722)); vec3 dpC=max(diffuseColor.rgb,vec3(0.0)); float dpSat=max(dpC.r,max(dpC.g,dpC.b))-min(dpC.r,min(dpC.g,dpC.b)); vec3 dpBW=mix(vec3(0.028,0.030,0.034),vec3(0.94,0.94,0.93),smoothstep(0.34,0.52,dpLum)); /*226 owner: black/white as liftoff, authored grey gradient/windows/recess -> true black or white, lighting alone shades it*/ vec3 dpGold=pow(dpC,vec3(0.55))*0.85; float dpWarm=smoothstep(0.05,0.18,dpC.r-dpC.b)*smoothstep(0.08,0.25,dpSat); diffuseColor.rgb=mix(dpBW,dpGold,dpWarm); /*226 warm LunX gold only; blue-grey painted windows go black, not lifted*/');
-  };
-  m.customProgramCacheKey=()=>'dragon-paint-226';
- }
- if(m.normalMap)m.normalScale?.setScalar(.05);
+ m.metalness=0;m.metalnessMap=null;m.roughness=.72;m.roughnessMap=null;m.envMapIntensity=.22;
+ if(m.normalMap)m.normalScale?.setScalar(.02);
  if('clearcoat'in m)m.clearcoat=0;if('clearcoatRoughness'in m)m.clearcoatRoughness=.5;
  if('specularIntensity'in m)m.specularIntensity=.35;
  return m;
@@ -1179,19 +1170,21 @@ function apply(T,booster,upper,stage2,options={}){
 
 
    if(kind==='ceramic'){
-    m.roughness=.82;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=region==='trunk'?.13:.14;m.color.multiplyScalar(region==='trunk'?.90:.94);
+    m.roughness=.80;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=region==='trunk'?.20:.22;  m.color.multiplyScalar(region==='trunk'?.90:.94);
     if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.25;
-    if(m.normalMap)m.normalScale?.setScalar(.08);
+    if(m.normalMap)m.normalScale?.setScalar(.03);
    }
    if(kind==='ceramic'&&part==='dragon'&&region!=='trunk'){m.color.set(0x17191b);m.map=null;m.normalMap=null;m.roughnessMap=null;m.roughness=.92;m.envMapIntensity=.06;m.side=0;if('specularIntensity'in m)m.specularIntensity=.15;}
    if(kind==='hatch'){if(part==='dragon'){m.color.multiplyScalar(.18);m.map=null;m.normalMap=null;}m.envMapIntensity=.08;  m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;}
-   if(kind==='tank'){m.envMapIntensity=.27;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.20);}
+   if(kind==='tank'){m.envMapIntensity=.32;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.06);}
    if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}
    if(kind==='tank'||kind==='ceramic'||kind==='weld'){
 
-    let h=0;for(const ch of o.name)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;
-    m.color.multiplyScalar(.96+(h%9)*.005);
-    if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));m.roughnessMap=roughnessVariant(maps,h);m.roughness=1;}
+
+
+
+
+    if(o.geometry.attributes.uv&&!m.roughnessMap){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));m.roughnessMap=maps.roughnessMap;m.roughness=1;}
    }
    if(kind==='vacuum'){m.roughness=.77;m.metalness=.32;m.envMapIntensity=.24;m.metalnessMap=null;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'||kind==='pipe'||kind==='fastener'){

@@ -288,10 +288,12 @@ function ancestors98(o,fn,stats){
 }
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const hash=(a,b=0)=>{const v=Math.sin(a*127.1+b*311.7+19.3)*43758.5453;return v-Math.floor(v);};
-function clipVisualGeometry(T,g,frame,y){
+function clipVisualGeometry(T,g,frame,y,below=false){
  const p=g.attributes.position;if(!p||g.morphAttributes?.position?.length)return null;
  const e=frame.elements,ds=new Float32Array(p.count);let above=0;
- for(let i=0;i<p.count;i++){ds[i]=e[1]*p.getX(i)+e[5]*p.getY(i)+e[9]*p.getZ(i)+e[13]-y;if(ds[i]>=0)above++;}
+
+
+ for(let i=0;i<p.count;i++){const d=e[1]*p.getX(i)+e[5]*p.getY(i)+e[9]*p.getZ(i)+e[13]-y;ds[i]=below?-d:d;if(ds[i]>=0)above++;}
  if(above===p.count)return {geometry:g,hidden:false};if(!above)return {geometry:g,hidden:true};
  const attrs=Object.entries(g.attributes).filter(([k,a])=>a.count===p.count&&a.itemSize<=4),data=Object.fromEntries(attrs.map(([k])=>[k,[]])),ids=new Map(),indices=[];
  const read=(a,i,k)=>a.getComponent?a.getComponent(i,k):a[['getX','getY','getZ','getW'][k]](i);
@@ -363,9 +365,26 @@ function attach(T,upper){
 
   if(!isShield&&b.max.y<y-.025){hidden.push({o,visible:o.visible});return;}
   if(!isShield&&b.min.y<y-.02&&b.max.y>y+.02&&!Array.isArray(mat)&&!/parachute|astronaut/i.test(name))cut.push({o,original:o.geometry,matrix,visible:o.visible,clipped:null});
+
+
+
+
+
+
+
+
+  if(/section inner lining/i.test(mat?.name||'')){
+   if(!Array.isArray(mat)){mat.polygonOffset=true;mat.polygonOffsetFactor=2;mat.polygonOffsetUnits=6;}
+   return;}
   if(exclude||Array.isArray(mat)||!mat?.isMeshStandardMaterial||mat.transparent||mat.transmission>0)return;
   if(!isShield&&!/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface|ceramic|thermal|hatch|draco|seal|fastener|panel/i.test(name+' '+kind))return;
   const m=mat.clone(),old=mat.onBeforeCompile,key=mat.customProgramCacheKey?.call(mat)||'',base=m.color.clone();
+
+
+
+
+
+  if(T.DoubleSide!==undefined)m.side=T.DoubleSide;
   const isTile=/segmented_tiles/i.test(name),seed=hash(entries.length+1),target=new T.Color(baseColors[Math.floor(seed*baseColors.length)]);
   m.onBeforeCompile=function(shader,renderer){
    old?.call(this,shader,renderer);
@@ -373,12 +392,18 @@ function attach(T,upper){
    shader.uniforms.uDragonFrame={value:matrix};shader.uniforms.uDragonOrigin={value:frame};shader.uniforms.uDragonSize={value:new T.Vector2(r,height)};
    shader.vertexShader='uniform mat4 uDragonFrame; varying vec3 vDragonReturn;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvDragonReturn=(uDragonFrame*vec4(position,1.0)).xyz;');
    shader.fragmentShader='varying vec3 vDragonReturn; uniform vec3 uDragonOrigin; uniform vec2 uDragonSize; uniform float uDragonBurn,uDragonGlow,uDragonLoss,uDragonReturnMode;\nfloat drHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}\nfloat drNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(mix(drHash(i),drHash(i+vec3(1,0,0)),f.x),mix(drHash(i+vec3(0,1,0)),drHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(drHash(i+vec3(0,0,1)),drHash(i+vec3(1,0,1)),f.x),mix(drHash(i+vec3(0,1,1)),drHash(i+vec3(1,1,1)),f.x),f.y),f.z);}\n'+shader.fragmentShader;
-   let layer='\nvec3 drP=(vDragonReturn-uDragonOrigin)/vec3(uDragonSize.x,uDragonSize.y,uDragonSize.x); float drH=clamp(drP.y,0.0,1.0); float drAngle=atan(drP.z,drP.x); float drBroad=drNoise(drP*vec3(5.0,3.0,5.0)); float drGrain=drNoise(drP*vec3(145.0,35.0,145.0)); float drFine=drNoise(drP*vec3(58.0,8.0,58.0)); float drStreak=pow(0.5+0.5*sin(drAngle*4.0+drBroad*3.0+drH*0.7),2.5); float drExposure=clamp((0.34+drStreak*0.73+drBroad*0.32)*(1.03-drH*0.48),0.0,1.0); float drBurn=clamp(uDragonBurn*drExposure*1.55,0.0,1.0);';
+
+
+
+
+
+
+   let layer='\nvec3 drP=(vDragonReturn-uDragonOrigin)/vec3(uDragonSize.x,uDragonSize.y,uDragonSize.x); float drH=clamp(drP.y,0.0,1.0); float drAngle=atan(drP.z,drP.x); float drBroad=drNoise(drP*vec3(3.0,2.0,3.0)); float drGrain=drNoise(drP*vec3(24.0,10.0,24.0)); float drStreak=pow(0.5+0.5*sin(drAngle*3.0+drBroad*2.0+drH*0.7),2.5); float drExposure=clamp((0.42+drStreak*0.42+drBroad*0.22)*(1.03-drH*0.48),0.0,1.0); float drBurn=clamp(uDragonBurn*drExposure*1.35,0.0,1.0);';
    if(isShield){
-    layer+='\nfloat drChar=clamp(uDragonBurn*(0.65+drBroad*0.6+drGrain*0.2),0.0,1.0); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.47,0.39,0.33)+vec3(0.019,0.010,0.004),drChar);';
+    layer+='\nfloat drChar=clamp(uDragonBurn*(0.70+drBroad*0.35+drGrain*0.08),0.0,1.0); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.47,0.39,0.33)+vec3(0.019,0.010,0.004),drChar);';
     if(isTile)layer+='\nfloat drSector=drHash(vec3(floor(drAngle*13.0),floor(length(drP.xz)*6.0),0.0)); if(uDragonLoss>0.0&&drSector<uDragonLoss*0.83)discard;';
    }else{
-    layer+='\nfloat drPatch=smoothstep(0.28,0.62,drFine*0.65+drGrain*0.35); float drLow=1.0-smoothstep(0.05,0.55,drH); float drDark=smoothstep(0.34,0.93,drBurn)*(0.42+0.58*drPatch)*drLow; float drOx=clamp(drBurn*(0.45+0.55*drPatch),0.0,0.95)*(0.10+0.30*drLow); vec3 drOchre=mix(vec3(0.30,0.17,0.065),vec3(0.53,0.35,0.16),drBroad); diffuseColor.rgb=mix(diffuseColor.rgb,drOchre,drOx); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.023,0.018,0.014),drDark*0.55); float drFlake=smoothstep(0.72,0.91,drGrain)*drBurn*drLow; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.57,0.55,0.50),drFlake*0.25);';
+    layer+='\nfloat drPatch=smoothstep(0.30,0.72,drBroad); float drLow=1.0-smoothstep(0.05,0.55,drH); float drDark=smoothstep(0.38,0.95,drBurn)*(0.55+0.45*drPatch)*drLow; float drOx=clamp(drBurn*(0.55+0.35*drPatch),0.0,0.95)*(0.08+0.26*drLow); vec3 drOchre=mix(vec3(0.30,0.17,0.065),vec3(0.53,0.35,0.16),drBroad); diffuseColor.rgb=mix(diffuseColor.rgb,drOchre,drOx); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.023,0.018,0.014),drDark*0.42);';
    }
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
 
@@ -403,9 +428,21 @@ function attach(T,upper){
  const detachedRoot=new T.Group();detachedRoot.name='V60_return_detached_module';detachedRoot.visible=false;body.add(detachedRoot);
  const detachedMeshes=[];const _detBox=new T.Box3();let _detBounds=null;
  {const bodyInv=body.matrixWorld.clone().invert();
-  for(const a of hidden){
+
+
+
+
+
+
+
+  const detSources=[...hidden.map(a=>({a,geometry:a.o.geometry})),
+   ...cut.map(a=>{const c=clipVisualGeometry(T,a.original,a.matrix,y+.008,true);
+    return c&&!c.hidden?{a,geometry:c.geometry,shell:true}:null;}).filter(Boolean)];
+  for(const {a,geometry,shell} of detSources){
    if(/parachute|astronaut/i.test(a.o.name||''))continue;
-   const clone=new T.Mesh(a.o.geometry,a.o.material);
+   let detMat=a.o.material;
+   if(shell&&detMat&&!Array.isArray(detMat)&&detMat.clone){detMat=detMat.clone();if(T.DoubleSide!==undefined)detMat.side=T.DoubleSide;}
+   const clone=new T.Mesh(geometry,detMat);
    clone.name='V60_return_detached_module_mesh_'+detachedMeshes.length;
    clone.matrixAutoUpdate=false;
    clone.matrix.copy(bodyInv).multiply(a.o.matrixWorld);
@@ -417,6 +454,25 @@ function attach(T,upper){
     if(!_detBox.isEmpty())_detBounds=_detBounds?_detBounds.union(_detBox):_detBox.clone();}
   }}
  const detachedPivot=_detBounds?_detBounds.getCenter(new T.Vector3()):new T.Vector3(center.x,y-1.8,center.z);
+
+
+
+
+
+
+
+
+ let interfaceRim=null,detachedRim=null;
+ if(T.TorusGeometry&&T.MeshStandardMaterial){
+  const rimGeo=new T.TorusGeometry(Math.max(.2,r*.985),.055,10,72);
+  const rimMat=new T.MeshStandardMaterial({color:0x2b2e30,roughness:.78,metalness:.35});
+  interfaceRim=new T.Mesh(rimGeo,rimMat);interfaceRim.name='V60_return_trunk_interface_rim';
+  interfaceRim.position.set(center.x,y+.01,center.z);interfaceRim.rotation.x=Math.PI/2;
+  interfaceRim.visible=false;body.add(interfaceRim);
+  detachedRim=new T.Mesh(rimGeo,rimMat);detachedRim.name='V60_return_detached_interface_rim';
+  detachedRim.position.set(center.x,y-.01,center.z);detachedRim.rotation.x=Math.PI/2;
+  detachedRoot.add(detachedRim);
+ }
  let _trunkReport={attached:true,jettisoned:false,separatedVisible:false,separatedDistM:null,detachedMeshes:detachedMeshes.length};
  const _detQ=new T.Quaternion(),_detM=new T.Matrix4(),_detV=new T.Vector3(),_detS=new T.Vector3(),_detAxis=new T.Vector3(1,.3,.2).normalize();
  const group=new T.Group();group.name='V60_return_effects';group.position.copy(frame);group.visible=false;body.add(group);
@@ -502,10 +558,15 @@ void main(){
   float tail=exp(-max(0.,y)*.9*2.87*dimensions.y/max(1.,wakeLengthM))*(1.-smoothstep(2.05,2.87,y))*smoothstep(-.42,-.23,y);
   float bow=exp(-pow(abs(y+.055)/.086,2.));
   float bowFill=bow*exp(-rad*rad*1.15)*smoothstep(-.16,-.055,y)*(1.-smoothstep(-.05,.12,y));
-  float turbulence=mix(.19,1.94,smoothstep(.24,.77,flow*.35+detail*.32+ribbons*.33));
-  turbulence*=1.+(ribbons-.5)*(.65+damage*.83);
-  float density=smoothstep(-.165,-.095,worldY)*(layer*tail*.58+fill*tail*.46+wakeCore*tail*.32+bowFill*.9)*turbulence;
-  float opacity=1.-exp(-max(0.,density)*strength*strength*3.6*opticalStep);
+  float turbulence=mix(.12,2.1,smoothstep(.24,.77,flow*.35+detail*.32+ribbons*.33));
+  turbulence*=1.+(ribbons-.5)*(.85+damage*.83);
+  /* laneA241: downstream gas thins fast — fill/core fade past the
+   * shoulder so the tail is translucent filament over Earth, not
+   * a solid orange slab hiding capsule and ground (day240-final
+   * 59 km). Bow/shock layer near the shield keeps its density. */
+  float downstream=exp(-max(0.,y-.85)*.85);
+  float density=smoothstep(-.165,-.095,worldY)*(layer*tail*.52+fill*tail*.34*downstream+wakeCore*tail*.20*downstream+bowFill*.9)*turbulence;
+  float opacity=1.-exp(-max(0.,density)*strength*strength*2.3*opticalStep);
   float temp=clamp((bow*.55+.28*layer+.33*ribbons+.14*detail)*(strength+enthalpy*.34),0.,1.);
   vec3 hot=mix(vec3(.68,.024,.001),vec3(1.,.235,.025),smoothstep(.07,.67,temp));
   hot=mix(hot,vec3(1.,.925,.79),smoothstep(.58,.995,temp));
@@ -679,6 +740,7 @@ void main(){
   if(active&&!broken){
    if(trunkJettisoned){for(const a of hidden)a.o.visible=false;for(const a of cut){if(!a.clipped)a.clipped=clipVisualGeometry(T,a.original,a.matrix,y-.008);if(a.clipped){a.o.geometry=a.clipped.geometry;if(a.clipped.hidden)a.o.visible=false;}}}
    else{for(const a of hidden)a.o.visible=a.visible;for(const a of cut){a.o.geometry=a.original;a.o.visible=a.visible;}}
+   if(interfaceRim)interfaceRim.visible=trunkJettisoned;
   }
   {const sep=active?snapshot.separatedTrunk:null;
    const rel=sep&&Array.isArray(sep.relativeM)?sep.relativeM:null;
@@ -697,7 +759,7 @@ void main(){
    }
    _trunkReport={attached:active&&!trunkJettisoned,jettisoned:trunkJettisoned,
     separatedVisible:show,separatedDistM:dist,detachedMeshes:detachedMeshes.length};}
-  if(!active&&wasActive){for(const a of [...restorable,...cabin])a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;detachedRoot.visible=false;}
+  if(!active&&wasActive){for(const a of [...restorable,...cabin])a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;detachedRoot.visible=false;if(interfaceRim)interfaceRim.visible=false;}
   u.burn.value=clamp(snapshot?.stain||0);
 
 
@@ -860,7 +922,7 @@ void main(){
  const draco=root.UniverseDraco?.attach(T,section);
 
 
- const precompileObjects=[plasma,...(recovery?.objects||[]),wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o),...detachedMeshes.map(a=>a.o)];
+ const precompileObjects=[plasma,...(recovery?.objects||[]),wakes,...(fine?[fine]:[]),...(ablation?[ablation]:[]),...entries.map(e=>e.o),...detachedMeshes.map(a=>a.o),...(interfaceRim?[interfaceRim,detachedRim]:[])];
  return {set,report,section,body,draco,capsuleCenter,precompileObjects,detachedRoot,glowValue:()=>u.glow.value,reset:()=>set(null)};
 }
 const KIND_HEAT={shield:[1.25,.36,.05],shell:[1.05,.25,.03],hardware:[.80,.15,.02],interior:[.65,.11,.015]};

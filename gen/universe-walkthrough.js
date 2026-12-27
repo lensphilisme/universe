@@ -52,11 +52,437 @@
 
 
       lunarOrbitKm:num('lcLunarOrbit',0),
+
+      lunarOrbitsChoice:val('lcLunarOrbits')||'1',
+      lunarOrbitsCustom:num('lcLunarOrbitsCustom',3),
       targetIncDeg:num('lcTargetInc',28.6084),
       guidance:val('lcGuidance')||'autopilot'};
   }
   function orbitSpeed(altKm) { var a = isFinite(altKm) ? Math.max(0, Math.min(1e7, altKm)) : 200;
     var mu = C.earthMuM3S2, r = C.earthRadiusM + a * 1000; return Math.sqrt(mu / r); }
+
+
+
+
+
+
+
+
+
+  var MOON_RADIUS_M = 1737400, MOON_MU = 4.902800118e12;
+  var LUNAR_ORBITS_MIN = 1, LUNAR_ORBITS_MAX = 30;
+  var LUNAR_ORBIT_MAINT_MPS = 15;
+  function parseLunarOrbits(choice, custom) {
+    var P = root.UniversePhysics;
+    if (P && P.parseLunarOrbitsBeforeReturn)
+      return P.parseLunarOrbitsBeforeReturn(choice, custom);
+    var requested = choice === 'custom' ? Number(custom)
+      : choice != null && choice !== '' ? Number(choice) : NaN;
+    var valid = isFinite(requested) && requested > 0;
+    var rounded = valid ? Math.round(requested) : 1;
+    var count = Math.max(LUNAR_ORBITS_MIN,
+      Math.min(LUNAR_ORBITS_MAX, rounded));
+    return { count: count,
+      choice: choice === 'custom' ||
+        (valid && [1, 3, 6].indexOf(count) < 0) ? 'custom'
+        : String(count),
+      requested: valid ? requested : null, valid: valid,
+      clamped: valid && count !== rounded,
+      min: LUNAR_ORBITS_MIN, max: LUNAR_ORBITS_MAX };
+  }
+  function lunarOrbitChoicePlan(p, count, live) {
+    p = p || {};
+    count = parseLunarOrbits(count == null ? p.lunarOrbitsChoice
+      : count, p.lunarOrbitsCustom).count;
+    if (live === undefined) live = root.__universeLunarOrbitLive;
+    var liveOk = !!(live && isFinite(live.periodS) &&
+      live.periodS > 0 && isFinite(live.periAltKm) &&
+      isFinite(live.apoAltKm) &&
+      (live.phase === 'lunar-orbit' ||
+       live.phase === 'return-wait'));
+    var circularKm = isFinite(p.lunarOrbitKm) &&
+      p.lunarOrbitKm > 0 ? Math.max(50,
+        Math.min(2000, p.lunarOrbitKm)) : 0;
+    var periAltKm, apoAltKm, source;
+    if (liveOk) { periAltKm = live.periAltKm;
+      apoAltKm = live.apoAltKm; source = 'live guidance orbit'; }
+    else if (circularKm) { periAltKm = apoAltKm = circularKm;
+      source = 'planned circular orbit'; }
+    else { periAltKm = 1263; apoAltKm = 26263;
+      source = 'planned elliptical capture orbit'; }
+    var rp = MOON_RADIUS_M + periAltKm * 1000;
+    var ra = MOON_RADIUS_M + apoAltKm * 1000;
+    var a = (rp + ra) / 2, e = (ra - rp) / (ra + rp);
+    var periodS = liveOk ? live.periodS
+      : 2 * Math.PI * Math.sqrt(a * a * a / MOON_MU);
+    var b = a * Math.sqrt(Math.max(0, 1 - e * e));
+    var distKm = Math.PI * (3 * (a + b) -
+      Math.sqrt((3 * a + b) * (a + 3 * b))) / 1000;
+    var periSpeedKmh = Math.sqrt(Math.max(0,
+      MOON_MU * (2 / rp - 1 / a))) * 3.6;
+    var apoSpeedKmh = Math.sqrt(Math.max(0,
+      MOON_MU * (2 / ra - 1 / a))) * 3.6;
+    var crew = !p.spacecraft || p.spacecraft === 'crew-dragon';
+    var tli = p.dest === 'moon' && crew &&
+      p.vehicle === 'falcon-heavy' && isFinite(p.kit) &&
+      p.kit <= 5000;
+    var circular = circularKm > 0 ||
+      (liveOk && apoAltKm - periAltKm < 500 && apoAltKm < 3000);
+
+
+
+
+
+
+
+    var completed = liveOk && isFinite(live.completed)
+      ? live.completed : 0;
+    var baseDv = liveOk ? (circular ? 1156 : 335)
+      : tli ? (circular ? 2490 : 887)
+      : (circular ? 6435 : 4435);
+    var maintDv = LUNAR_ORBIT_MAINT_MPS * (liveOk
+      ? Math.max(0, count - completed - (completed ? 0 : 1))
+      : count - 1);
+    var needDv = baseDv + maintDv;
+    var isp = p.craft && isFinite(p.craft.ispS)
+      ? p.craft.ispS : 300;
+    var dry = isFinite(p.dry) && p.dry > 0 ? p.dry : NaN;
+    var fuelNeedKg = isFinite(dry)
+      ? dry * (Math.exp(needDv / (isp * C.g0Mps2)) - 1) : NaN;
+    var fuelAvailKg = liveOk && isFinite(live.fuelKg)
+      ? live.fuelKg : p.fuel;
+    var dvAvail = liveOk && isFinite(live.availDvMps)
+      ? live.availDvMps : p.dv;
+    var shieldId = p.shield && typeof p.shield === 'object'
+      ? p.shield.id : p.shield;
+    var realisable = true, reason;
+    if (p.dest && p.dest !== 'moon') { realisable = false;
+      reason = 'Moon destination only'; }
+    else if (p.guidance === 'manual') { realisable = false;
+      reason = 'Manual guidance — autopilot will not count ' +
+        'or return; you fly it / press Return'; }
+    else if (shieldId && shieldId !== 'lunar') {
+      realisable = false;
+      reason = 'LEO shield cannot survive lunar-return entry'; }
+    else if (!crew) { realisable = false;
+      reason = 'not proven for this spacecraft — its tank ' +
+        'cannot do TLI alone'; }
+    else if (p.vehicle && p.vehicle !== 'falcon-heavy') {
+      realisable = false;
+      reason = 'Falcon 9 cannot lift this Moon ship / fly ' +
+        'upper-stage TLI'; }
+    else if (tli && isFinite(p.reserveT) && p.reserveT !== 18) {
+      realisable = false;
+      reason = 'off the proven Reserve 18 t/core TLI preset — ' +
+        'stage-2 residual changes'; }
+    else if (!isFinite(fuelNeedKg) || !isFinite(fuelAvailKg) ||
+        !isFinite(dvAvail)) { realisable = false;
+      reason = 'fuel/Δv could not be priced from current ' +
+        'entries'; }
+    else if (needDv > dvAvail || fuelNeedKg > fuelAvailKg) {
+      realisable = false;
+      reason = 'short ' + fmt(Math.max(0, needDv - dvAvail)) +
+        ' m/s for capture + stay + TEI on current fuel/' +
+        'architecture'; }
+    else if (isFinite(p.flown) && p.flown > 38030 && !liveOk) {
+      realisable = false;
+      reason = 'flown mass beyond the heaviest proven ' +
+        'recoverable ship'; }
+    else reason = liveOk
+      ? 'live fuel covers remaining stay + TEI'
+      : tli ? 'upper-stage TLI budget covers capture + stay + TEI'
+      : 'declared Δv covers capture bound + stay + TEI';
+    return { count: count, periodS: periodS,
+      periodH: periodS / 3600, stayH: periodS * count / 3600,
+      distKm: distKm, totalDistKm: distKm * count,
+      periAltKm: periAltKm, apoAltKm: apoAltKm,
+      periSpeedKmh: periSpeedKmh, apoSpeedKmh: apoSpeedKmh,
+      needDvMps: needDv, maintDvMps: maintDv,
+      fuelNeedKg: fuelNeedKg, fuelAvailKg: fuelAvailKg,
+      dvAvailMps: dvAvail, realisable: realisable,
+      reason: reason, source: source, tli: tli,
+      circular: circular, completed: completed };
+  }
+  function fmtH(h) { return !isFinite(h) ? '—'
+    : h < 10 ? h.toFixed(1) : fmt(h); }
+  function lunarOrbitChoiceLabel(p, count, live) {
+    var q = lunarOrbitChoicePlan(p, count, live);
+    var custom = parseLunarOrbits(p && p.lunarOrbitsChoice,
+      p && p.lunarOrbitsCustom).choice === 'custom' &&
+      q.count === parseLunarOrbits(p.lunarOrbitsChoice,
+        p.lunarOrbitsCustom).count;
+
+
+
+    var shortReason = q.realisable
+      ? (q.source === 'live guidance orbit'
+          ? 'live fuel covers it'
+          : q.tli ? 'TLI covers capture+stay+TEI'
+          : 'Δv covers capture+stay+TEI')
+      : /^short /.test(q.reason)
+        ? q.reason.replace(/ for capture.*$/, '')
+        : /^Manual/.test(q.reason) ? 'Manual — you fly/Return'
+        : /^LEO shield/.test(q.reason)
+          ? 'LEO shield fails lunar entry'
+        : /^Falcon 9/.test(q.reason) ? 'Falcon 9 cannot lift/TLI'
+        : /^off the proven Reserve/.test(q.reason)
+          ? 'off Reserve 18 preset'
+        : /^not proven/.test(q.reason) ? 'spacecraft not proven'
+        : /^Moon destination/.test(q.reason) ? 'Moon only'
+        : /^flown mass/.test(q.reason) ? 'beyond proven lift'
+        : 'cannot price fuel';
+    return (custom ? 'Custom ' : '') + q.count +
+      (q.count === 1 ? ' orbit' : ' orbits') +
+      ' · ' + fmtH(q.periodH) + ' h/orbit\n' +
+      'Stay ' + fmtH(q.stayH) + ' h · ' +
+      fmt(q.totalDistKm) + ' km\n' +
+      'Peri ' + fmt(q.periAltKm) + '/apo ' +
+      fmt(q.apoAltKm) + ' km\n' +
+      fmt(q.apoSpeedKmh) + '–' + fmt(q.periSpeedKmh) +
+      ' km/h\n' +
+      'Fuel ≈' + fmt(q.fuelNeedKg) + '/' +
+      fmt(q.fuelAvailKg) + ' kg\n' +
+      'Δv ' + fmt(q.needDvMps) + '/' + fmt(q.dvAvailMps) +
+      ' m/s\n' +
+      'Realisable ' + (q.realisable ? '✓ Yes' : '✕ No') +
+      ' — ' + shortReason;
+  }
+  function publishLunarOrbits() {
+    var parsed = parseLunarOrbits(val('lcLunarOrbits') || '1',
+      num('lcLunarOrbitsCustom', 3));
+    root.__universeLunarOrbitsBeforeReturn = parsed.count;
+    root.__universeLunarOrbitsCustom =
+      num('lcLunarOrbitsCustom', 3);
+    root.__universeLunarOrbitsChoice = parsed;
+    root.__universeGuidanceMode =
+      val('lcGuidance') || 'autopilot';
+    return parsed;
+  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+  var DESIGNER_DEFAULTS = {
+    earth: { vehicle: 'falcon9', spacecraft: 'crew-dragon',
+      capsuleKg: 12519, kitKg: 0, reserveT: 15, shield: 'leo',
+      targetAltKm: 200, targetIncDeg: 28.6084,
+      label: 'Proven Earth design: Falcon 9, onboard fuel only, LEO shield, Reserve 15 t' },
+    moon: { vehicle: 'falcon-heavy', spacecraft: 'crew-dragon',
+      capsuleKg: 12519, kitKg: 1683, reserveT: 18, shield: 'lunar',
+      targetAltKm: 200, targetIncDeg: 28.6084,
+      label: 'Proven Moon design: Falcon Heavy upper-stage TLI, kit 1,683 kg, Reserve 18 t/core, lunar shield (cores expended)' },
+    mars: { vehicle: 'falcon-heavy', spacecraft: 'crew-dragon',
+      capsuleKg: 12519, kitKg: 51582, reserveT: 0, shield: 'lunar',
+      targetAltKm: 200, targetIncDeg: 28.6084,
+      label: 'Mars priced design (NOT proven): kit 51,582 kg prices the ~5,350 m/s capture total and is beyond Heavy lift — warnings show why' },
+    manual: { vehicle: 'falcon9', spacecraft: 'crew-dragon',
+      capsuleKg: 12519, kitKg: 0, reserveT: 15, shield: 'leo',
+      targetAltKm: 200, targetIncDeg: 28.6084,
+      label: 'Manual design: Falcon 9 Earth-orbit ship, you fly arrival by hand' }
+  };
+  function designerDefaults(dest) {
+    if (Object.prototype.hasOwnProperty.call(DESIGNER_DEFAULTS, dest))
+      return Object.assign({ destination: dest },
+        DESIGNER_DEFAULTS[dest]);
+    return { destination: dest || 'earth', vehicle: 'falcon-heavy',
+      spacecraft: 'crew-dragon', capsuleKg: 12519, kitKg: 24938,
+      reserveT: 30, shield: 'lunar', targetAltKm: 200,
+      targetIncDeg: 28.6084,
+      label: 'Unproven destination: Heavy + heavy kit prefilled, Earth escape priced only — capture there is not proven' };
+  }
+  var STACK = { coreDryKg: 25600, corePropKg: 395700,
+    stage2DryKg: 3900, stage2PropKg: 92670 };
+  function designerPlan(p) {
+    p = p || {};
+    var dest = p.dest || 'earth';
+    var crew = !p.spacecraft || p.spacecraft === 'crew-dragon';
+    var heavy = p.vehicle === 'falcon-heavy';
+    var cores = heavy ? 3 : 1;
+    var tli = dest === 'moon' && crew && heavy &&
+      isFinite(p.kit) && p.kit <= 5000;
+    var flown = isFinite(p.flown) ? p.flown : NaN;
+    var liftoffKg = cores * (STACK.coreDryKg + STACK.corePropKg) +
+      STACK.stage2DryKg + STACK.stage2PropKg + flown;
+    var thrustN = cores * 9 * C.merlinSeaLevelN;
+    var tw = isFinite(liftoffKg) && liftoffKg > 0
+      ? thrustN / (liftoffKg * C.g0Mps2) : NaN;
+
+
+
+
+
+
+    var orbits = dest === 'moon'
+      ? parseLunarOrbits(p.lunarOrbitsChoice || '1',
+          p.lunarOrbitsCustom).count : 1;
+    var dvNeeded = dest === 'earth' ? 100
+      : dest === 'manual' ? 0
+      : dest === 'moon' ? (tli ? 887 + 15 * (orbits - 1) : 4435)
+      : dest === 'mars' ? 5350
+      : (isFinite(p.req) && p.req > 0 ? p.req : null);
+    var dvStage = tli ? 2943 : 0;
+    var dvAvail = isFinite(p.dv) ? p.dv : NaN;
+    var dvMargin = dvNeeded == null || !isFinite(dvAvail)
+      ? null : dvAvail - dvNeeded;
+    var isp = p.craft && isFinite(p.craft.ispS) ? p.craft.ispS : 300;
+    var fuelNeededKg = dvNeeded == null || !isFinite(p.dry)
+      ? null : p.dry * (Math.exp(dvNeeded / (isp * C.g0Mps2)) - 1);
+    var fuelMarginKg = fuelNeededKg == null || !isFinite(p.fuel)
+      ? null : p.fuel - fuelNeededKg;
+    var shieldId = p.shield && typeof p.shield === 'object'
+      ? p.shield.id : p.shield;
+    var heat = null;
+    if (root.UniversePhysics && root.UniversePhysics.entryHeatPrice)
+      heat = root.UniversePhysics.entryHeatPrice(dest, shieldId);
+    if (!heat) {
+      var capMJ = p.shield && isFinite(p.shield.capacityJm2)
+        ? p.shield.capacityJm2 / 1e6
+        : (shieldId === 'lunar' ? 790 : 300);
+      var loadMJ = dest === 'moon' ? 420
+        : dest === 'earth' || dest === 'manual' ? 200 : null;
+      heat = { loadMJm2: loadMJ, capacityMJm2: capMJ,
+        usedFrac: loadMJ == null ? null : loadMJ / capMJ,
+        marginMJm2: loadMJ == null ? null : capMJ - loadMJ,
+        survives: loadMJ == null ? null : loadMJ <= capMJ,
+        entrySpeedKms: dest === 'moon' ? 11.0
+          : dest === 'earth' || dest === 'manual' ? 7.8 : null };
+    }
+    var hard = [], soft = [];
+    if (!isFinite(flown) || !isFinite(dvAvail) || !isFinite(tw))
+      hard.push('mass/Δv could not be priced — check the entries');
+    if (isFinite(tw) && tw <= 1)
+      hard.push('thrust/weight ' + tw.toFixed(2) +
+        ' — the rocket cannot lift its own weight off the pad');
+    else if (isFinite(tw) && tw < 1.15)
+      soft.push('thrust/weight only ' + tw.toFixed(2) +
+        ' — slow climb, gravity losses eat the budget');
+    if (!heavy && isFinite(flown) && flown > 20000)
+      hard.push('Falcon 9 cannot lift ' + fmt(flown) +
+        ' kg to orbit — pick Falcon Heavy or declare less');
+    if (heavy && isFinite(flown) && flown > 42030)
+      hard.push(fmt(flown) + ' kg flown is beyond Falcon Heavy ' +
+        'parking-orbit lift in this model (42,030 kg cannot reach it)');
+    else if (heavy && isFinite(flown) && flown > 38030)
+      hard.push(fmt(flown) + ' kg flown is beyond the heaviest ' +
+        'proven recoverable ship (38,030 kg)');
+    if ((dest === 'moon' || dest === 'mars') && !heavy)
+      hard.push('Falcon 9 cannot fly this ' +
+        destinationFor(dest).name + ' ship — Falcon Heavy is the ' +
+        'only vehicle that approaches it');
+    if (dvMargin != null && dvMargin < 0)
+      hard.push('Δv short ' + fmt(-dvMargin) + ' m/s: ship ' +
+        fmt(dvAvail) + ' / needed ' + fmt(dvNeeded) + ' m/s' +
+        (tli ? ' after stage-2 TLI' : '') +
+        ' — add kit fuel or lighten the capsule');
+    else if (dvMargin != null && dvNeeded > 0 &&
+        dvMargin < Math.max(50, dvNeeded * 0.05))
+      soft.push('Δv margin thin: +' + fmt(dvMargin) +
+        ' m/s — fly the proven setting exactly');
+    if (heat.survives === false)
+      hard.push('heat shield too thin: entry ~' + fmt(heat.loadMJm2) +
+        ' MJ/m² vs shield ' + fmt(heat.capacityMJm2) +
+        ' MJ/m² — fit the lunar shield or it breaks up');
+    else if (heat.survives == null && dest !== 'manual')
+      soft.push('Earth-return entry heat is not priced for ' +
+        destinationFor(dest).name + ' — shield survival unproven');
+    if (p.belowDryFloor)
+      hard.push('capsule below its dry floor — priced at the floor, ' +
+        'the design as typed cannot exist');
+    if (tli && isFinite(p.reserveT) && p.reserveT !== 18)
+      hard.push('Reserve ' + fmt(p.reserveT) + ' t/core is off the ' +
+        'proven TLI preset (18) — stage-2 residual changes');
+    if (heavy && isFinite(flown) && flown > 27000 && !tli &&
+        isFinite(p.reserveT) && p.reserveT > 32)
+      hard.push('Reserve ' + fmt(p.reserveT) + ' t/core misses ' +
+        'stable parking orbit at this mass — proven 30');
+    else if (heavy && isFinite(flown) && flown > 27000 && !tli &&
+        p.reserveT === 32)
+      soft.push('Reserve 32 t/core is borderline at this mass — proven 30');
+    if (dest === 'moon' && p.lunarOrbitKm > 0)
+      hard.push('circular lunar orbit needs ~61,000 kg declared — ' +
+        'beyond Heavy lift; elliptical capture is the proven trip');
+    if (dest === 'mars')
+      hard.push('Mars capture/return is not proven at a liftable ' +
+        'design in this model — Δv is priced, the flight is not');
+    if (dest !== 'earth' && dest !== 'manual' && dest !== 'moon' &&
+        dest !== 'mars')
+      hard.push('capture at ' +
+        destinationFor(dest).name.replace(/ orbit$/, '') +
+        ' is not proven or priced — Earth escape only');
+    if (!crew && (dest === 'moon' || dest === 'mars'))
+      hard.push('proven ' + destinationFor(dest).name +
+        ' settings are Crew Dragon settings — this spacecraft ' +
+        'has no proven flight here');
+    if (p.guidance === 'manual' &&
+        (dest === 'moon' || dest === 'mars'))
+      soft.push('manual guidance — every proven flight is autopilot; ' +
+        'you fly departure, capture and return by hand');
+    if (p.capacityWarning && p.kitTankDryKg > 0)
+      soft.push(p.capacityWarning);
+    if (dest === 'earth' && heavy)
+      soft.push('Falcon Heavy for Earth orbit works but wastes two ' +
+        'cores — Falcon 9 is the proven Earth vehicle');
+    var realisable = hard.length === 0;
+    return { destination: dest, vehicle: p.vehicle,
+      spacecraft: p.spacecraft, tli: tli, cores: cores,
+      flownKg: flown, dryKg: p.dry, fuelKg: p.fuel,
+      kitKg: p.kit, onboardKg: p.onboard, capsuleKg: p.capsule,
+      liftoffKg: liftoffKg, thrustN: thrustN, tw: tw,
+      dvAvailMps: dvAvail, dvNeededMps: dvNeeded,
+      dvStageMps: dvStage, dvMarginMps: dvMargin,
+      dvDepartureMps: isFinite(p.req) && p.req > 0 ? p.req
+        : dest === 'moon' ? 3132 : dest === 'mars' ? 3226 : null,
+      fuelNeededKg: fuelNeededKg, fuelMarginKg: fuelMarginKg,
+      heat: heat, shieldId: shieldId, reserveT: p.reserveT,
+      targetAltKm: p.targetAltKm, orbits: orbits,
+      liftOk: !(hard.some(function (s) {
+        return /cannot lift|beyond Falcon Heavy|own weight/.test(s); })),
+      realisable: realisable, hard: hard, soft: soft,
+      warnings: hard.concat(soft),
+      reason: realisable
+        ? (tli ? 'upper-stage TLI budget covers capture + stay + return'
+          : dest === 'earth' ? 'proven Earth-orbit design'
+          : dest === 'manual' ? 'Earth-orbit ship, arrival by hand'
+          : 'Δv, lift and shield all price clean')
+        : hard[0] };
+  }
+  function designerRows(q) {
+    var heatTxt = q.heat.loadMJm2 == null
+      ? 'Entry heat unpriced for this return · shield ' +
+        fmt(q.heat.capacityMJm2) + ' MJ/m²'
+      : 'Entry heat ~' + fmt(q.heat.loadMJm2) + ' / shield ' +
+        fmt(q.heat.capacityMJm2) + ' MJ/m² (' +
+        Math.round(q.heat.usedFrac * 100) + '% used) ' +
+        (q.heat.survives ? '✓' : '✕ too thin');
+    return [
+      'Realisable ' + (q.realisable ? '✓ Yes' : '✕ No') + ' — ' +
+        q.reason + (q.realisable ? '' :
+        ' · warn-and-allow: launch is never blocked, physics decides'),
+      'Mass: flown ' + fmt(q.flownKg) + ' kg (dry ' + fmt(q.dryKg) +
+        ' + fuel ' + fmt(q.fuelKg) + ') · liftoff ' +
+        fmt(q.liftoffKg) + ' kg · thrust/weight ' +
+        (isFinite(q.tw) ? q.tw.toFixed(2) : '—'),
+      'Δv: ship ' + fmt(q.dvAvailMps) +
+        (q.dvStageMps ? ' + stage 2 ' + fmt(q.dvStageMps) : '') +
+        ' / needed ' + fmt(q.dvNeededMps) + ' m/s · margin ' +
+        (q.dvMarginMps == null ? '—'
+          : (q.dvMarginMps >= 0 ? '+' : '') + fmt(q.dvMarginMps)) +
+        ' · fuel margin ' +
+        (q.fuelMarginKg == null ? '—'
+          : (q.fuelMarginKg >= 0 ? '+' : '') +
+            fmt(q.fuelMarginKg) + ' kg'),
+      heatTxt + ' · Reserve ' + fmt(q.reserveT) + ' t/core'
+    ];
+  }
 
 
   function evidenceLiveValues() {
@@ -85,6 +511,30 @@
     if (p.shield) { add(p.shield.ablativeKg, 'kg'); add(p.shield.extraDryKg, 'kg'); }
     add(2 * orbitSpeed(p.targetAltKm) *
       Math.sin(Math.max(0, 28.6084 - p.targetIncDeg) * Math.PI / 360), 'm/s');
+
+    var _lo = lunarOrbitChoicePlan(p);
+    add(_lo.count); add(1); add(3); add(6); add(30);
+    add(LUNAR_ORBIT_MAINT_MPS, 'm/s'); add(_lo.maintDvMps, 'm/s');
+    add(_lo.periodH); add(_lo.stayH); add(_lo.distKm, 'km');
+    add(_lo.totalDistKm, 'km'); add(_lo.periAltKm, 'km');
+    add(_lo.apoAltKm, 'km'); add(_lo.periSpeedKmh);
+    add(_lo.apoSpeedKmh); add(_lo.fuelNeedKg, 'kg');
+    add(_lo.fuelAvailKg, 'kg'); add(_lo.needDvMps, 'm/s');
+    add(_lo.dvAvailMps, 'm/s'); add(MOON_RADIUS_M / 1000, 'km');
+
+    var _dq = designerPlan(p);
+    add(_dq.liftoffKg, 'kg'); add(_dq.thrustN, 'N');
+    add(_dq.thrustN / 1000, 'kN'); add(_dq.tw);
+    add(_dq.dvNeededMps, 'm/s'); add(_dq.dvStageMps, 'm/s');
+    add(_dq.dvMarginMps, 'm/s'); add(_dq.fuelNeededKg, 'kg');
+    add(_dq.fuelMarginKg, 'kg'); add(_dq.heat.loadMJm2);
+    add(_dq.heat.capacityMJm2); add(_dq.heat.marginMJm2);
+    add(_dq.heat.entrySpeedKms);
+    if (_dq.heat.usedFrac != null) add(_dq.heat.usedFrac * 100, '%');
+    add(887, 'm/s'); add(4435, 'm/s'); add(5350, 'm/s');
+    add(2943, 'm/s'); add(3132, 'm/s'); add(3226, 'm/s');
+    add(100, 'm/s'); add(200); add(420); add(300); add(790);
+    add(1683, 'kg'); add(51582, 'kg'); add(12519, 'kg');
     return vals;
   }
 
@@ -146,6 +596,37 @@
         : 'LEO shield: 320 kg ablative, ~300 MJ/m² capacity — enough from Earth orbit, NOT enough from the Moon; it breaks up, physics decides. With this shield a Crew Dragon Moon flight is one-way: fit the lunar shield and declare ~27,500 kg total to come home.'); }],
     lcLunarOrbit: ['The shape of your loop around the Moon.',
       function () { return 'Elliptical capture is the fuel-optimal proven round trip. A low circular orbit (100 km, Apollo-style) costs far more: capture + circularise + return needs ~61,000 kg declared in this model — beyond Heavy lift. Warn-and-allow: pick it and physics decides.'; }],
+    lcLunarOrbits: ['How many loops around the Moon before autopilot brings you home.',
+      function () { var p = fuelPlan(); var q = lunarOrbitChoicePlan(p);
+        return 'Autopilot counts completed lunar orbits by periapsis passages (closest point to the Moon, radial speed changing from falling-in to moving-away), holds TEI until your chosen count, then starts TEI/return and waits for a safe window — the window can add orbits. Return pressed any time, or Manual guidance, overrides the count. Custom bounds are 1 to 30 orbits. One orbit period T = 2π√(a³/μ) with a from periapsis/apoapsis; speed from vis-viva v = √(μ(2/r − 1/a)). Live from your current plan (' + q.source + '): ' + q.count + ' orbit(s), period ' + fmtH(q.periodH) + ' h, stay ' + fmtH(q.stayH) + ' h, distance ' + fmt(q.totalDistKm) + ' km, peri ' + fmt(q.periAltKm) + ' km / apo ' + fmt(q.apoAltKm) + ' km, speed ' + fmt(q.apoSpeedKmh) + '–' + fmt(q.periSpeedKmh) + ' km/h. Fuel needed ≈' + fmt(q.fuelNeedKg) + ' kg of ' + fmt(q.fuelAvailKg) + ' kg available (Δv ' + fmt(q.needDvMps) + ' / ' + fmt(q.dvAvailMps) + ' m/s, including a ' + fmt(LUNAR_ORBIT_MAINT_MPS) + ' m/s per extra orbit perilune-maintenance allowance; fuel from the rocket equation m_fuel = m_dry(e^(Δv/(Isp·g₀)) − 1)). Realisable: ' + (q.realisable ? 'Yes' : 'No') + ' — ' + q.reason + '. Warn-and-allow: a No still flies and physics decides.'; }],
+    lcLunarOrbitsCustom: ['Type your own number of Moon loops, from 1 to 30.',
+      function () { return INFO.lcLunarOrbits[1](); }],
+
+
+    lcDesigner: ['Design your own spacecraft. Picking a destination fills in a proven design — then change anything.',
+      function () { var p = fuelPlan(), q = designerPlan(p);
+        return designerDefaults(p.dest).label + '. Edit capsule mass, kit fuel, heat shield and reserve on this step; vehicle, spacecraft and destination are Steps 1–2. Every edit reprices mass, thrust/weight, Δv, fuel margin, entry heat and the map below. Warnings never block launch — warn-and-allow, physics decides. Now: realisable ' + (q.realisable ? 'Yes' : 'No') + ' — ' + q.reason + '.'; }],
+    lcDesignerVerdict: ['Can this design really fly the mission?',
+      function () { var q = designerPlan(fuelPlan());
+        return 'Realisable means lift, Δv, shield and proven guidance all price clean at once. Now: ' + (q.realisable ? 'Yes' : 'No') + ' — ' + q.reason + (q.warnings.length > 1 ? '. Also: ' + q.warnings.slice(1).join('; ') + '.' : '.') + ' A No still launches if you insist; the sim flies the physics honestly, including falling back or breaking up.'; }],
+    lcDesignerMass: ['How heavy everything is, and whether the engines can lift it.',
+      function () { var q = designerPlan(fuelPlan());
+        return 'Liftoff mass = cores (dry 25,600 kg + propellant 395,700 kg each) + stage 2 (3,900 + 92,670 kg) + flown ship ' + fmt(q.flownKg) + ' kg = ' + fmt(q.liftoffKg) + ' kg. Thrust/weight = thrust ÷ (mass × g₀) = ' + fmt(q.thrustN) + ' N ÷ (' + fmt(q.liftoffKg) + ' kg × 9.80665) = ' + (isFinite(q.tw) ? q.tw.toFixed(2) : '—') + '. Below 1.00 it cannot leave the pad; near 1.15 the slow climb wastes fuel fighting gravity.'; }],
+    lcDesignerDv: ['Speed-change money: how much you have versus how much the trip costs.',
+      function () { var q = designerPlan(fuelPlan());
+        return 'Rocket equation Δv = Isp·g₀·ln(m₀/m_f): your fuel gives ' + fmt(q.dvAvailMps) + ' m/s' + (q.dvStageMps ? ', stage 2 adds ~' + fmt(q.dvStageMps) + ' m/s for the Moon burn (upper-stage TLI), so the ship itself only owes capture + stay + return' : '') + '. Needed ' + fmt(q.dvNeededMps) + ' m/s, margin ' + (q.dvMarginMps == null ? '—' : (q.dvMarginMps >= 0 ? '+' : '') + fmt(q.dvMarginMps)) + ' m/s. Fuel needed for that Δv is ' + fmt(q.fuelNeededKg) + ' kg, so fuel margin is ' + (q.fuelMarginKg == null ? '—' : (q.fuelMarginKg >= 0 ? '+' : '') + fmt(q.fuelMarginKg) + ' kg') + '. More kit fuel raises Δv but also flown mass the Falcon must lift — both sides are priced.'; }],
+    lcDesignerHeat: ['Coming home fast turns speed into heat. The shield must soak it up.',
+      function () { var q = designerPlan(fuelPlan());
+        return 'Kinetic energy ½mv² becomes heat in the air. ' + (q.heat.loadMJm2 == null ? 'Earth-return heat for this destination is not priced in the model, so shield survival is unproven — no number is invented.' : 'Entry at ~' + q.heat.entrySpeedKms + ' km/s loads the shield with ~' + fmt(q.heat.loadMJm2) + ' MJ/m²; your shield capacity is ' + fmt(q.heat.capacityMJm2) + ' MJ/m², so ' + Math.round(q.heat.usedFrac * 100) + '% is used and margin is ' + fmt(q.heat.marginMJm2) + ' MJ/m².') + ' The lunar shield (850 kg ablative) holds about 790 MJ/m²; the LEO shield (320 kg) about 300 MJ/m² — enough from Earth orbit (~200 MJ/m²), not from the Moon (~420 MJ/m²).'; }],
+    lcDesignerMap: ['The map of your designed trip: where you reach, and where you fall back if fuel runs short.',
+      function () { var p = fuelPlan(), q = designerPlan(p);
+        var M = root.UniverseTrajectoryMap;
+        var g = M && M.missionGeometry ? M.missionGeometry({
+          destination: p.dest, targetName: destinationFor(p.dest).name.replace(/ orbit$/, ''),
+          dvAvailableMps: q.dvAvailMps, dvStageMps: q.dvStageMps,
+          dvNeededMps: q.dvNeededMps, dvDepartureMps: q.dvDepartureMps,
+          parkingAltKm: q.targetAltKm, liftOk: q.liftOk }) : null;
+        return 'Distances are drawn schematic to fit the phone; Δv, reach and the verdict are priced from your design. ' + (g ? 'Now: ' + g.verdict + '. Fallback: ' + g.fallback + '.' : '') + ' A fuel-short ship climbs to its real turnaround apoapsis (vis-viva v² = μ(2/r − 1/a)) and falls back — the map never fakes an arrival.'; }],
     lcReserve: ['Fuel the booster keeps in its pocket to fly home and land.',
       function () { var p = fuelPlan(); var tli = p.dest === 'moon' && p.spacecraft === 'crew-dragon' && p.vehicle === 'falcon-heavy' && p.kit <= 5000;
         var judge = tli
@@ -236,9 +717,12 @@
     {title:'Departure', ids:['lcVehicle','lcSpacecraft']},
     {title:'Arrival', ids:['lcMissionDestination']},
     {title:'Earth parking orbit',ids:['lcTargetAlt','lcTargetInc']},
-    {title:'Return protection',ids:['lcHeatShield','lcLunarOrbit']},
-    {title:'Mass and fuel',ids:['lcPayload','lcDragonFuel']},
-    {title:'Booster recovery',ids:['lcReserve','lcLandDown']},
+    {title:'Return protection',ids:['lcLunarOrbit','lcLunarOrbits','lcLunarOrbitsCustom']},
+
+
+
+    {title:'Design your spacecraft',ids:['lcPayload','lcDragonFuel','lcHeatShield','lcReserve']},
+    {title:'Booster recovery',ids:['lcLandDown']},
     {title:'Landing',ids:['lcFreeLanding','lcContinueDragon']},
     {title:'Ready to fly',ids:['lcGuidance','lcFollowCore']},
     {title:'Flight controls',ids:['lcStageBtn','lcAbortBtn']},
@@ -271,12 +755,61 @@
     lcFollowCore: { centre: 'Centre', 'side-left': 'Left', 'side-right': 'Right', dragon: 'Crew Dragon' },
     lcGuidance: { autopilot: 'Autopilot', manual: 'Manual' },
     lcHeatShield: { leo: 'LEO shield', lunar: 'Lunar shield' },
-    lcLunarOrbit: { 0: 'Elliptical', 100: 'Circular 100 km', 300: 'Circular 300 km', 1000: 'Circular 1,000 km', 2000: 'Circular 2,000 km' }
+
+
+
+    lcLunarOrbit: { 0: 'Ellipse', 50: 'Circ. 50 km', 100: 'Circ. 100 km', 300: 'Circ. 300 km', 1000: 'Circ. 1,000 km', 2000: 'Circ. 2,000 km' },
+    lcLunarOrbits: { 1: '1 orbit', 3: '3 orbits', 6: '6 orbits', custom: 'Custom' }
   };
   var DROPDOWN_LABEL = { lcSpacecraft: 'Spacecraft', lcMissionDestination: 'Destination', lcClip: 'Clip' };
   var radioGroups = [];
   function syncRadios() {
+
+
+    var orbitPlan = null;
     radioGroups.forEach(function (g) {
+      if (g.ctl.id === 'lcLunarOrbit') {
+
+
+
+
+        if (g.group) g.group.style.gridTemplateColumns = 'repeat(3,1fr)';
+        g.buttons.forEach(function (o) {
+          o.btn.style.padding = '4px 6px';
+          o.btn.style.minHeight = '32px';
+          o.btn.style.fontSize = '10.5px';
+          o.btn.style.gap = '4px';
+        });
+      }
+      if (g.ctl.id === 'lcLunarOrbits') {
+        if (!orbitPlan) orbitPlan = fuelPlan();
+        if (g.group) g.group.style.gridTemplateColumns = '1fr 1fr';
+        g.buttons.forEach(function (o) {
+          var count = o.value === 'custom'
+            ? parseLunarOrbits('custom',
+                orbitPlan.lunarOrbitsCustom).count
+            : Number(o.value);
+          var label = lunarOrbitChoiceLabel(orbitPlan, count);
+          if (o.value === 'custom' &&
+              label.indexOf('Custom ') !== 0)
+            label = 'Custom ' + label;
+          if (o.btn.dataset.wtOrbitLabel !== label) {
+            o.btn.dataset.wtOrbitLabel = label;
+            o.btn.setAttribute('aria-label',
+              'Autopilot lunar orbits before return: ' + label);
+            o.btn.title = label;
+            var span = o.btn.lastChild;
+            if (span) { span.textContent = label;
+              span.style.whiteSpace = 'pre-line';
+              span.style.fontSize = '9.5px';
+              span.style.lineHeight = '1.15'; }
+            o.btn.style.alignItems = 'flex-start';
+            o.btn.style.padding = '5px 7px';
+            o.btn.style.gap = '5px';
+            o.btn.style.minHeight = '0';
+          }
+        });
+      }
       g.buttons.forEach(function (o) {
         if (o.opt) {
           o.btn.disabled = !!o.opt.disabled;
@@ -506,6 +1039,35 @@
       }
 
 
+      if (p.dest === 'moon') {
+        var _parsedOrbits = parseLunarOrbits(
+          p.lunarOrbitsChoice || '1', p.lunarOrbitsCustom);
+        var _orbitPlan = lunarOrbitChoicePlan(p,
+          _parsedOrbits.count, null);
+        line += p.guidance === 'manual'
+          ? ' · manual: ' + _orbitPlan.count +
+            '-orbit autopilot return off — you fly it / press Return'
+          : ' · autopilot ' + _orbitPlan.count +
+            ' lunar orbit(s)→TEI · ~' +
+            fmtH(_orbitPlan.stayH) + ' h · fuel ≈' +
+            fmt(_orbitPlan.fuelNeedKg) + '/' +
+            fmt(_orbitPlan.fuelAvailKg) + ' kg · ' +
+            (_orbitPlan.realisable ? 'realisable ✓ Yes'
+              : 'realisable ✕ No — ' + _orbitPlan.reason);
+        if (!_orbitPlan.realisable) warn = true;
+        if (_parsedOrbits.clamped) {
+          line += ' · ⚠ custom orbits clamped to ' +
+            _parsedOrbits.count + ' (bounds 1–30)';
+          warn = true;
+        } else if (!_parsedOrbits.valid &&
+            p.lunarOrbitsChoice === 'custom') {
+          line += ' · ⚠ custom orbits invalid — flying 1 ' +
+            '(bounds 1–30)';
+          warn = true;
+        }
+      }
+
+
 
 
 
@@ -629,9 +1191,199 @@
 
 
 
+
+    var designerPanel = document.createElement('div');
+    designerPanel.id = 'wtDesigner';
+    designerPanel.style.cssText = 'grid-column:1/-1;position:relative;' +
+      'border:1px solid rgba(125,211,252,.45);border-radius:12px;' +
+      'padding:8px 10px;background:rgba(10,18,36,.85)';
+    designerPanel.innerHTML =
+      '<div style="display:flex;align-items:center;gap:8px">' +
+      '<b style="flex:1;font-size:13px">Your design — live physics</b>' +
+      '<button type="button" id="wtDesignerPrefill" ' +
+      'style="min-height:44px;border-radius:10px;border:1px solid ' +
+      'rgba(125,211,252,.6);background:#0f2a44;color:#bae6fd;' +
+      'font-weight:700;font-size:12px;padding:6px 10px;cursor:pointer">' +
+      '↺ Prefill proven design</button></div>' +
+      '<div id="wtDesignerHead" style="font-size:12px;color:#cbd5e1;' +
+      'line-height:1.35;margin:2px 0 6px"></div>' +
+      '<div id="wtDesignerRows"></div>' +
+      '<canvas id="wtDesignerMap" aria-label="2D flight map of your designed mission" ' +
+      'style="width:100%;height:104px;display:block;border-radius:10px;' +
+      'margin-top:6px"></canvas>' +
+      '<div id="wtDesignerMapLabel" role="status" style="font-size:12px;' +
+      'line-height:1.35;margin-top:4px;color:#cbd5e1"></div>';
+    stepEls[4].appendChild(designerPanel);
+    var designerRowEls = ['lcDesignerVerdict', 'lcDesignerMass',
+      'lcDesignerDv', 'lcDesignerHeat'].map(function (infoId) {
+      var row = document.createElement('div');
+      row.style.cssText = 'position:relative;font-size:11.5px;' +
+        'line-height:1.3;padding:1px 26px 1px 0;color:#e2e8f0';
+      var span = document.createElement('span');
+      row.appendChild(span);
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wt-i'; b.textContent = 'i';
+      b.setAttribute('aria-label', 'What does this mean? — ' + infoId);
+      b.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation(); openInfo(infoId, b);
+      });
+      row.appendChild(b);
+      $('wtDesignerRows').appendChild(row);
+      return span;
+    });
+    var designerMapInfo = document.createElement('button');
+    designerMapInfo.type = 'button'; designerMapInfo.className = 'wt-i';
+    designerMapInfo.textContent = 'i';
+    designerMapInfo.style.cssText = 'position:absolute;top:auto;right:6px;bottom:30px';
+    designerMapInfo.setAttribute('aria-label',
+      'What does this mean? — flight map');
+    designerMapInfo.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      openInfo('lcDesignerMap', designerMapInfo);
+    });
+    designerPanel.appendChild(designerMapInfo);
+    var designerHeadInfo = document.createElement('button');
+    designerHeadInfo.type = 'button'; designerHeadInfo.className = 'wt-i';
+    designerHeadInfo.textContent = 'i';
+    designerHeadInfo.style.cssText = 'position:relative;flex:0 0 auto';
+    designerHeadInfo.setAttribute('aria-label',
+      'What does this mean? — design your spacecraft');
+    designerHeadInfo.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      openInfo('lcDesigner', designerHeadInfo);
+    });
+    designerPanel.firstChild.insertBefore(designerHeadInfo,
+      $('wtDesignerPrefill'));
+    var applyingDesigner = false;
+    function designerFlying() {
+      if (document.body.classList.contains('mission-orbit')) return true;
+      var live = null;
+      try { live = root.__universeGuidedLive &&
+        root.__universeGuidedLive(); } catch (e) {}
+      return !!(live && live.phase && live.phase !== 'pad');
+    }
+    function applyDesignerDefaults(dest) {
+      var d = designerDefaults(dest || val('lcMissionDestination') ||
+        'earth');
+      var set = function (id, value) {
+        var e = $(id);
+        if (e && String(e.value) !== String(value)) {
+          e.value = value;
+          e.dispatchEvent(new Event('input', { bubbles: true }));
+          e.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      applyingDesigner = true;
+      try {
+        set('lcVehicle', d.vehicle);
+        set('lcSpacecraft', d.spacecraft);
+        set('lcPayload', d.capsuleKg);
+        set('lcDragonFuel', d.kitKg);
+        set('lcHeatShield', d.shield);
+        set('lcReserve', d.reserveT);
+        set('lcTargetAlt', d.targetAltKm);
+        set('lcTargetInc', d.targetIncDeg);
+      } finally { applyingDesigner = false; }
+      return d;
+    }
+    function renderDesigner(p) {
+      if (!designerPanel) return;
+      p = p || fuelPlan();
+      var q = designerPlan(p);
+      var vehName = p.vehicle === 'falcon-heavy'
+        ? 'Falcon Heavy (3 cores)' : 'Falcon 9 (1 core)';
+      $('wtDesignerHead').textContent = vehName + ' · ' +
+        (p.craft && p.craft.name ? p.craft.name : p.spacecraft) +
+        ' · ' + destinationFor(p.dest).name +
+        ' (Steps 1–2). Destination pick pre-fills a proven ' +
+        'design — edit freely; warnings never block launch.';
+      var rows = designerRows(q);
+      designerRowEls.forEach(function (span, i) {
+        span.textContent = rows[i];
+        span.style.color = i === 0
+          ? (q.realisable ? '#6ee7b7' : '#fca5a5') : '';
+        span.style.fontWeight = i === 0 ? '700' : '';
+      });
+      var M = root.UniverseTrajectoryMap;
+      var g = M && M.missionGeometry ? M.missionGeometry({
+        destination: p.dest,
+        targetName: destinationFor(p.dest).name.replace(/ orbit$/, ''),
+        dvAvailableMps: q.dvAvailMps, dvStageMps: q.dvStageMps,
+        dvNeededMps: q.dvNeededMps,
+        dvDepartureMps: q.dvDepartureMps,
+        parkingAltKm: q.targetAltKm, liftOk: q.liftOk }) : null;
+      var canvas = $('wtDesignerMap');
+      if (g && canvas && M.drawMission) {
+        var dpr = Math.min(2, root.devicePixelRatio || 1);
+        var w = canvas.clientWidth || 340, h = 104;
+        if (canvas.width !== Math.round(w * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        var ctx = canvas.getContext('2d');
+        if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          M.drawMission(ctx, w, h, g); }
+        $('wtDesignerMapLabel').textContent = 'Map: ' + g.verdict +
+          ' · fallback: ' + g.fallback + '.';
+        $('wtDesignerMapLabel').style.color =
+          g.reachable ? '#6ee7b7' : '#fdba74';
+      }
+      root.__universeDesignerPlan = q;
+      return q;
+    }
+    $('wtDesignerPrefill').addEventListener('click', function () {
+      applyDesignerDefaults();
+      refresh();
+    });
+
+
+
+
+
+
+
+
+
+
+
+    function ensureLunarOrbitControls() {
+      var host = document.querySelector('.lcFlightGrid') ||
+        stepEls[3];
+      if (!$('lcLunarOrbits')) {
+        var lab = document.createElement('label');
+        lab.textContent =
+          'Autopilot lunar orbits before return';
+        var sel = document.createElement('select');
+        sel.id = 'lcLunarOrbits';
+        [['1', '1 orbit'], ['3', '3 orbits'],
+         ['6', '6 orbits'], ['custom', 'Custom']].forEach(
+          function (o) {
+            var opt = document.createElement('option');
+            opt.value = o[0]; opt.textContent = o[1];
+            if (o[0] === '1') opt.selected = true;
+            sel.appendChild(opt);
+          });
+        lab.appendChild(sel); host.appendChild(lab);
+      }
+      if (!$('lcLunarOrbitsCustom')) {
+        var lab2 = document.createElement('label');
+        lab2.textContent = 'Custom lunar orbits (1–30)';
+        lab2.style.gridColumn = '1 / -1';
+        lab2.style.alignItems = 'center'; lab2.style.gap = '8px';
+        lab2.style.flexDirection = 'row';
+        var inp = document.createElement('input');
+        inp.id = 'lcLunarOrbitsCustom'; inp.type = 'number';
+        inp.min = '1'; inp.max = '30'; inp.step = '1';
+        inp.value = '3'; inp.setAttribute('inputmode', 'numeric');
+        inp.style.minHeight = '36px'; inp.style.padding = '4px 8px';
+        inp.style.flex = '1'; inp.style.width = 'auto';
+        lab2.appendChild(inp); host.appendChild(lab2);
+      }
+    }
     function adoptControls() {
       var g = document.querySelector('.lcFlightGrid');
       if (g) g.querySelectorAll('small').forEach(function (s) { s.style.display = 'none'; });
+      ensureLunarOrbitControls();
       STEPS.forEach(function (step, i) {
         step.ids.forEach(function (id) {
           var ctl = $(id); if (!ctl) return;
@@ -648,6 +1400,9 @@
         });
       });
       if (!stepEls[3].contains(arrivalNote)) stepEls[3].appendChild(arrivalNote);
+
+      if (designerPanel && stepEls[4].lastChild !== designerPanel)
+        stepEls[4].appendChild(designerPanel);
       syncLabVisibility();
     }
 
@@ -753,9 +1508,12 @@
 
     var cur = 0;
     function summary() {
-      var r = summaryText(fuelPlan());
+      publishLunarOrbits();
+      var p = fuelPlan();
+      var r = summaryText(p);
       $('wtSummary').textContent = r.line;
       $('wtSummary').classList.toggle('wt-warn', r.warn);
+      renderDesigner(p);
     }
     function show(i) {
 
@@ -772,14 +1530,37 @@
       }).join('');
       $('wtBack').disabled = cur === first;
       $('wtNext').textContent = cur === mainSteps - 1 || cur === STEPS.length - 1 ? 'Done ✓' : 'Next ›';
-      arrivalNote.textContent = destination().note;
+      arrivalNote.textContent = destination().note +
+        ' Heat shield, capsule, kit fuel and reserve are edited ' +
+        'together in the next step, Design your spacecraft.';
       arrivalNote.hidden=cur!==3;
+
+
+
+      $('wtSummary').style.display = cur === 4 ? 'none' : '';
+      sheet.style.maxHeight = cur === 4
+        ? 'calc(100dvh - 16px)' : '';
+      sheet.style.bottom = cur === 4 ? '8px' : '';
+      if (cur === 3) { stepEls[3].style.gap = '6px';
+        $('wtSummary').style.fontSize = '11.5px';
+        $('wtSummary').style.lineHeight = '1.3'; }
       refreshRadios();
       syncRadios();
 
 
       var lunar = $('lcLunarOrbit'), isMoon = val('lcMissionDestination') === 'moon';
       if (lunar && lunar.closest('label')) lunar.closest('label').style.display = isMoon ? '' : 'none';
+
+
+      var orbits = $('lcLunarOrbits');
+      if (orbits && orbits.closest('label'))
+        orbits.closest('label').style.display = isMoon ? '' : 'none';
+      var orbitsCustom = $('lcLunarOrbitsCustom');
+      if (orbitsCustom && orbitsCustom.closest('label')) {
+        orbitsCustom.closest('label').style.flexDirection = 'row';
+        orbitsCustom.closest('label').style.display =
+          isMoon && val('lcLunarOrbits') === 'custom' ? 'flex' : 'none';
+      }
       var shieldCtl = $('lcHeatShield');
       if (shieldCtl && shieldCtl.closest('label')) shieldCtl.closest('label').style.gridColumn = isMoon ? '' : '1 / -1';
       summary();
@@ -847,7 +1628,17 @@
       else if (!sheet.hidden) { e.preventDefault(); close(); }
     }, true);
     sheet.addEventListener('input', function () { summary(); syncRadios(); refreshInfo(); });
-    sheet.addEventListener('change', function () { refresh(); setTimeout(syncRadios, 0); });
+    sheet.addEventListener('change', function (e) {
+
+
+
+
+      if (!applyingDesigner && e.target &&
+          e.target.id === 'lcMissionDestination' &&
+          !designerFlying())
+        applyDesignerDefaults(e.target.value);
+      refresh(); setTimeout(syncRadios, 0);
+    });
 
 
 
@@ -1040,6 +1831,13 @@
       openInfo: openInfo,
       isOpen: function () { return !sheet.hidden; },
       syncRadios: syncRadios,
+      lunarOrbits: publishLunarOrbits,
+
+      designerDefaults: designerDefaults,
+      designerPlan: function () { return designerPlan(fuelPlan()); },
+      designerRows: designerRows,
+      applyDesignerDefaults: applyDesignerDefaults,
+      renderDesigner: renderDesigner,
       radioGroups: function () {
         return radioGroups.map(function (g) {
           return { id: g.ctl.id, value: g.ctl.value,
@@ -1064,6 +1862,15 @@
   Object.freeze(DESTINATIONS);
   var core = { INFO: INFO, DESTINATIONS: DESTINATIONS, destinationFor: destinationFor,
     fuelPlan: fuelPlan, summaryText: summaryText, orbitSpeed: orbitSpeed,
+
+    parseLunarOrbits: parseLunarOrbits,
+
+    designerDefaults: designerDefaults,
+    designerPlan: designerPlan,
+    designerRows: designerRows,
+    lunarOrbitChoicePlan: lunarOrbitChoicePlan,
+    lunarOrbitChoiceLabel: lunarOrbitChoiceLabel,
+    publishLunarOrbits: publishLunarOrbits,
 
 
     spineEvidence: function (snap, topic) { return SPINE.teaching(snap, topic); },

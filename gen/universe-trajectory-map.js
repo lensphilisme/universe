@@ -213,7 +213,7 @@
     eg.addColorStop(0, '#7dd3fc'); eg.addColorStop(1, '#1d4ed8');
     ctx.fillStyle = eg;
     ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2); ctx.fill();
-    label(ctx, 'Earth', cx, cy + 28, '#e5e7eb');
+    label(ctx, 'Earth', cx - 20, cy + 4, '#e5e7eb', 'right');
 
 
     ctx.strokeStyle = '#d1d5db'; ctx.setLineDash(DASH_33); ctx.lineWidth = 1.2;
@@ -499,7 +499,7 @@
     eg.addColorStop(0, '#7dd3fc'); eg.addColorStop(1, '#1d4ed8');
     ctx.fillStyle = eg;
     ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2); ctx.fill();
-    label(ctx, 'Earth', cx, cy + 28, '#e5e7eb');
+    label(ctx, 'Earth', cx - 20, cy + 4, '#e5e7eb', 'right');
 
     ctx.fillStyle = '#e5e7eb';
     ctx.beginPath(); ctx.arc(moonNow[0], moonNow[1], 8, 0, Math.PI * 2); ctx.fill();
@@ -566,6 +566,211 @@
   }
 
 
+
+
+
+
+
+
+
+
+
+
+
+  function missionGeometry(input) {
+    var inp = (input && typeof input === 'object') ? input : {};
+    var dest = typeof inp.destination === 'string' && inp.destination
+      ? inp.destination.slice(0, 64) : 'earth';
+    var kind = dest === 'earth' ? 'earth-orbit'
+      : dest === 'moon' || dest === 'mars' || dest === 'manual'
+      ? dest : 'other';
+    var targetName = typeof inp.targetName === 'string' && inp.targetName
+      ? inp.targetName.slice(0, 48)
+      : kind === 'moon' ? 'Moon' : kind === 'mars' ? 'Mars'
+      : kind === 'earth-orbit' ? 'Earth parking orbit'
+      : kind === 'manual' ? 'Manual arrival'
+      : dest.charAt(0).toUpperCase() + dest.slice(1);
+    var dvShip = typeof inp.dvAvailableMps === 'number' &&
+      Number.isFinite(inp.dvAvailableMps)
+      ? Math.max(0, inp.dvAvailableMps) : null;
+
+
+    var dvStage = typeof inp.dvStageMps === 'number' &&
+      Number.isFinite(inp.dvStageMps)
+      ? Math.max(0, inp.dvStageMps) : 0;
+    var dvNeeded = typeof inp.dvNeededMps === 'number' &&
+      Number.isFinite(inp.dvNeededMps) && inp.dvNeededMps > 0
+      ? inp.dvNeededMps : null;
+    var dvDeparture = typeof inp.dvDepartureMps === 'number' &&
+      Number.isFinite(inp.dvDepartureMps) && inp.dvDepartureMps > 0
+      ? inp.dvDepartureMps : null;
+    var parkingAltKm = typeof inp.parkingAltKm === 'number' &&
+      Number.isFinite(inp.parkingAltKm) && inp.parkingAltKm > 0
+      ? Math.min(1e7, inp.parkingAltKm) : 200;
+    var liftOk = inp.liftOk !== false;
+    var targetDistKm = kind === 'moon' ? 384400
+      : kind === 'mars' ? 225000000
+      : null;
+    var apoKm = dvShip == null ? null
+      : reachableApoKm(dvShip + dvStage, parkingAltKm);
+    var escape = apoKm === Infinity;
+    var reachFrac, verdict, reachable = false, fallback;
+    if (!liftOk) {
+      reachFrac = 0.16; fallback = 'may not reach parking orbit';
+      verdict = 'TOO HEAVY — ' + fallback;
+    } else if (kind === 'earth-orbit') {
+      reachFrac = 1; reachable = true;
+      fallback = 'deorbit burn brings you home';
+      verdict = 'EARTH ORBIT — parking ring is the destination';
+    } else if (kind === 'manual') {
+      reachFrac = dvShip == null ? 0.3
+        : Math.min(1, 0.16 + 0.84 * Math.min(1, dvShip / 3226));
+      fallback = 'guidance will not capture — you fly arrival';
+      verdict = 'MANUAL — ' + fallback;
+    } else if (dvShip == null) {
+      reachFrac = 0.16; fallback = 'delta-v unpriced';
+      verdict = 'UNPRICED — check the design entries';
+    } else if (dvDeparture != null && dvShip + dvStage < dvDeparture) {
+
+      reachFrac = kind === 'moon' && apoKm != null && isFinite(apoKm)
+        ? Math.max(0.16, Math.min(0.98, apoKm / targetDistKm))
+        : Math.max(0.16, Math.min(0.9,
+            (dvShip + dvStage) / dvDeparture));
+      fallback = 'falls back toward Earth';
+      verdict = 'FUEL SHORT — turnaround, ' + fallback;
+    } else if (dvNeeded != null && dvShip < dvNeeded) {
+      reachFrac = 1;
+      fallback = kind === 'other'
+        ? 'escape priced only — capture unproven'
+        : 'reaches ' + targetName + ', capture/return short';
+      verdict = (kind === 'mars' ? 'ESCAPES EARTH — '
+        : kind === 'other' ? 'ESCAPE ONLY — ' : 'REACHES ' +
+          targetName.toUpperCase() + ' — ') + fallback;
+    } else if (kind === 'mars' || kind === 'other') {
+      reachFrac = 1;
+      fallback = 'capture/return not proven at this design';
+      verdict = 'Δv PRICED — ' + fallback;
+    } else {
+      reachFrac = 1; reachable = true;
+      fallback = 'capture + return funded';
+      verdict = 'INTERCEPT — ' + fallback;
+    }
+    return { destination: dest, kind: kind, targetName: targetName,
+      verdict: verdict, reachable: reachable, intercept: reachable,
+      reachFrac: reachFrac, fallback: fallback, liftOk: liftOk,
+      dvAvailableMps: dvShip, dvStageMps: dvStage,
+      dvNeededMps: dvNeeded, dvDepartureMps: dvDeparture,
+      dvMarginMps: dvShip != null && dvNeeded != null
+        ? dvShip - dvNeeded : null,
+      parkingAltKm: parkingAltKm, targetDistKm: targetDistKm,
+      reachableApoKm: apoKm === Infinity ? null : apoKm,
+      escapeEnergy: escape };
+  }
+  function drawMission(ctx, w, h, g) {
+    if (!ctx || !g || typeof g !== 'object' || !(w > 0) ||
+        !(h > 0) || !Number.isFinite(w) || !Number.isFinite(h))
+      return g || null;
+    var accent = g.reachable ? '#34d399' : '#fb923c';
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#060b18'; ctx.fillRect(0, 0, w, h);
+    ctx.font = '11px system-ui,sans-serif';
+    var cx = w * 0.24, cy = h * 0.62;
+    var R = Math.min(w * 0.56, h * 0.52);
+
+    ctx.strokeStyle = 'rgba(125,211,252,.85)';
+    ctx.setLineDash(DASH_23); ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.22, 0, Math.PI * 2);
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    label(ctx, 'parking ' + Math.round(g.parkingAltKm) + ' km',
+      cx + 42, cy + R * 0.22 + 13, '#7dd3fc');
+
+    var tx = cx + R, ty = cy - R * 0.42;
+    if (g.kind !== 'earth-orbit' && g.kind !== 'manual') {
+      ctx.strokeStyle = 'rgba(59,130,246,.6)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = g.kind === 'mars' ? '#f97316' : '#e5e7eb';
+      ctx.beginPath(); ctx.arc(tx, ty, 9, 0, Math.PI * 2);
+      ctx.fill();
+      label(ctx, g.targetName, tx, ty + 24, '#e5e7eb');
+    }
+
+    var endDeg = 25, endR = R * Math.max(0.16, g.reachFrac);
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
+    ctx.setLineDash(DASH_64);
+    ctx.beginPath();
+    for (var j = 0; j <= 48; j++) {
+      var fj = j / 48;
+      var rj = R * 0.22 + (endR - R * 0.22) * Math.pow(fj, 0.85);
+      var pj = ptInto(_ptLoop, cx, cy, rj, -35 + (endDeg + 35) * fj);
+      if (j === 0) ctx.moveTo(pj[0], pj[1]);
+      else ctx.lineTo(pj[0], pj[1]);
+    }
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var end = ptInto(_shipEndPt, cx, cy, endR, endDeg);
+    arrow(ctx, end[0], end[1], endDeg + 90, 7, accent);
+    if (!g.reachable && g.kind !== 'manual') {
+      ctx.strokeStyle = 'rgba(239,68,68,.7)';
+      ctx.setLineDash(DASH_44); ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (var i = 0; i <= 40; i++) {
+        var f = i / 40;
+        var p = ptInto(_ptLoop, cx, cy,
+          endR * (1 - f) + R * 0.22 * f, endDeg + 130 * f);
+        if (i === 0) ctx.moveTo(p[0], p[1]);
+        else ctx.lineTo(p[0], p[1]);
+      }
+      ctx.stroke(); ctx.setLineDash(DASH_NONE);
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(end[0] - 6, end[1] - 6);
+      ctx.lineTo(end[0] + 6, end[1] + 6);
+      ctx.moveTo(end[0] + 6, end[1] - 6);
+      ctx.lineTo(end[0] - 6, end[1] + 6);
+      ctx.stroke();
+      if (g.reachableApoKm != null && g.kind === 'moon')
+        label(ctx, 'turnaround ' +
+          Math.round(g.reachableApoKm).toLocaleString() + ' km',
+          Math.max(64, Math.min(w - 64, end[0])), end[1] - 14,
+          '#ef4444');
+    }
+
+    var eg = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 15);
+    eg.addColorStop(0, '#7dd3fc'); eg.addColorStop(1, '#1d4ed8');
+    ctx.fillStyle = eg;
+    ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+    ctx.fill();
+    label(ctx, 'Earth', cx - 20, cy + 4, '#e5e7eb', 'right');
+
+
+    var fitLabel = function (text, y, color, bold) {
+      var size = bold ? 12 : 11;
+      ctx.font = (bold ? 'bold ' : '') + size +
+        'px system-ui,sans-serif';
+      while (size > 8 && ctx.measureText &&
+          ctx.measureText(text).width > w - 12) {
+        size -= 0.5;
+        ctx.font = (bold ? 'bold ' : '') + size +
+          'px system-ui,sans-serif';
+      }
+      label(ctx, text, w / 2, y, color);
+    };
+    fitLabel((g.reachable ? '✓ ' : '✕ ') + g.verdict, 15,
+      accent, true);
+    if (g.dvAvailableMps != null)
+      fitLabel('Δv ' +
+        Math.round(g.dvAvailableMps).toLocaleString() +
+        (g.dvStageMps ? '+' +
+          Math.round(g.dvStageMps).toLocaleString() + ' stage2' : '') +
+        (g.dvNeededMps != null ? ' / ' +
+          Math.round(g.dvNeededMps).toLocaleString() +
+          ' m/s · margin ' +
+          (g.dvMarginMps >= 0 ? '+' : '') +
+          Math.round(g.dvMarginMps).toLocaleString() : ' m/s') +
+        ' · schematic', 30, '#cbd5e1', false);
+    return g;
+  }
+
   return {
     GUIDANCE_ESTIMATE_DAYS: GUIDANCE_ESTIMATE_DAYS,
     GUIDANCE_ESTIMATE_RANGE_DAYS: GUIDANCE_ESTIMATE_RANGE_DAYS,
@@ -581,6 +786,8 @@
     reachableApoKm: reachableApoKm,
     liveGeometry: liveGeometry,
     plannerVerdict: plannerVerdict, remainingRequiredMps: remainingRequiredMps,
-    drawLive: drawLive
+    drawLive: drawLive,
+
+    missionGeometry: missionGeometry, drawMission: drawMission
   };
 });
