@@ -534,7 +534,7 @@ function denseExhaustProfile(throttle,engines,altitudeM,stage,speedRelMps){
  var boundedAngle=Math.atan(Math.max(0,width-0.92)/(2*length))*180/Math.PI;
  return {lengthM:length,widthM:width,tailM:length*.15,
   engineLengthM:length,engineWidthM:width,
-  density:(.70+1.90*Math.pow(t,1.2))*(.30+.70*Math.exp(-h/45000))*(stage==='s2'?1-0.45*ex.vacuumFactor:1),
+  density:(.70+1.90*Math.pow(t,1.2))*(stage==='s2'?.45+.55*Math.exp(-h/45000):.30+.70*Math.exp(-h/45000))*(stage==='s2'?1-0.22*ex.vacuumFactor:1),
   nozzleLengthM:length,nozzleWidthM:width,
   shockStrength:ex.shockStrength,diamondSpacingM:ex.diamondSpacingM,
   vacuumFactor:ex.vacuumFactor,pmAngleDeg:ex.pmAngleDeg,

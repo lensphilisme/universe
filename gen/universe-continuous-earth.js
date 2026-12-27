@@ -241,13 +241,37 @@ const PHOTO_FRAG168=[
  '   vec2 guv198=vec2(fract(atan(gd198.y,gd198.x)/6.2831853+.5-uCloudAng170/6.2831853),asin(clamp(gd198.z,-1.,1.))/3.14159265+.5);',
  '   vec2 tx198=vec2(.0035,.007);',
  '   float avg198=.25*(texture2D(uCloudTex170,guv198+vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198-vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198+vec2(0.,tx198.y)).g+texture2D(uCloudTex170,guv198-vec2(0.,tx198.y)).g);',
- '   cov198=clamp(cov198+0.9*(cov198-avg198),0.,1.) /*210batchB unsharp 1.9 amplified hires atlas to mean alpha .459/>.5 frac .512 = white sheet (measured); 0.9 keeps defined edges*/; }',
+ '   cov198=clamp(cov198+0.9*(1.-smoothstep(.004,.02,length(fwidth(guv198))))*(cov198-avg198),0.,1.) /*210batchB unsharp 0.9 defined edges; laneA241 fades out when cloud texels are subpixel (orbit checker aliasing)*/; }',
  '  diffuseColor.a=.98*smoothstep(uCloudRamp202.x,uCloudRamp202.y,cov198); /*202batchB hires matteason atlas median .886 vs 2K .212: fixed .16-.46 ramp made deck opaque white over coast (owner pale flat Earth); ramp follows atlas encoding*/ /*202batchB narrower ramp: defined cloud edges, less translucent smear*/',
- '  float under197=(dot(normal,geometryViewDir)<0.?.42:1.)*mix(.06,1.,smoothstep(-.05,.25,mu168));',
- '  float boost198=1.+.38*smoothstep(.4,.75,cov198)*smoothstep(0.,.25,mu168)*step(0.,dot(normal,geometryViewDir));',
+ '  float muOut242=dot(normalize(vW168-uCentre168),normalize(uSunW168));',
+ '  float ndvOut242=dot(normalize(vW168-uCentre168),normalize(cameraPosition-vW168));',
+ '  float underFace242=smoothstep(.02,-.02,ndvOut242);',
+ '  float under197=mix(1.,.55,underFace242)*mix(.06,1.,smoothstep(-.05,.25,muOut242));',
+ '  float boost198=1.+.38*smoothstep(.4,.75,cov198)*smoothstep(0.,.25,muOut242)*(1.-underFace242);',
  '  reflectedLight.directDiffuse*=under197*boost198;',
  '  reflectedLight.indirectDiffuse*=under197*boost198;',
- '  if(uCloudOn170>.5&&mu168>0.){',
+
+
+
+
+
+
+
+
+
+
+
+
+
+ '  float day242=smoothstep(-.45,-.02,muOut242);',
+ '  float graze242=1.-clamp(-ndvOut242,0.,1.);',
+ '  vec3 underCol242=mix(vec3(.012,.016,.024),mix(vec3(.44,.36,.30),vec3(.52,.58,.66),smoothstep(-.05,.35,muOut242)),day242);',
+ '  reflectedLight.directDiffuse=mix(reflectedLight.directDiffuse,underCol242,underFace242);',
+ '  reflectedLight.indirectDiffuse*=1.-underFace242;',
+ '  reflectedLight.directSpecular*=1.-underFace242;',
+ '  reflectedLight.indirectSpecular*=1.-underFace242;',
+ '  diffuseColor.a*=mix(1.,mix(.50,.02,smoothstep(.20,.70,graze242)),underFace242);',
+ '  if(uCloudOn170>.5&&mu168>0.&&underFace242<.5){',
  '   vec3 gd172=normalize(uGeo168*normalize(vW168-uCentre168));',
  '   vec3 gs172=normalize(uGeo168*uSunW168);',
  '   float gm172=dot(gd172,gs172);',
@@ -296,6 +320,8 @@ const PHOTO_FRAG168=[
  '   float den198=ndh168*ndh168*(-.86)+1.;',
  '   float D198=.14/(3.14159265*den198*den198);',
  '   float gh198=fract(sin(dot(floor(guv168*vec2(24000.,12000.)),vec2(127.1,311.7)))*43758.5453);',
+ '   float ghFade241=smoothstep(.12,.55,length(fwidth(guv168*vec2(24000.,12000.))));',
+ '   gh198=sqrt(mix(gh198*gh198,.3333,ghFade241));',
  '   float F168=.02+.98*pow(1.-max(dot(geometryViewDir,hv168),0.),5.);',
  '   reflectedLight.directSpecular+=vec3(1.,.97,.92)*min(m168*sh170*',
  '    uGlint168*smoothstep(0.,.08,mu168)*6.*(D168*.85+D198*2.6*mix(.75,1.45,gh198*gh198))*F168*mu168/(4.*ndv168),3.); }',
@@ -306,8 +332,8 @@ const PHOTO_FRAG168=[
 
  '   +vec3(.012,.028,.06)*pow(1.-ndvH168,3.)*max(mu168,0.)*uOrbitSky197;',
  '  float nf168=1.-smoothstep(-.12,.08,mu168);',
- '  reflectedLight.indirectDiffuse+=vec3(.004,.014,.010)*pow(1.-ndvH168,3.)*nf168*uOrbitSky197',
- '   +vec3(.0015,.003,.007)*nf168*uOrbitSky197;',
+ '  reflectedLight.indirectDiffuse+=vec3(.006,.020,.014)*pow(1.-ndvH168,3.)*nf168*uOrbitSky197',
+ '   +vec3(.002,.004,.009)*nf168*uOrbitSky197;',
  '  if(uNightOn168>.5&&nf168>0.)reflectedLight.indirectDiffuse+=',
  '    texture2D(uNight168,guv168).rgb*vec3(1.8,1.3,.76)*nf168*uNightStr168;',
  ' } }'].join('\n');
@@ -316,7 +342,7 @@ function patchEarthMaterial(mat,kind,uniforms){
  if(!mat||!u||mat.userData?.earthPhoto168!=null)return mat;
  (mat.userData??={}).earthPhoto168=kind?1:0;
  const mine={...u,uKind168:{value:kind?1:0}};
- mat.customProgramCacheKey=()=>'earth-photo-202batchB';
+ mat.customProgramCacheKey=()=>'earth-photo-242laneH';
  mat.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,mine);
   shader.vertexShader=shader.vertexShader
@@ -339,9 +365,19 @@ function patchEarthMaterial(mat,kind,uniforms){
 
 
 
+
+
+
+
+
+
+
     'if(uKind168<.5&&uOrbitSky197>0.){float lum202=dot(diffuseColor.rgb,vec3(.299,.587,.114));'+
     'vec3 sat202=clamp(mix(vec3(lum202),diffuseColor.rgb,1.28),0.,1.);'+
-    'diffuseColor.rgb=mix(diffuseColor.rgb,clamp((sat202-.42)*1.18+.42,0.,1.),uOrbitSky197);}')
+    'float oc241=0.;if(uMaskOn168>.5){vec3 gd241=normalize(uGeo168*normalize(vW168-uCentre168));'+
+    'vec2 guv241=vec2(atan(gd241.y,gd241.x)/6.2831853+.5,asin(clamp(gd241.z,-1.,1.))/3.14159265+.5);'+
+    'oc241=texture2D(uMask168,guv241).r;}'+
+    'diffuseColor.rgb=mix(diffuseColor.rgb,clamp((sat202-.42)*1.18+.42,0.,1.),uOrbitSky197*(1.-oc241) /*fix242 laneH checker: no contrast/saturation boost at all over open ocean, land/coast keep it*/);}')
    .replace('#include <lights_fragment_end>',
     '#include <lights_fragment_end>\n'+PHOTO_FRAG168);};
  return mat;}
@@ -597,7 +633,7 @@ async function attachInner(T,L,group,scene,state){
  };
  const promoteAtlas=(h)=>{
   const a=state.atlas;
-  if(a.high||a.pending||!(h>25000)||root.UniverseRuntime?.quality()?.name==='low'||Date.now()-a.attemptedAt<=30000)return;
+  if(a.high||a.pending||!(h>25000)||Date.now()-a.attemptedAt<=30000)return;
   const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth',{limit:4096}):'earth-4k.jpg';
 
 
@@ -611,7 +647,7 @@ async function attachInner(T,L,group,scene,state){
   const wider197=root.__census191?.residencyWiderTotalMiBEstimate;
   if(Number.isFinite(wider197)&&wider197+44>=500)  {a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'197 wider headroom '+wider197};return;}
   a.pending=true;a.attemptedAt=Date.now();
-  acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:hi,shared:hiShared})=>{
+  acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0)  .then(({tex:hi,shared:hiShared})=>{
    hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
 
 
@@ -630,7 +666,7 @@ async function attachInner(T,L,group,scene,state){
   ph.nightAdmission=admit||null;
   if(admit&&admit.neededWidth<=512){ph.nightAttemptedAt=Date.now();return;}
   ph.nightPending=true;ph.nightAttemptedAt=Date.now();
-  acquireShared('assets/tex/earth_nightmap_2k.jpg','continuous-earth-night',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:nt,shared:ns})=>{
+  acquireShared('assets/tex/earth_nightmap_2k.jpg','continuous-earth-night',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0)  .then(({tex:nt,shared:ns})=>{
    nt.colorSpace=T.SRGBColorSpace;if((nt.anisotropy||1)<4){nt.anisotropy=4;nt.needsUpdate=true;}
 
 
@@ -643,9 +679,15 @@ async function attachInner(T,L,group,scene,state){
    try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(nt,assign,{onCancel:cancel});else assign();}
    catch(e){cancel();console.warn('Earth night lights deferred',e);}
   }).catch(e=>{ph.nightPending=false;console.warn('Earth night lights deferred',e);});};
- state.updateAltitude=(h,simMs)=>{
+ state.updateAltitude=(h,simMs,shipH)=>{
   if(!Number.isFinite(h))return h;
-  state.applyLod(h/1000);updateClouds(h,simMs);promoteAtlas(h);admitNight(h);
+  state.applyLod(h/1000);updateClouds(h,simMs);
+
+
+
+
+  const admitH=Math.max(h,Number.isFinite(shipH)?shipH:0);
+  promoteAtlas(admitH);admitNight(admitH);
   const ps=photoState168(h);state.photo.strengths=ps;
   photoU.uGlint168.value=ps.glintStrength;
   photoU.uNightStr168.value=ps.nightStrength;

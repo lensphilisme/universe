@@ -146,7 +146,10 @@ function entryState(input){
 
 
  const wakeStrength=clamp01(shockGlow*(0.55+0.45*clamp01(flux/8e5)));
- const wakeLengthM=wakeStrength*(6+26*clamp01(Math.log10(Math.max(1,flux))/6.3))*
+
+
+
+ const wakeLengthM=wakeStrength*(5+21*clamp01(Math.log10(Math.max(1,flux))/6.3))*
   (1+0.7*shieldDmg+(i.failed?.5:0));
 
 

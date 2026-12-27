@@ -480,7 +480,11 @@ async function approvedGPURelease(params,previous){
  if(!activeRenderer?.isWebGLRenderer)return refuse235('no WebGL renderer');
  const extensions=activeRenderer.extensions;
  if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return refuse235('no ASTC/ETC/S3TC/BPTC compressed-texture extension');
- try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.ok){const ok=validateGPURelease(await r.json());gpuAdmission235={admitted:ok,reason:ok?'approval-marker':'approval-marker-invalid'};return ok;}}catch{}
+
+
+
+
+
  gpuAdmission235={admitted:true,reason:'pinned in-tree packages'};
  return true;
 }

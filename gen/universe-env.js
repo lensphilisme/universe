@@ -399,7 +399,7 @@ function hapkeFactor173(mu0, mu, w, strength) {
   var m0 = clamp(a, 0, 1), m = clamp(b, 0.02, 1);
   var norm = 8 / Math.pow(hapkeH173(1, ww), 2);
   var f = norm / (4 * (m0 + m)) * hapkeH173(m0, ww) * hapkeH173(m, ww);
-  f = clamp(f, 0.3, 12);
+  f = clamp(f, 0.3, 2.4);
   return 1 + st * (f - 1);
 }
 
@@ -565,7 +565,7 @@ var SHADOW_GLSL_DISC_WRAPPER = [
   '  float hm173 = (1.0 + 2.0*m173) / (1.0 + 2.0*m173*gam173);',
   '  float h1173 = 3.0 / (1.0 + 2.0*gam173);',
   '  float f173 = (8.0 / (h1173*h1173)) / (4.0*(m0173+m173)) * h0173 * hm173;',
-  '  f173 = clamp(f173, 0.3, 12.0);',
+  '  f173 = clamp(f173, 0.3, 2.4);',
   '  reflectedLight.directDiffuse *= 1.0 + clamp(uRegolith173.y, 0.0, 1.0) * (f173 - 1.0);',
   ' }',
 

@@ -682,7 +682,7 @@ function createColdResourceManager(scope,eligible,opts={}){
  function pumpDispose(){
   let ran=0,processed=0,cancelledHere=0;const _started=typeof performance!=='undefined'?performance.now():Date.now();
   while(disposeSize()&&processed<disposeBudget){
-   if((ran>0||processed>=48)&&(typeof performance!=='undefined'?performance.now():Date.now())-_started>=disposeMaxMs)break;
+   if(processed>=8&&processed%8===0&&(typeof performance!=='undefined'?performance.now():Date.now())-_started>=disposeMaxMs)break;
    const {resource,kind,bytes:jobBytes}=disposeQueue[disposeHead++];disposeQueued.delete(resource);disposeQueuedBytes=Math.max(0,disposeQueuedBytes-(jobBytes||0));processed++;
    let wanted=false;
    try{wanted=!!(lastUsed&&lastUsed[kind].has(resource));}catch(e){disposeErrors++;disposeCancelled++;cancelledHere++;recordDispose('error',{phase:'stillWanted',error:String(e&&e.message||e)});continue;}
@@ -765,8 +765,8 @@ function createColdResourceManager(scope,eligible,opts={}){
 
 
   const kinds=disposeMaterials?['geometries','textures','materials']:['geometries','textures'];
-  let enqueued=0;
-  for(const kind of kinds)for(const resource of owned[kind]){
+  let enqueued=0;const enqueueCap240=disposeBudget===Infinity?Infinity:192;
+  for(const kind of kinds)for(const resource of owned[kind]){if(enqueued>=enqueueCap240)break;
    if(!eligible[kind]?.has(resource)||!resource.dispose||released.has(resource)||disposeQueued.has(resource))continue;
    if(used[kind].has(resource)){counts.retainedShared++;continue;}
    if(kind==='textures'&&(resource.isRenderTargetTexture||resource.isVideoTexture||resource.isCanvasTexture||resource.isDepthTexture))continue;
@@ -2675,9 +2675,21 @@ window.loadLunxAsset=async function(T,L,parent,file){
    st?.physicalState?.componentSummaries||null;
   const caps=SD.capsFromSummaries(summaries);
   const axis=new T.Vector3(0,1,0);
-  const anchor=(obj,dy)=>obj?.position?{position:obj.position.clone()
-    .add(axis.clone().applyQuaternion(obj.quaternion).multiplyScalar(dy)),
-    quaternion:obj.quaternion.clone()}:null;
+
+
+
+
+
+  const anchor=(obj,dy)=>{
+   if(!obj?.position||!parent)return null;
+   obj.updateWorldMatrix?.(true,false);parent.updateWorldMatrix?.(true,false);
+   const wq=obj.getWorldQuaternion(new T.Quaternion());
+   const wp=obj.getWorldPosition(new T.Vector3())
+    .add(axis.clone().applyQuaternion(wq).multiplyScalar(dy));
+   const pq=parent.getWorldQuaternion(new T.Quaternion());
+   return {position:parent.worldToLocal(wp.clone()),
+    quaternion:pq.clone().invert().multiply(wq),
+    worldPosition:wp,worldQuaternion:wq};};
   const anchors={center:anchor(L.s1,1),stage2:anchor(L.s2,0),
    capsule:anchor(L.s2,20.3)};
   severCapReport=SD.updateCapRig(severCapRig,caps,anchors,T);
@@ -2754,7 +2766,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
      clone=rec.originalMaterial.clone();
      clone.onBeforeCompile=rec.originalMaterial.onBeforeCompile;
      clone.customProgramCacheKey=rec.originalMaterial.customProgramCacheKey;
-     clone.transparent=true;clone.opacity=.16;clone.depthWrite=false;
+     clone.transparent=true;clone.opacity=.30;clone.depthWrite=false;
      if(cutawayPlane){clone.clippingPlanes=[cutawayPlane];clone.clipShadows=false;}
      clone.needsUpdate=true;clones.set(rec.originalMaterial,clone);
     }
@@ -2786,7 +2798,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   window.__cutawayActive=active;
   if(!active){
    if(cutawayGhost?.applied)setCutawayGhost(false);
-   if(CA&&cutawayRig?.group.visible)CA.updateRig(cutawayRig,{active:false});
+   if(CA&&cutawayRig)CA.updateRig(cutawayRig,{active:false});
+   if(cutawayRig?.group)cutawayRig.group.visible=false;
    if(cutawayReport?.active!==false)cutawayReport={active:false};
    return;
   }
@@ -2802,9 +2815,21 @@ window.loadLunxAsset=async function(T,L,parent,file){
     capsuleKg:ret?.propulsion?.capacityKg??null},
    shieldRemaining:ret?.shieldRemaining??null});
   const axis=new T.Vector3(0,1,0);
-  const anchor=(obj,dy)=>obj?.position?{position:obj.position.clone()
-    .add(axis.clone().applyQuaternion(obj.quaternion).multiplyScalar(dy)),
-    quaternion:obj.quaternion.clone()}:null;
+
+
+
+
+
+  const anchor=(obj,dy)=>{
+   if(!obj?.position||!parent)return null;
+   obj.updateWorldMatrix?.(true,false);parent.updateWorldMatrix?.(true,false);
+   const wq=obj.getWorldQuaternion(new T.Quaternion());
+   const wp=obj.getWorldPosition(new T.Vector3())
+    .add(axis.clone().applyQuaternion(wq).multiplyScalar(dy));
+   const pq=parent.getWorldQuaternion(new T.Quaternion());
+   return {position:parent.worldToLocal(wp.clone()),
+    quaternion:pq.clone().invert().multiply(wq),
+    worldPosition:wp,worldQuaternion:wq};};
   const destination=!!ret||flownCapsuleActive;
   const anchors=destination
    ?{capsule:anchor(flownGroup,0)}
@@ -2817,9 +2842,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(cutawayPlane&&anchors.capsule){
    const cp=CA.clipPlaneState(view?.yaw);
    const normal=new T.Vector3(cp.normal[0],cp.normal[1],cp.normal[2])
-    .applyQuaternion(anchors.capsule.quaternion);
+    .applyQuaternion(anchors.capsule.worldQuaternion||anchors.capsule.quaternion);
    cutawayPlane.setFromNormalAndCoplanarPoint(normal,
-    anchors.capsule.position);
+    anchors.capsule.worldPosition||anchors.capsule.position);
   }
   setCutawayGhost(true);
   cutawayReport={active:true,label:state.label,counts:state.counts,
@@ -2957,8 +2982,8 @@ function flownPose(state){
  const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
  const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0&&!(returnVisual.glowValue?.()>.01);
  if(!flownNoseReset||['entry','drogue','main','impact','sea-level-contact'].includes(snapshot.phase)){flownNoseReset=true;for(const c of [flownNoseClip,flownHatchClip])if(c){c.enabled=true;c.play();c.paused=true;c.time=0;}mixer.update(0);}
- const coldKey=clean?coldPoseKey220(snapshot):null;
- if(coldKey&&flownPoseKey===coldKey)return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
+ const coldKey=clean&&!cutawayActive()?coldPoseKey220(snapshot):null;
+ if(coldKey&&flownPoseKey===coldKey){updateCutaway({returnSnap:snapshot,physicalState:state});return {...returnVisual.report(),variant:'flown',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};}
  flownPoseKey=coldKey;
  if(flownClip){flownClip.enabled=true;flownClip.play();flownClip.paused=true;flownClip.time=window.UniverseRecovery?0:fraction*flownClip.getClip().duration;mixer.update(0);}
  upper.position.copy(flownBase);updateWorldMatrix98(flownGroup,true,true);applyComponentSummaries(snapshot.components);applyCanopyCount204(upper,snapshot);  updateCutaway({returnSnap:snapshot,physicalState:state});   returnVisual.set(snapshot);returnVisual.draco?.update(Object.assign({},state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion)||{ports:[]},{ventRateKgS:(state.elapsed||0)<=(state.propulsion?.ventUntilElapsed||-1)?(state.propulsion?.ventRateKgS||0):0}),state.elapsed||0);
