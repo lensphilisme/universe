@@ -1,5 +1,5 @@
 
-window.addEventListener('error',function(e){var d=document.getElementById('err');if(d){d.style.display='block';d.textContent='Something interrupted the 3D view: '+(e.message||'error')}}); /* deep-local-18: error handler must never crash itself */
+window.addEventListener('error',function(e){/*root263 worker script-load failures (fluid/flight/terrain) have owned fallbacks; never banner them over a flying ship*/if(/importScripts|universe-(fluid|flight|terrain|scenery-lod)-worker/.test(String(e.message||'')+' '+(e.filename||'')))return;var d=document.getElementById('err');if(d){d.style.display='block';d.textContent='Something interrupted the 3D view: '+(e.message||'error')}}); /* deep-local-18: error handler must never crash itself */
 (function(){
 "use strict";
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
@@ -1268,7 +1268,7 @@ try{renderer.domElement.addEventListener('webglcontextrestored',function(){try{w
    * programs recompile one per pump under runtime backoff instead of
    * bursting at first draw after restore (owner 273->24). */
   if(L&&L.effectWarmup&&L.effectWarmup.enqueue&&L.effectWarmupObjects)
-   requeued=(typeof stageWarmupEnqueue189==='function')?stageWarmupEnqueue189(L,[...L.effectWarmupObjects],true):L.effectWarmup.enqueue(L.effectWarmupObjects,{force:true});
+   requeued=(typeof stageWarmupEnqueue189==='function')?stageWarmupEnqueue189(L,L.effectWarmupObjects.slice(),true):L.effectWarmup.enqueue(L.effectWarmupObjects.slice(),{force:true}); /*root263 deduped registry, was 4392 raw*/
   try{window.UniverseFlightRecorder?.event('context-restore-staged',{rehidden:rehidden,warmupRequeued:requeued,windowMs:4000,staged227:true},true);}catch(e){}
  }catch(e){}
 });}catch(e){}
@@ -4065,6 +4065,7 @@ function programSample(source){
  if(!programLedger||!renderer.info?.programs)return null;
  var keys=renderer.info.programs.map(function(pr){return pr.cacheKey||String(pr.id);});
  var r=programLedger.sample(source||(heavyWindow&&heavyWindow.holder())||'render',keys);
+ try{window.__program263=Object.assign({},window.__program263,{programs:keys.length,lastAdded:r.added,lastSource:r.source});}catch(e){} /*root263 live count*/
  /* deep-local-159: first-use-after-pad-settle counting by phase. */
  try{programAuditTracker?.sample(r.source,r.added,(typeof launchState!=='undefined'&&launchState&&launchState.snap&&launchState.snap.phase)||(typeof S!=='undefined'&&S.frame&&S.frame.route)||null);}catch(e){}
  if(r.added>=8||r.removed>=8){try{window.UniverseFlightRecorder?.event('programs',r,true);}catch(e){}}
@@ -4670,7 +4671,7 @@ if(window.UniverseFlightRecorder){
    viewSwitch:window.__lcViewSwitch||null,
    capsuleVisual:{modelReady:(typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel)||!!L?.model?.upperRoot?.(),destinationModelReady:typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel,flownCapsuleReady:!!L?.model?.upperRoot?.(),compileReady:true,compileState:'flown-in-place',loading:typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad,chase:typeof S.flight.physicalTransfer!=='undefined'&&S.flight.physicalTransfer?!!S.flight.physicalTransfer.chase:null,groupVisible:typeof destinationReturnModel!=='undefined'&&destinationReturnModel?!!destinationReturnModel.group.visible:null,componentRegistry:L?.model?.componentRegistryReport?.()||null}, /*153 compile-ready != destination-model-ready; flown capsule is resident*/
    guidance:(function(){try{var f=typeof S.flight.physicalTransfer!=='undefined'?S.flight.physicalTransfer:null;if(!f||!f.state||!f.state.propulsion)return null;var p=f.state.propulsion,dp=p._departureProgress||{};return{phase:p.guidancePhase||null,elapsedS:Math.round(f.state.elapsed),apoAltKm:dp.apoAltKm!=null?Math.round(dp.apoAltKm):null,planeDeg:dp.planeDeg!=null?Math.round(dp.planeDeg*10)/10:null,usedDvMps:Math.round(p.usedDeltaVMps||0),teiDvMps:p._teiDv!=null?Math.round(p._teiDv):null,availDvMps:p._retDiag&&p._retDiag.availDv!=null?Math.round(p._retDiag.availDv):null,captureIncDeg:p._retIncDeg!=null?Math.round(p._retIncDeg*10)/10:(p._captureTeiPrice?Math.round(p._captureTeiPrice.incDeg*10)/10:null),bestPerigeeKm:p._retDiag&&p._retDiag.bestPerigeeKm!=null?Math.round(p._retDiag.bestPerigeeKm):null,captureTeiFeasible:p._captureTeiPrice?p._captureTeiPrice.feasible:null,captureTeiMarginMps:p._captureTeiPrice?Math.round(p._captureTeiPrice.marginMps):null,fuelKg:Math.round(p.fuelKg||0),lastBurnAgoS:p._depLastBurnAt!=null?Math.round(f.state.elapsed-p._depLastBurnAt):null,appliedWarp:f.appliedWarp!=null?Math.round(f.appliedWarp):null,sliced:f.guidanceSliced||0,route:f._route||null,globe:((typeof lcSurf==='function'?lcSurf():null)?.continuous?.group)?'simulation-one-earth-group':((typeof destinationMeshes!=='undefined'&&destinationMeshes.get('earth'))?'destination-copy':null),earthIdentity:(()=>{const c=(typeof lcSurf==='function'?lcSurf():null)?.continuous;return c?.group?{oneGroup:true,lodNear:!!c.lodNear,altKm:c.altKm??null,tilesHeld:!!c.tilesHeld,surfaceVisible:!!c.surface?.visible,globeFarVisible:!!c.globeFar?.visible,cloudsVisible:!!c.clouds?.visible,atmosphereVisible:!!c.atmosphere?.mesh?.visible,atlasHigh:!!c.atlas?.high}:null;})(), /* deep-local-156 one Earth group identity/LOD */adoptedBodies:(typeof window!=='undefined'&&window.UniverseSimulationWorld?.getBodyWrapper)?{moon:window.UniverseSimulationWorld.getBodyWrapper('moon').identity(),mars:window.UniverseSimulationWorld.getBodyWrapper('mars').identity(),jupiter:window.UniverseSimulationWorld.getBodyWrapper('jupiter').identity()}:null, /* deep-local-82 */moonDistKm:(function(){try{var m=physicalBodyInto('moon',f.epoch+f.state.elapsed*1000,_pbScratch); /* deep-local-73 transient */return Math.round(Math.hypot(m[0]-f.state.p[0],m[1]-f.state.p[1],m[2]-f.state.p[2])/1000);}catch(e){return null;}})(),moonAngularDeg:(function(){try{var m=physicalBodyInto('moon',f.epoch+f.state.elapsed*1000,_pbScratch),d=Math.hypot(m[0]-f.state.p[0],m[1]-f.state.p[1],m[2]-f.state.p[2])/1000;return Math.round(2*Math.atan(1737.4/d)*180/Math.PI*100)/100;}catch(e){return null;}})()};}catch(e){return null;}})(), /* deep-local-22: snapshot was blind to guidance — stall logs could not prove elapsed/appliedWarp/lastBurn */
-   mission:(function(){try{var st=typeof launchState!=='undefined'?launchState:null,sn=st&&st.snap;if(!sn)return null;var _f=typeof S.flight.physicalTransfer!=='undefined'?S.flight.physicalTransfer:null,_live=_f&&_f.fromLaunch&&_f.state?{t:Math.round(_f.state.elapsed),phase:(_f.state.propulsion&&_f.state.propulsion.guidancePhase)||sn.phase,altKm:(function(){try{var c=physicalBodyInto(_f.to,_f.epoch+_f.state.elapsed*1000,[0,0,0]);return c?Math.round((Math.hypot(_f.state.p[0]-c[0],_f.state.p[1]-c[1],_f.state.p[2]-c[2])-(UniverseRealism.BODIES[_f.to].radiusKm*1000))/1000):Math.round(sn.altitude/1000);}catch(e){return Math.round(sn.altitude/1000);}})(),periKm:(function(){try{var c=physicalBodyInto(_f.to,_f.epoch+_f.state.elapsed*1000,[0,0,0]),bv=bodyVelocity(_f.to,_f.epoch+_f.state.elapsed*1000),el=window.UniverseSim.orbitalElements([_f.state.p[0]-c[0],_f.state.p[1]-c[1],_f.state.p[2]-c[2]],[_f.state.v[0]-bv[0],_f.state.v[1]-bv[1],_f.state.v[2]-bv[2]],UniversePhysics.bodies[_f.to][1],UniverseRealism.BODIES[_f.to].radiusKm*1000);return Math.round(el.periapsisAltitude/1000);}catch(e){return null;}})(),apoKm:(function(){try{var c=physicalBodyInto(_f.to,_f.epoch+_f.state.elapsed*1000,[0,0,0]),bv=bodyVelocity(_f.to,_f.epoch+_f.state.elapsed*1000),el=window.UniverseSim.orbitalElements([_f.state.p[0]-c[0],_f.state.p[1]-c[1],_f.state.p[2]-c[2]],[_f.state.v[0]-bv[0],_f.state.v[1]-bv[1],_f.state.v[2]-bv[2]],UniversePhysics.bodies[_f.to][1],UniverseRealism.BODIES[_f.to].radiusKm*1000);return Math.round(el.apoapsisAltitude/1000);}catch(e){return null;}})()}:null; /* deep-local-109 launch snap freezes at handoff (owner t583/alt197 while guidance elapsed15681) — report live transfer */return{t:_live?_live.t:Math.round(sn.t),phase:_live?_live.phase:sn.phase,altKm:_live?_live.altKm:Math.round(sn.altitude/1000),launchSnapT:Math.round(sn.t),periKm:_live&&_live.periKm!=null?_live.periKm:(sn.orbit?Math.round(sn.orbit.periapsisAltitude/1000):null),apoKm:_live&&_live.apoKm!=null?_live.apoKm:(sn.orbit?Math.round(sn.orbit.apoapsisAltitude/1000):null) /*153 live orbit, not frozen launch snapshot*/,seco:sn.seco?sn.seco.success:null,plan:st._plan||null,ret:(function(){try{var f=typeof S.flight.physicalTransfer!=='undefined'?S.flight.physicalTransfer:null,rv=f&&f.state&&f.state.returnVehicle;if(!rv)return null;return{gp:f.state.propulsion?f.state.propulsion.guidancePhase:null,rvPhase:rv.phase,failure:rv.failure,shieldPct:Math.round(rv.shieldRemaining*100),peakG:Math.round(rv.peakG*10)/10,heatMJ:Math.round(rv.heatLoadJm2/1e6),trunk:!!rv.trunkJettisoned,auto:rv.autoChutes!==false,drogueReq:!!rv.drogueRequested,mainReq:!!rv.mainRequested,chuteFailure:rv.chuteFailure||null,canopyCollapse:rv.canopyCollapse||0,floating:!!rv.floating,contactAgeS:Math.round(rv.contactAgeS||0),surfaceContact:!!rv.surfaceContact,waterContact:!!rv.waterContact,contactSpeedMps:rv.contactSpeedMps??null,stop:f.stop||null};}catch(e){return null;}})()} /* deep-local-42: owner breakup log carried no shield/chute state */;}catch(e){return null;}})(), /* deep-local-28: crash logs must prove plan/periapsis */
+   mission:(function(){try{var st=typeof launchState!=='undefined'?launchState:null,sn=st&&st.snap;if(!sn)return null;var _f=typeof S.flight.physicalTransfer!=='undefined'?S.flight.physicalTransfer:null,_live=_f&&_f.fromLaunch&&_f.state?{t:Math.round(_f.state.elapsed),phase:(_f.state.propulsion&&_f.state.propulsion.guidancePhase)||sn.phase,altKm:(function(){try{var c=physicalBodyInto(_f.to,_f.epoch+_f.state.elapsed*1000,[0,0,0]);return c?Math.round((Math.hypot(_f.state.p[0]-c[0],_f.state.p[1]-c[1],_f.state.p[2]-c[2])-(UniverseRealism.BODIES[_f.to].radiusKm*1000))/1000):Math.round(sn.altitude/1000);}catch(e){return Math.round(sn.altitude/1000);}})(),periKm:(function(){try{var c=physicalBodyInto(_f.to,_f.epoch+_f.state.elapsed*1000,[0,0,0]),bv=bodyVelocity(_f.to,_f.epoch+_f.state.elapsed*1000),el=window.UniverseSim.orbitalElements([_f.state.p[0]-c[0],_f.state.p[1]-c[1],_f.state.p[2]-c[2]],[_f.state.v[0]-bv[0],_f.state.v[1]-bv[1],_f.state.v[2]-bv[2]],UniversePhysics.bodies[_f.to][1],UniverseRealism.BODIES[_f.to].radiusKm*1000);return Math.round(el.periapsisAltitude/1000);}catch(e){return null;}})(),apoKm:(function(){try{var c=physicalBodyInto(_f.to,_f.epoch+_f.state.elapsed*1000,[0,0,0]),bv=bodyVelocity(_f.to,_f.epoch+_f.state.elapsed*1000),el=window.UniverseSim.orbitalElements([_f.state.p[0]-c[0],_f.state.p[1]-c[1],_f.state.p[2]-c[2]],[_f.state.v[0]-bv[0],_f.state.v[1]-bv[1],_f.state.v[2]-bv[2]],UniversePhysics.bodies[_f.to][1],UniverseRealism.BODIES[_f.to].radiusKm*1000);return Math.round(el.apoapsisAltitude/1000);}catch(e){return null;}})()}:null; /* deep-local-109 launch snap freezes at handoff (owner t583/alt197 while guidance elapsed15681) — report live transfer */return{t:_live?_live.t:Math.round(sn.t),phase:_live?_live.phase:sn.phase,altKm:_live?_live.altKm:Math.round(sn.altitude/1000),launchSnapT:Math.round(sn.t),periKm:_live&&_live.periKm!=null?_live.periKm:(sn.orbit?Math.round(sn.orbit.periapsisAltitude/1000):null),apoKm:_live&&_live.apoKm!=null?_live.apoKm:(sn.orbit?Math.round(sn.orbit.apoapsisAltitude/1000):null) /*153 live orbit, not frozen launch snapshot*/,seco:sn.seco?sn.seco.success:null,plan:st._plan||null,ret:(function(){try{var f=typeof S.flight.physicalTransfer!=='undefined'?S.flight.physicalTransfer:null,rv=f&&f.state&&f.state.returnVehicle;if(!rv)return null;return{gp:f.state.propulsion?f.state.propulsion.guidancePhase:null,rvPhase:rv.phase,failure:rv.failure,shieldPct:Math.round(rv.shieldRemaining*100),peakG:Math.round(rv.peakG*10)/10,heatMJ:Math.round(rv.heatLoadJm2/1e6),trunk:!!rv.trunkJettisoned,trunkJettisoned:!!rv.trunkJettisoned,altM:rv.surfaceContact?0:(f.state.air&&Number.isFinite(f.state.air.h)?Math.round(f.state.air.h):null),auto:rv.autoChutes!==false,drogueReq:!!rv.drogueRequested,mainReq:!!rv.mainRequested,chuteFailure:rv.chuteFailure||null,canopyCollapse:rv.canopyCollapse||0,floating:!!rv.floating,contactAgeS:Math.round(rv.contactAgeS||0),surfaceContact:!!rv.surfaceContact,waterContact:!!rv.waterContact,contactSpeedMps:rv.contactSpeedMps??null,stop:f.stop||null};}catch(e){return null;}})()} /* deep-local-42: owner breakup log carried no shield/chute state */;}catch(e){return null;}})(), /* deep-local-28: crash logs must prove plan/periapsis */
    restore:rb?rb.geometryStreaming:null,
    gate:rb?rb.streamGate||null:null,
    gpuRelease:rb?rb.gpuRelease:null,
@@ -5260,7 +5261,7 @@ function animateObservatoryRender(dt,prevCamPos){
 /*@world:simulation stub="var animateLaunchHousekeeping=function(){};" deep-local-65 animate split: launch shader warmup + dispose pump simulation-only */
 function animateLaunchHousekeeping(){
  /*188 deferred warmup release by phase (sep/handoff/coast/return/abort/cutaway)*/
- try{var _L188=lcSurf();if(_L188&&(!_L188.deferredWarmupReleased188||!_L188.cutawayWarmupReleased189)&&(_L188.deferredWarmup188?.length||!_L188.cutawayWarmupReleased189)){var _ls188=typeof launchState!=='undefined'?launchState:null;var _why188=_ls188?.sep?'sep':_ls188?.handedOff?'handoff':_ls188?.returnSnap?'return':_ls188?.snap?.escape?'abort':(_ls188&&_ls188.t>90)?'coast':((!_ls188||_ls188.t<-30)&&window.UniverseLaunchCam?.mode?.()==='cutaway'?'cutaway':null); /*log227a cutaway clone warmup (owner pending1247/first-use77) never releases into powered ascent T-30..T+90; pad-idle/coast/return release it staged*/if(_why188)releaseDeferredWarmup188(_L188,_why188);}}catch(e){}
+ try{var _L188=lcSurf();if(_L188&&(!_L188.deferredWarmupReleased188||!_L188.cutawayWarmupReleased189)&&(_L188.deferredWarmup188?.length||!_L188.cutawayWarmupReleased189)){var _ls188=typeof launchState!=='undefined'?launchState:null;/*root263 detail reps compile at pad idle, never at reveal/ascent; no t>90 coast release into MAX-Q*/if((!_ls188||_ls188.t<-30)&&!_L188._detailReleased263&&_L188.effectWarmup?.report?.().complete){_L188._detailReleased263=true;var _det263=(_L188.deferredWarmup188||[]).filter(function(o){return o?.userData?.warmupFamily219==='detail';});_L188.deferredWarmup188=(_L188.deferredWarmup188||[]).filter(function(o){return o?.userData?.warmupFamily219!=='detail';});if(_det263.length)stageWarmupEnqueue189(_L188,warmupRegistry263(_L188,_det263));}var _why188=_ls188?.sep?'sep':_ls188?.handedOff?'handoff':_ls188?.returnSnap?'return':_ls188?.snap?.escape?'abort':((!_ls188||_ls188.t<-30)&&window.UniverseLaunchCam?.mode?.()==='cutaway'?'cutaway':null); /*log227a cutaway clone warmup (owner pending1247/first-use77) never releases into powered ascent T-30..T+90; pad-idle/coast/return release it staged*/if(_why188)releaseDeferredWarmup188(_L188,_why188);}}catch(e){}
  if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent() /*root250: no warmup compiles in terminal count or ascent (T-30..T+90); maxq228a T-10..0 drain froze the count itself (raf gaps 1.7-9.4s, programs 76->130 at T-8). Warmup drains behind the gate and at pad idle t<-30 only; an incomplete queue resumes in coast, never in the count.*/||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000||lcSurf()?.deferredWarmupPartial219&&launchState.t>90&&S.clock.speed<=10000 /*fps219 partial-release families pump in coast*/) /* deep-local-73 warmup pauses terminal/ascent (late 75-90 window + restore + handoff settle kept) */&&((window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical')||!launchState||launchState.t<-30 /*root250 pressure exemption is pad-idle only, not the countdown*/) /* batch52: no sync compiles liftoff-MAXQ; 198perf pad-idle latch break: pressure at pad starved warmup forever, so programs compiled at first draw (owner p95 3152ms, programs 209@128s). One bounded pump per 2 frames before T-30 is the spread cost warmup exists for; t>=-30 protection unchanged */&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&(renderedFrames%2===0||!launchState||launchState.t<-30||performance.now()<(window.__contextRestoreUntil||0))) /*log227a pad-idle/restore pump every frame; powered flight keeps every-2nd-frame*/(function(){var _now198=performance.now();var _padIdle227=!launchState||launchState.t<-30,_restore227=_now198<(window.__contextRestoreUntil||0);if(typeof constrainedDevice==='function'&&constrainedDevice()&&_now198-(window.__warmupPumpAt198||0)<(_restore227?0:_padIdle227?50:250))return; /*log227a 250ms throttle starved warmup (20/69) so programs compiled first-use in ascent; pad-idle 50ms + restore unthrottled, runtime compile-cost backoff still bounds expensive sync compiles*/if(launchState&&launchState.t>=-10&&typeof perfState!=='undefined'&&perfState.fps<12 /*route232 fps yield extends into terminal count: at fps0.08-2.5 countdown warmup compiles (programs 228->323 in gate) starved the count itself; drain resumes at fps>=12/coast*/&&performance.now()>=(window.__contextRestoreUntil||0))return; /*fps219 warmup yields when flight fps has collapsed (owner 2.5fps): no added sync compile on a struggling frame; pad-idle t<-30 and context-restore staging unchanged, queue resumes when fps recovers*/window.__warmupPumpAt198=_now198; /*198 idle-pad: at most 1 warmup compile/250ms on constrained, never a burst stacked on pad load*/ var _w=lcSurf()?.effectWarmup;if(_restore227&&_w&&_w.report().queued>0&&_now198-(window.__contextRestoreStart227||_now198)<30000)window.__contextRestoreUntil=_now198+2000; /*log227a restore staging lasts until queue drains, cap 30s, not a fixed 4s*/ /* deep-local-157 warmup compiles the one scene state */ /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
  /* deep-local-159 pad settle: warmup drained before ignition under
   * the one scene/camera/rig — the audit baseline. Igniting with
@@ -5558,7 +5559,19 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   const _padWindow184=false; /*187 batch/LOD restored in pad window; shadow-map fault was gradient cause, not substitution*/
   const vehicleLOD=liveVehicle&&!_padWindow184&&vehicleLODAllowed&&
    (vehicleLODForced||(!allowExperimentalLOD&&!frozenComparison&&runtimeConstrained)); /* weak desktop too: batch prepare every frame was its pad cost */
-  const batching=liveVehicle&&!_padWindow184&&!vehicleLOD&&batchAllowed;
+  /* root264: constrained chose LOD *instead of* batching, but LOD
+   * generation is admission-held under anticipate pressure/critical
+   * (owner iPhone 262 + local pad: eligible 2442, generated 0,
+   * active 0 all flight), so the vehicle drew unbatched (pad 816
+   * calls local, 722 iPhone) while batching A/B saved 204 draws per
+   * opaque pass with identical pixels. The paths compose: LOD
+   * prepare runs first (geometry swaps), batch prepare then groups
+   * the unswapped identical remainder — swapped meshes fail the
+   * exact-geometry proof and draw reduced individually. Forced
+   * ?vehiclelod=1 keeps the exclusive QA path; ?vehiclelod=0 is
+   * batch-only, ?vehiclebatch=0 is LOD-only. */
+  const batching=liveVehicle&&!_padWindow184&&batchAllowed&&
+   (!vehicleLOD||(runtimeConstrained&&!vehicleLODForced));
   if(batching&&window.UniverseVehicleBatch){
    /* Heavy side cores join the same instanced batch as the centre
     * core (shared geometry/material), so three cores do not triple
@@ -5599,7 +5612,14 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,runtimeConstrained, /* batch153 weak desktop LOD */()=>Object.values(L.model?.heavy?.cores?.()||{}).map(c=>c.root).filter(Boolean));}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
   try{
    if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(worldCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
-   if(batching)L.vehicleBatch?.prepare(worldCamera,!!renderer.shadowMap?.enabled);
+   /* root264: batch prepare's shadows flag disables frustum
+    * filtering to preserve off-screen casters. On constrained the
+    * sun shadow intensity is 0 (cinematic live() returns early),
+    * so no shadow is sampled and off-frustum instances are pure
+    * vertex cost. Pass the sampled-shadow state, not the
+    * renderer flag; a governor flip to intensity>0 re-includes
+    * the full caster set next frame. */
+   if(batching)L.vehicleBatch?.prepare(worldCamera,!!(renderer.shadowMap?.enabled&&typeof worldSun!=='undefined'&&worldSun?.castShadow&&(worldSun.shadow?.intensity??1)>0));
    // Interior exposure is applied only to the surface/vehicle pass.
    // The sky and celestial passes retain their original radiance.
    const cabinPass=launchCabinPass(name);
@@ -10376,7 +10396,15 @@ function startPhysicalTransfer(to,opts={}){
   _route.to=f.to;_route.stop=!!f.stop;
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&gp!=='earth-entry'&&(!state.returnVehicle||_RETURN_FAST_PHASES.includes(gp))&&(gp.indexOf('return-')!==0||_RETURN_FAST_PHASES.includes(gp))); /* batch81/165 return coast fast; deep-local-41 deorbit/coast above entry interface must honour warp — owner warp10000 applied ~20, ship frozen in orbit for minutes */
-  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,(state.air&&state.air.h<160000)?300:7200); /*root260 deorbit/coast above approach honours warp*/ /* deep-local-150 */if(f._nextEventSkip199&&qaBudget===undefined){const _rem199=f._nextEventSkip199.untilElapsed-state.elapsed;if(_rem199<=0||f.stop)f._nextEventSkip199=null;else budget=Math.max(budget,Math.min(_rem199,PT_FAST.budgetCap));} /* 199 NextEvent: armed skip drives this transfer at fast budget until the guidance phase changes (loop break below) or its sim-time cap; slicer still yields per frame, entry/air cap below still wins */if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(0.5,dt*60)); /*152 sep229a credited dt only: _rawDt made a longer stall buy a bigger solver jump (context-restore catch-up)*/
+  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,(state.air&&state.air.h<160000)?300:7200); /*root260 deorbit/coast above approach honours warp*/ /* deep-local-150 */if(f._nextEventSkip199&&qaBudget===undefined){const _rem199=f._nextEventSkip199.untilElapsed-state.elapsed;if(_rem199<=0||f.stop)f._nextEventSkip199=null;else budget=Math.max(budget,Math.min(_rem199,PT_FAST.budgetCap));} /* 199 NextEvent: armed skip drives this transfer at fast budget until the guidance phase changes (loop break below) or its sim-time cap; slicer still yields per frame, entry/air cap below still wins */if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(0.5,dt*60)); /*152*/
+ /*root265 splash teleport: after contact the capsule rides the
+  * rotating Earth pin; warp1000 aged contact 366 sim-s between
+  * snapshots (owner log) so splash/canopy-collapse/float were
+  * skipped and the capsule teleported around the rotating frame.
+  * Watch collapse/float at <=10x for first 30 sim-s, then <=60x;
+  * physics/contact state unchanged, only painted sampling. */
+ if(qaBudget===undefined&&state.returnVehicle?.surfaceContact)
+  budget=Math.min(budget,Math.max(0.25,dt*((state.returnVehicle.contactAgeS||0)<30?10:60))); /*152 sep229a credited dt only: _rawDt made a longer stall buy a bigger solver jump (context-restore catch-up)*/
   /* entry223 frame sampling: young separation/entry advances at most
    * 2 sim-s per painted frame so a stuck/context-restore frame cannot
    * skip the event unseen; sim duration/rate unchanged, no slowdown. */
@@ -10552,6 +10580,10 @@ function startPhysicalTransfer(to,opts={}){
       _rv.surfaceContact=true;_rv.contactSpeedMps=contactSpeed;_rv.impactVerticalMps=Math.abs(vertical);
       _rv.contactLowSpeed=low;
       _rv.waterContact=!!(low&&f.to==='earth'&&c.terrainM===0);
+      /*root265 mission completes at contact: guidance stayed
+       * earth-entry/rv main forever in owner log, warp kept ageing
+       * a finished flight. Real sequence ends splashdown/float. */
+      if(state.propulsion)state.propulsion.guidancePhase=_rv.waterContact?'splashdown':'surface-contact';
       if(state.air)state.air={...state.air,h:0,speed:0,q:0,heat:0,
        rho:state.air.rho>0?state.air.rho:1.225,
        relative:[0,0,0]};}
@@ -12126,7 +12158,7 @@ function lcIsHeavy(){var st=launchState;return (st&&st.vehicle?st.vehicle:lcVehi
  * (owner 226-fx: 239->298 at T-10). Collector feeds gate/pad-idle warmup;
  * enqueue is staged 8/frame, compile pump stays 1/call with backoff. */
 function heavyWarmupObjects228(L){var objs=[];if(!L)return objs;var roots=[...Object.values(L.heavyFlames||{}),...Object.values(L.heavyCones||{}),L.heavyStruts,...Object.values(L.heavyPads||{}),L.heavyDroneship];try{for(var _c228 of Object.values(L.model?.heavy?.cores?.()||{}))if(_c228?.root)roots.push(_c228.root);}catch(e){}for(var _r228 of roots)if(_r228)walk98(_r228,function(o){if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)objs.push(o);});return objs;}
-function enqueueHeavyWarmup228(L,why){if(!L||!L.effectWarmup?.enqueue||L._heavyWarmup228)return 0;var objs=heavyWarmupObjects228(L);if(!objs.length)return 0;L._heavyWarmup228=true;if(L.effectWarmupObjects)L.effectWarmupObjects.push(...objs);var n=(typeof stageWarmupEnqueue189==='function')?stageWarmupEnqueue189(L,objs):L.effectWarmup.enqueue(objs);try{window.UniverseFlightRecorder?.event('heavy-warmup228',{why:why||null,objects:objs.length,enqueued:n},true);}catch(e){}return n;}
+function enqueueHeavyWarmup228(L,why){if(!L||!L.effectWarmup?.enqueue||L._heavyWarmup228)return 0;var objs=heavyWarmupObjects228(L);if(!objs.length)return 0;L._heavyWarmup228=true;var _fresh228=warmupRegistry263(L,objs);var n=(typeof stageWarmupEnqueue189==='function')?stageWarmupEnqueue189(L,_fresh228):L.effectWarmup.enqueue(_fresh228);try{window.UniverseFlightRecorder?.event('heavy-warmup228',{why:why||null,objects:objs.length,enqueued:n},true);}catch(e){}return n;}
 function lcHeavySync(L){
  if(!L)return;
  var heavy=lcIsHeavy();
@@ -13842,8 +13874,65 @@ function enqueueLaunchDepth(L){
  if(!L||!L.effectWarmup?.enqueue)return 0;
  const proxies=collectLaunchDepth(L,true);
  if(!proxies.length)return 0;
- if(L.effectWarmupObjects)L.effectWarmupObjects.push(...proxies);
- return L.effectWarmup.enqueue(proxies);
+ return L.effectWarmup.enqueue(warmupRegistry263(L,proxies));
+}
+
+/* root263 program registry: owner 262 warmup total 705 and a
+ * 4,392-entry context-restore requeue because every enqueue site
+ * appended raw objects to effectWarmupObjects forever. One
+ * representative per program key is retained, ever; repeat
+ * enqueues are no-ops. Returns only the new representatives. */
+function warmupKey263(o){
+ try{const k=window.UniverseRuntime?.shaderProgramKey?.(o,o.material);if(k)return (o.userData?.shadowDepthProxy?'depth|':'')+k;}catch(e){}
+ return 'mat|'+(o.material?.type||'')+'|'+(o.material?.uuid||o.uuid||'');
+}
+function warmupRegistry263(L,objs){
+ if(!L||!objs?.length)return [];
+ if(!L._warmupKeys263)L._warmupKeys263=new Set();
+ if(!L.effectWarmupObjects)L.effectWarmupObjects=[];
+ const fresh=[];
+ for(const o of objs){
+  if(!o||!o.material||Array.isArray(o.material)||!o.geometry)continue;
+  const k=warmupKey263(o);
+  if(L._warmupKeys263.has(k))continue;
+  L._warmupKeys263.add(k);L.effectWarmupObjects.push(o);fresh.push(o);
+ }
+ try{window.__program263={registry:L.effectWarmupObjects.length,
+  padReps:L._padReps263||0,detailReps:L._detailReps263||0};}catch(e){}
+ return fresh;
+}
+/* root263 pad-scene representatives: gate warmup covered only 35
+ * ignition effects, so the pad scene itself compiled at first
+ * frame (owner burst 60->163, fps 0.6, stall 16.4 s) and detail
+ * reveal compiled +49/+50 more on the pad (firstUse 356).
+ * Collect one representative per program key from the whole pad
+ * scene (vehicle, pad/site, continuous Earth, sky) at creation;
+ * effectively-visible reps compile behind the gate, hidden-detail
+ * reps are tagged 'detail' and released at pad idle before
+ * ignition. Same materials/scene/rig, no quality cut. */
+function padSceneReps263(L){
+ const visible=[],hidden=[];
+ const walk=(root)=>{
+  if(!root)return;
+  const stack=[[root,true]];
+  let guard=0;
+  while(stack.length&&guard++<60000){
+   const [o,parentVis]=stack.pop();
+   if(!o||typeof o!=='object')continue;
+   const vis=parentVis&&o.visible!==false;
+   if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&!Array.isArray(o.material)&&o.geometry)
+    (vis?visible:hidden).push(o);
+   const kids=o.children||[];
+   for(let i=kids.length-1;i>=0;i--)stack.push([kids[i],vis]);
+  }
+ };
+ walk(L.lunxRoot);walk(L.importedPad);
+ try{for(const o of (L.continuous?.precompileObjects?.()||[]))if(o&&o.material&&o.geometry)visible.push(o);}catch(e){}
+ try{for(const r of skyInstances)walk(r);}catch(e){}
+ const dedupe=(list,seen)=>{const out=[];for(const o of list){const k=warmupKey263(o);if(seen.has(k))continue;seen.add(k);out.push(o);}return out;};
+ const seen=new Set();
+ const vis=dedupe(visible,seen),hid=dedupe(hidden,seen);
+ return {visible:vis,hidden:hid};
 }
 function createEffectWarmup(L){
   // Compile ignition-only materials while the pad is idle. Keep the
@@ -13897,9 +13986,16 @@ function createEffectWarmup(L){
     * proven queue position; depth variants follow one per pump. */
    const depthProxies=collectLaunchDepth(L,heavyChosen);
    deferred188.push(...depthProxies.map(o=>tag219(o,'depth'))); /*188 shadow-depth variants deferred: first shadow render compiles its own if earlier*/
+   /* root263: pad scene itself behind the gate; hidden detail
+    * deferred as its own family, released at pad idle (below). */
+   const _pad263=padSceneReps263(L);
+   L._padReps263=_pad263.visible.length;L._detailReps263=_pad263.hidden.length;
+   effects.push(..._pad263.visible);
+   for(const o of _pad263.hidden)deferred188.push(tag219(o,'detail'));
    L.deferredWarmup188=deferred188;L.deferredWarmupReleased188=false;L.deferredWarmupPartial219=false;
    try{window.__warmup188={padNow:effects.length,deferred:deferred188.length,released:false};}catch(e){}
-   L.effectWarmupObjects=[...effects];
+   L.effectWarmupObjects=[];L._warmupKeys263=new Set();
+   warmupRegistry263(L,effects);
    L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,worldScene,worldCamera,L.effectWarmupObjects,()=>S.flight.launchActive&&lcSurf()===L&&(!launchState||launchState.t<90||L.deferredWarmupReleased188||L.deferredWarmupPartial219||performance.now()<(window.__contextRestoreUntil||0))&&!document.hidden&&!deviceBenchmark,{THREE});
   }
 }
@@ -13922,8 +14018,7 @@ function releaseDeferredWarmup188(L,why){
  if(why==='cutaway'){ /*log227a cutaway-only release also after full deferred release (sep/coast no longer pre-prepares clones)*/ 
   if(L.cutawayWarmupReleased189)return 0;L.cutawayWarmupReleased189=true;
   const cobjs=[];try{for(const o of (L.model?.prepareCutaway?.()||[]))if(o&&o.material&&o.geometry)cobjs.push(o);}catch(e){}
-  if(L.effectWarmupObjects)L.effectWarmupObjects.push(...cobjs);
-  const cn=stageWarmupEnqueue189(L,cobjs);
+  const cn=stageWarmupEnqueue189(L,warmupRegistry263(L,cobjs));
   try{window.__warmup188={padNow:window.__warmup188?.padNow??null,deferred:(L.deferredWarmup188||[]).length,released:false,why:'cutaway-only',enqueued:cn};window.UniverseFlightRecorder?.event('warmup188-release',{why:'cutaway-only',enqueued:cn},true);}catch(e){}
   return cn;
  }
@@ -13942,8 +14037,7 @@ function releaseDeferredWarmup188(L,why){
   const all=[...(L.deferredWarmup188||[])];
   const objs=all.filter(o=>!o?.userData?.warmupFamily219||_fam219.includes(o.userData.warmupFamily219));
   L.deferredWarmup188=all.filter(o=>o?.userData?.warmupFamily219&&!_fam219.includes(o.userData.warmupFamily219));
-  if(L.effectWarmupObjects)L.effectWarmupObjects.push(...objs);
-  const pn=stageWarmupEnqueue189(L,objs);
+  const pn=stageWarmupEnqueue189(L,warmupRegistry263(L,objs));
   try{window.__warmup188={padNow:window.__warmup188?.padNow??null,deferred:L.deferredWarmup188.length,released:false,partial:true,why:why||null,enqueued:pn};window.UniverseFlightRecorder?.event('warmup188-release',{why:why||null,partial:true,enqueued:pn,held:L.deferredWarmup188.length},true);}catch(e){}
   return pn;
  }
@@ -13951,8 +14045,7 @@ function releaseDeferredWarmup188(L,why){
  const objs=[...(L.deferredWarmup188||[])];
  if(!L.cutawayWarmupReleased189&&(why==='return'||why==='abort')){L.cutawayWarmupReleased189=true;try{for(const o of (L.model?.prepareCutaway?.()||[]))if(o&&o.material&&o.geometry)objs.push(o);}catch(e){}} /*log227a sep/coast/handoff full release no longer prepares 1247 cutaway clones into ascent; selecting cutaway releases them staged*/
  L.deferredWarmup188=[];
- if(L.effectWarmupObjects)L.effectWarmupObjects.push(...objs);
- const n=stageWarmupEnqueue189(L,objs);
+ const n=stageWarmupEnqueue189(L,warmupRegistry263(L,objs));
  try{window.__warmup188={padNow:window.__warmup188?.padNow??null,deferred:objs.length,released:true,why:why||null,enqueued:n};window.UniverseFlightRecorder?.event('warmup188-release',{why:why||null,enqueued:n},true);}catch(e){}
  return n;
 }
@@ -14264,8 +14357,14 @@ var launchClockEffective=null,clockRawDt=0;
  * only sparse/stalled frames, so event duration/rate are unchanged
  * and disconnect is first painted <=0.25-0.5 sim-s after it occurs
  * (stage rel. 2.5 m/s -> <=0.63 m gap, Dragon 0.5 m/s -> <=0.13 m).*/
-function sep229LaunchCapS(phase){
- return phase==='sep-coast'||phase==='ses-coast'||phase==='orbit'||phase==='dragon-coast'?0.25:0.5;
+function sep229LaunchCapS(phase,ageS){
+ if(!(phase==='sep-coast'||phase==='ses-coast'||phase==='orbit'||phase==='dragon-coast'))return 0.5;
+ /*root265: flat 0.25 sim-s/frame through whole sep/orbit/dragon
+  * coast froze separation at low fps. Tight only while disconnect
+  * is young, then smooth age ramp; mature coast handled by
+  * coastWarpCap248. Unknown age stays tight. */
+ if(!Number.isFinite(ageS)||ageS<3)return 0.25;
+ return ageS<10?0.5:ageS<30?1:2;
 }
 /*root248 mature-coast warp budget: sep229's 0.25 sim-s/painted-frame
  * bound is a separation-visibility guard, but it applied forever in
@@ -14293,8 +14392,12 @@ function coastWarpCap248(st){
  * the TLI burn (separation at burn end) 0.5/frame. TLI wait and
  * ordinary coast return null: warp there crosses no separation.*/
 function sep229FrameCapS(i){
- const o=i||{},young=a=>Number.isFinite(a)&&a>=0&&a<60;
- if(young(o.stage2AgeS)||young(o.trunkAgeS))return 0.5;
+ const o=i||{};
+ /*root265 same age ramp as transitionFrameBudgetS (was flat 0.5
+  * for 60 sim-s: separation looked stuck, then time jumped). */
+ const youngCap=a=>!Number.isFinite(a)||a<0||a>=60?null:a<3?0.5:a<10?2:a<30?5:10;
+ const _yc=[youngCap(o.stage2AgeS),youngCap(o.trunkAgeS)].filter(v=>v!==null);
+ if(_yc.length)return Math.min(..._yc);
  if(o.upperStageAttached&&o.guidancePhase==='upper-stage-tli')return 0.5;
  /*root248: trunk anticipation binds only on a return/entry
   * trajectory. entryCommitted alone is true for the whole parking
@@ -14355,7 +14458,7 @@ function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.
   var _fb232=((typeof launchState.t==='number'&&launchState.t<0)||_ph==='ascent-s1'||_ph==='ascent-s2'||!_ph)?Math.max(0.25,Math.min(1,dt)):0.25;
   if(!_coastCap248){
    if(_cap<=4)requested=Math.min(requested,_fb232);
-   requested=Math.min(requested,Math.max(sep229LaunchCapS(_ph),_cap<=4?_fb232:0)); /*sep229a per-painted-frame bound, stall/warp-proof*/
+   requested=Math.min(requested,Math.max(sep229LaunchCapS(_ph,(function(){var _evs=launchState.snap?.events||[],_age=null;for(var _i=0;_i<_evs.length;_i++){var _e=_evs[_i];if(_e&&(_e.type==='meco'||_e.type==='stagesep'||_e.type==='seco'||_e.type==='dragonsep')&&Number.isFinite(_e.t)&&Number.isFinite(launchState.snap?.t))_age=launchState.snap.t-_e.t;}return _age;})()),_cap<=4?_fb232:0)); /*root265 sep age ramp*/ /*sep229a per-painted-frame bound, stall/warp-proof*/
   }
   /*sep229a unsent solver backlog (checkpoint-lag submit refused
    * while not busy) must drain in painted slices, not accumulate
@@ -14923,7 +15026,7 @@ function updateLaunch(dt){
  /* Landing fluid prewarm (item 11): its volume shader joins
   * the warmup queue during descent, both sides, one pump at
   * a time — never first-compiled at landing burn. */
- if(L.fxLandMesh&&L._fxLandWarmupMesh!==L.fxLandMesh){L._fxLandWarmupMesh=L.fxLandMesh;if(L.effectWarmup?.enqueue)L.effectWarmup.enqueue([L.fxLandMesh]);if(L.effectWarmupObjects)L.effectWarmupObjects.push(L.fxLandMesh);}if(L.continuous?.ready){
+ if(L.fxLandMesh&&L._fxLandWarmupMesh!==L.fxLandMesh){L._fxLandWarmupMesh=L.fxLandMesh;if(L.effectWarmup?.enqueue)L.effectWarmup.enqueue(warmupRegistry263(L,[L.fxLandMesh]));}if(L.continuous?.ready){
   const camModeNow=window.UniverseLaunchCam?.mode?.(),cabinView=window.UniverseLaunchCam?.CABIN_VIEWS?.includes(camModeNow);
   {const _h=L.continuous.tangentAltitude(worldCamera);L.continuous.updateAltitude(_h,S.clock.simMs,st?.snap?.altitude);L.continuous.tiles?.update?.(worldCamera); /*240 ship-altitude atlas anticipation*/
    worldCamera.near=L.continuous.depthNear(_h,cabinView?.5:(st?.trackPos?worldCamera.position.distanceTo(st.trackPos):undefined));worldCamera.far=40000000;worldCamera.updateProjectionMatrix();

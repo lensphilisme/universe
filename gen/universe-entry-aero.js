@@ -113,9 +113,18 @@ function trunkTipOffRadS(){
 
 function transitionFrameBudgetS(input){
  const i=input||{};
- const young=a=>Number.isFinite(a)&&a>=0&&a<60;
- if(young(i.stage2AgeS)||young(i.trunkAgeS))return 2;
- if(Number.isFinite(i.attitudeErrorRad)&&i.attitudeErrorRad>0.02)return 2;
+
+
+
+
+
+
+
+ const youngCap=a=>!Number.isFinite(a)||a<0||a>=60?null:a<3?1:a<10?2:a<30?5:10;
+ const _yc=[youngCap(i.stage2AgeS),youngCap(i.trunkAgeS)].filter(v=>v!==null);
+ if(_yc.length)return Math.min(..._yc);
+ if(Number.isFinite(i.attitudeErrorRad)&&i.attitudeErrorRad>0.02)
+  return i.attitudeErrorRad>0.5?5:2;
 
 
 
