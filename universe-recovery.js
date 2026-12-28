@@ -120,7 +120,7 @@ function create(T,body,origin,height){
   objects.push(water,particles,crown);
  }
  for(const o of objects){o.frustumCulled=false;anchor.add(o);}
- const disturbance={verticalSpeedMps:0},surface={},out={count:0,water:false,spray:0,slack:0,heave:0,tiltX:0,tiltZ:0};
+ const disturbance={verticalSpeedMps:0},surface={},out={count:0,water:false,spray:0,slack:0,heave:0,tiltX:0,tiltZ:0,extentRadiusM:0,topM:0,main:false,collapse:0};
  function sea(s,h){
   if(!water)return 0;
   if(!h.water){age=-1;entry=null;water.visible=particles.visible=crown.visible=false;return 0;}
@@ -194,11 +194,11 @@ function create(T,body,origin,height){
   return depth+surface.heightM;
  }
  function update(snapshot){
-  const h=state(snapshot);out.count=out.spray=out.heave=out.tiltX=out.tiltZ=out.slack=0;out.water=false;
+  const h=state(snapshot);out.count=out.spray=out.heave=out.tiltX=out.tiltZ=out.slack=0;out.water=false;out.extentRadiusM=0;out.topM=0;out.main=false;out.collapse=0;
   anchor.visible=!!h;
   if(!h){age=-1;entry=null;cloth.visible=strings.visible=false;
    if(water)water.visible=particles.visible=crown.visible=false;return out;} /*fix242 laneH no canopy/water state in flight = no lines/cloth/water, regardless of stale flags*/
-  out.water=h.water;out.slack=h.slack;out.count=h.count;
+  out.water=h.water;out.slack=h.slack;out.count=h.count;out.main=h.main;out.collapse=h.collapse;
   const level=sea(snapshot,h);
   cloth.visible=strings.visible=h.count>0;
   if(!h.count)return out;
@@ -215,7 +215,9 @@ function create(T,body,origin,height){
    const slot=h.main?k:k*2;
    const mortar=h.main&&slot%2===1?clamp(h.area/.15):1;
    const a=TAU*(slot+.125)/4,ex=Math.cos(a),ez=Math.sin(a);
-   const flutter=Math.sin(t*2.2+k*5.5);
+   // Wind loads act across the canopy, with a phase lag along each gore.
+   const cross=clamp((h.east*ez+h.north*ex)/16,-1,1)*open;
+   const flutter=Math.sin(t*2.2+k*5.5)+cross*.46*Math.sin(t*3.1+k);
    const radius=r*mortar*(1+.027*flutter*drag)*(1-.54*c);
    const width=radius*1.49+1.3+lift*.36*c;
    const x=ex*width+Math.sin(t*.72+k)*lift*.055*open+clamp(h.east*.3,-4,4);
@@ -225,10 +227,10 @@ function create(T,body,origin,height){
     const w=weights[j];
     for(let i=0;i<sectors;i++){
      const v=vectors[i],id=k*nCloth+j*sectors+i;
-     const wrinkle=Math.sin(t*2.6+i*TAU*5/sectors+j*.48+k);
+     const wrinkle=Math.sin(t*2.6+i*TAU*5/sectors+j*.48+k+cross*(v.x-v.z));
      const crease=Math.sin(i*TAU*7/sectors+1.7*k+.29*j+t*.51);
      const ring=radius*w.x*(.956+.055*v.fold+.013*wrinkle+c*(.105*crease+.05*wrinkle));
-     const y=base+radius*(w.y*(.63+.04*v.fold)*open+.012*wrinkle+.07*open*(v.x*ex+v.z*ez));
+     const y=base+radius*(w.y*(.63+.04*v.fold)*open+.012*wrinkle+.095*cross*(v.x*ez-v.z*ex)+.07*open*(v.x*ex+v.z*ez));
      pos.setXYZ(id,x+v.x*ring,Math.max(level+.025,y)+c*(.37+.31*crease+.09*wrinkle),z+v.z*ring*(1-c*.38));
     }
    }
@@ -244,6 +246,17 @@ function create(T,body,origin,height){
     }
    }
   }
+  /* root275 canopy extent for camera framing: the flown cluster
+   * is ~72 m across and ~50 m tall under mains (canopy centres
+   * width=radius*1.49+1.3 from the axis, plus canopy radius;
+   * top = line lift + canopy crown), ~18 m across under
+   * drogues, shrinking as collapse spreads the cloth on the
+   * water. Report the real extent so the camera frames the
+   * subject that exists, not a fixed lift guess. */
+  {const _rEff=r*(1-.54*c),_wEff=_rEff*1.49+1.3+lift*.36*c;
+   out.extentRadiusM=_wEff+_rEff;
+   out.topM=Math.max(level+.09,level+(height+lift-level)*open*open)+
+    _rEff*.63*open;}
   fabric.setDrawRange(0,h.count*sectors*(rows-1)*6);cords.setDrawRange(0,h.count*nCord);
   pos.needsUpdate=line.needsUpdate=true;fabric.computeVertexNormals();
   return out;
