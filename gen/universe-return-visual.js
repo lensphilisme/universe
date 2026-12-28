@@ -290,6 +290,11 @@ const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const hash=(a,b=0)=>{const v=Math.sin(a*127.1+b*311.7+19.3)*43758.5453;return v-Math.floor(v);};
 function clipVisualGeometry(T,g,frame,y,below=false){
  const p=g.attributes.position;if(!p||g.morphAttributes?.position?.length)return null;
+
+
+
+
+ if(!p.array?.length||p.array.length<p.count*p.itemSize)return null;
  const e=frame.elements,ds=new Float32Array(p.count);let above=0;
 
 
@@ -364,7 +369,12 @@ function attach(T,upper){
 
 
   if(!isShield&&b.max.y<y-.025){hidden.push({o,visible:o.visible});return;}
-  if(!isShield&&b.min.y<y-.02&&b.max.y>y+.02&&!Array.isArray(mat)&&!/parachute|astronaut/i.test(name))cut.push({o,original:o.geometry,matrix,visible:o.visible,clipped:null});
+  if(!isShield&&b.min.y<y-.02&&b.max.y>y+.02&&!Array.isArray(mat)&&!/parachute|astronaut/i.test(name))
+
+
+
+
+   cut.push({o,original:o.geometry,matrix,visible:o.visible,clipped:clipVisualGeometry(T,o.geometry,matrix,y-.008)});
 
 
 
@@ -410,9 +420,9 @@ function attach(T,upper){
 
 
 
-   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+(isShield?'float drRad=clamp(length(drP.xz),0.0,1.0); vec3 drShieldHot=mix(vec3(2.05,0.72,0.16),vec3(0.74,0.20,0.025),smoothstep(0.0,1.0,drRad)); totalEmissiveRadiance+=drShieldHot*mix(1.25,0.45,smoothstep(0.0,1.0,drRad))*(0.82+0.36*drGrain)*uDragonGlow*uDragonGlow; /*entry226 radial shield emissive*/':'totalEmissiveRadiance+=vec3(1.15,0.28,0.035)*uDragonGlow*uDragonGlow*0.38*(1.0-drH); /*198fire shell lower-band emissive*/'));
+   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+(isShield?'float drRad=clamp(length(drP.xz),0.0,1.0); vec3 drShieldHot=mix(vec3(2.05,0.72,0.16),vec3(0.74,0.20,0.025),smoothstep(0.0,1.0,drRad)); totalEmissiveRadiance+=drShieldHot*mix(1.25,0.45,smoothstep(0.0,1.0,drRad))*(0.82+0.36*drGrain)*uDragonGlow*uDragonGlow; /*entry226 radial shield emissive*/':'totalEmissiveRadiance+=vec3(1.15,0.28,0.035)*uDragonGlow*uDragonGlow*0.30*pow(1.0-drH,1.6); /*198fire shell lower-band emissive root259 no base-edge line*/'));
   };
-  m.customProgramCacheKey=()=>key+'-dragon-return-198fire-entry226-'+(isShield?'shield':'shell')+(isTile?'-tile':'');m.needsUpdate=true;o.material=m;entries.push({o,m,base,target,isShield});
+  m.customProgramCacheKey=()=>key+'-dragon-return-198fire-entry226-root259-'+(isShield?'shield':'shell')+(isTile?'-tile':'');m.needsUpdate=true;o.material=m;entries.push({o,m,base,target,isShield});
  });
  const existing=new Set(restorable.map(a=>a.o));
  walk98(upper,o=>{if(!o.isMesh||existing.has(o))return;let names=[];ancestors98(o,function(n){if(n===upper)return false;names.push(n.name);});const path=names.join('/');  if(/DragonCabin_Interior|Astronaut/i.test(path))cabin.push({o,visible:o.visible});else if(/V13_visual_junction_trim|trunk|crew_adapter_join/i.test(path)){const a={o,visible:o.visible};hidden.push(a);restorable.push(a);}});
@@ -443,6 +453,16 @@ function attach(T,upper){
    let detMat=a.o.material;
    if(shell&&detMat&&!Array.isArray(detMat)&&detMat.clone){detMat=detMat.clone();if(T.DoubleSide!==undefined)detMat.side=T.DoubleSide;}
    const clone=new T.Mesh(geometry,detMat);
+
+
+
+
+
+
+
+
+
+   clone.userData.v60Finish=a.o.userData?.v60Finish||{kind:'structure',region:'trunk',cosmetic:true,entryResident:true};
    clone.name='V60_return_detached_module_mesh_'+detachedMeshes.length;
    clone.matrixAutoUpdate=false;
    clone.matrix.copy(bodyInv).multiply(a.o.matrixWorld);
@@ -467,14 +487,16 @@ function attach(T,upper){
   const rimGeo=new T.TorusGeometry(Math.max(.2,r*.985),.055,10,72);
   const rimMat=new T.MeshStandardMaterial({color:0x2b2e30,roughness:.78,metalness:.35});
   interfaceRim=new T.Mesh(rimGeo,rimMat);interfaceRim.name='V60_return_trunk_interface_rim';
+  interfaceRim.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true};
   interfaceRim.position.set(center.x,y+.01,center.z);interfaceRim.rotation.x=Math.PI/2;
   interfaceRim.visible=false;body.add(interfaceRim);
   detachedRim=new T.Mesh(rimGeo,rimMat);detachedRim.name='V60_return_detached_interface_rim';
+  detachedRim.userData.v60Finish={kind:'structure',region:'trunk',cosmetic:true,entryResident:true};
   detachedRim.position.set(center.x,y-.01,center.z);detachedRim.rotation.x=Math.PI/2;
   detachedRoot.add(detachedRim);
  }
  let _trunkReport={attached:true,jettisoned:false,separatedVisible:false,separatedDistM:null,detachedMeshes:detachedMeshes.length};
- const _detQ=new T.Quaternion(),_detM=new T.Matrix4(),_detV=new T.Vector3(),_detS=new T.Vector3(),_detAxis=new T.Vector3(1,.3,.2).normalize();
+ const _detQ=new T.Quaternion(),_detQ2=new T.Quaternion(),_detQ3=new T.Quaternion(),_detM=new T.Matrix4(),_detV=new T.Vector3(),_detS=new T.Vector3(),_detAxis=new T.Vector3(1,.3,.2).normalize();
  const group=new T.Group();group.name='V60_return_effects';group.position.copy(frame);group.visible=false;body.add(group);
 
  const segments=72,rings=[[-.27,.035],[-.25,.42],[-.19,.88],[-.10,1.12],[.015,1.24],[.17,1.27],[.39,1.17],[.68,1.06],[1.02,.93],[1.36,.78],[1.72,.60],[2.06,.32],[2.28,.025]],pos=[],uv=[],indices=[];
@@ -544,7 +566,7 @@ void main(){
   float detail=gasNoise(p*vec3(11.,6.,11.)-vec3(0.,clock*4.2,0.));
   float ribbons=gasNoise(vec3(edgeFlow*26.,y*7.-clock*6.)+detail*2.);
   float edge=shockR+(.08+(.29+.18*damage)*trail)*(flow-.5)+.09*(ribbons-.5);
-  float sigma=.089+.18*trail;
+  float sigma=.16+.22*trail; /*root259 broad shock layer: thin shell tangent ray drew bright limb line*/
   float q=(rad-edge)/sigma;
   float layer=exp(-q*q*.65);
   // Populate the post-shock gas between the hot outer edge and the
@@ -565,9 +587,9 @@ void main(){
    * a solid orange slab hiding capsule and ground (day240-final
    * 59 km). Bow/shock layer near the shield keeps its density. */
   float downstream=exp(-max(0.,y-.85)*.85);
-  float density=smoothstep(-.165,-.095,worldY)*(layer*tail*.52+fill*tail*.34*downstream+wakeCore*tail*.20*downstream+bowFill*.9)*turbulence;
+  float density=smoothstep(-.165,-.095,worldY)*(layer*tail*.30+fill*tail*.48*downstream+wakeCore*tail*.20*downstream+bowFill*.75)*turbulence; /*root259 volume fill over shell*/
   float opacity=1.-exp(-max(0.,density)*strength*strength*2.3*opticalStep);
-  float temp=clamp((bow*.55+.28*layer+.33*ribbons+.14*detail)*(strength+enthalpy*.34),0.,1.);
+  float temp=clamp((bow*.55+.16*layer+.33*ribbons+.14*detail)*(strength+enthalpy*.34),0.,1.); /*root259 limb not hottest*/
   vec3 hot=mix(vec3(.68,.024,.001),vec3(1.,.235,.025),smoothstep(.07,.67,temp));
   hot=mix(hot,vec3(1.,.925,.79),smoothstep(.58,.995,temp));
   sum+=trans*opacity*hot;trans*=1.-opacity;
@@ -579,6 +601,16 @@ void main(){
   });
  }
  const plasma=new T.Mesh(volumeGeometry||geo,volumeMaterial||plasmaMat);plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;group.add(plasma);
+
+
+
+
+
+
+
+
+
+ plasma.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true};
  const recovery=root.UniverseRecovery?.create(T,body,frame,height);
 
  const exhibit=find98(upper,'V26_Recovery_parachute_visual_FX');
@@ -627,7 +659,7 @@ void main(){
  const wakes=new T.InstancedMesh(gpu?new T.ConeGeometry(1,1,10,1,true):new T.PlaneGeometry(),wakeMat,wakeMax);
 
  wakes.setColorAt(0,new T.Color(0,0,0));
- wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
+ wakes.name='V60_return_individual_fragment_wakes';wakes.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true};  wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
  const invPose=new T.Quaternion(),wakeAxis=new T.Vector3(),dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0),debrisDir=new T.Vector3();
  let wasActive=false,built=false,_fragHeat=0,_debrisBound=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
  const fineAge={value:0},fineHeat={value:0},fineEject={value:1}  ,fineCount=mobile?4096:24576;
@@ -677,7 +709,7 @@ void main(){
 
 
     if(_fm!==material){_fm.onBeforeCompile=material.onBeforeCompile;_fm.customProgramCacheKey=material.customProgramCacheKey;}
-    if(_fm.emissive){_fm.emissiveIntensity=1;}  const mesh=new T.Mesh(piece.geometry,_fm);  mesh.name='V60_return_fragment_'+s.kind+'_'+id+'_'+s.o.name;
+    if(_fm.emissive){_fm.emissiveIntensity=1;}  const mesh=new T.Mesh(piece.geometry,_fm);  mesh.name='V60_return_fragment_'+s.kind+'_'+id+'_'+s.o.name;mesh.userData.v60Finish=s.o.userData?.v60Finish||{kind:'structure',region:'dragon',cosmetic:true,entryResident:true};
     mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;mesh.castShadow=s.kind!=='shield';mesh.receiveShadow=true;mesh.visible=false;
     mesh.userData.returnFragment={source:s.o.name,kind:s.kind,triangles:piece.triangles};fragmentRoot.add(mesh);
     const center=piece.center,radial=new T.Vector3(center.x-frame.x,0,center.z-frame.z);if(radial.lengthSq()<1e-8)radial.set(Math.cos(id),0,Math.sin(id));radial.normalize();
@@ -744,6 +776,7 @@ void main(){
   }
   {const sep=active?snapshot.separatedTrunk:null;
    const rel=sep&&Array.isArray(sep.relativeM)?sep.relativeM:null;
+   const disp=sep&&Array.isArray(sep.displacementM)?sep.displacementM:rel;
    const dist=rel?Math.hypot(rel[0],rel[1],rel[2]):null;
    const show=!!(trunkJettisoned&&!broken&&sep&&sep.phase==='falling'&&Number.isFinite(dist)&&dist<2000);
    detachedRoot.visible=show;
@@ -752,13 +785,27 @@ void main(){
     updateWorldMatrix98(body,true,false);
     _detM.extractRotation(body.matrixWorld);_detQ.setFromRotationMatrix(_detM).invert();
     const scale=Math.max(1e-6,_detS.setFromMatrixScale(body.matrixWorld).x);
-    _detV.set(rel[0],rel[1],rel[2]).applyQuaternion(_detQ).divideScalar(scale);
-    detachedRoot.quaternion.setFromAxisAngle(_detAxis,Math.max(0,sep.ageS||0)*(root.UniverseEntryAero?.trunkTipOffRadS?.()??0.0908));
+    _detV.set(disp[0],disp[1],disp[2]).applyQuaternion(_detQ).divideScalar(scale);
+
+
+
+
+
+    if(Array.isArray(sep.quaternion)&&sep.quaternion.length===4&&
+       sep.quaternion.every(Number.isFinite)){
+     _detQ2.set(sep.quaternion[0],sep.quaternion[1],
+      sep.quaternion[2],sep.quaternion[3]).normalize();
+     _detQ3.copy(_detQ).invert();
+     detachedRoot.quaternion.copy(_detQ)
+      .multiply(_detQ2).multiply(_detQ3);
+    }else detachedRoot.quaternion.setFromAxisAngle(_detAxis,Math.max(0,sep.ageS||0)*(root.UniverseEntryAero?.trunkTipOffRadS?.()??0.0908));
     detachedRoot.position.copy(_detV).add(detachedPivot)
      .sub(_detV.copy(detachedPivot).applyQuaternion(detachedRoot.quaternion));
    }
    _trunkReport={attached:active&&!trunkJettisoned,jettisoned:trunkJettisoned,
-    separatedVisible:show,separatedDistM:dist,detachedMeshes:detachedMeshes.length};}
+    separatedVisible:show,separatedDistM:dist,detachedMeshes:detachedMeshes.length,
+    ageS:sep?.ageS??null,relativeM:rel?rel.slice():null,
+    displacementM:disp?disp.slice():null,axisM:sep?.axisM?.slice()||null};}
   if(!active&&wasActive){for(const a of [...restorable,...cabin])a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;detachedRoot.visible=false;if(interfaceRim)interfaceRim.visible=false;}
   u.burn.value=clamp(snapshot?.stain||0);
 

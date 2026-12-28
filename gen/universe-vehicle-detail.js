@@ -1174,7 +1174,12 @@ function apply(T,booster,upper,stage2,options={}){
     if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.25;
     if(m.normalMap)m.normalScale?.setScalar(.03);
    }
-   if(kind==='ceramic'&&part==='dragon'&&region!=='trunk'){m.color.set(0x17191b);m.map=null;m.normalMap=null;m.roughnessMap=null;m.roughness=.92;m.envMapIntensity=.06;m.side=0;if('specularIntensity'in m)m.specularIntensity=.15;}
+
+
+
+
+
+
    if(kind==='hatch'){if(part==='dragon'){m.color.multiplyScalar(.18);m.map=null;m.normalMap=null;}m.envMapIntensity=.08;  m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;}
    if(kind==='tank'){m.envMapIntensity=.32;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.06);}
    if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}

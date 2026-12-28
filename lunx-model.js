@@ -352,9 +352,19 @@ function physicalReturnSnapshot(s){
   * instead of hiding the trunk unconditionally from TEI/coast on. */
  const _sep220=(s.componentAssemblies?.separated||[]).find(b=>(b.kind==='trunk'||b.kind==='service')&&Array.isArray(b.positionM)&&Array.isArray(s.p));
  const separatedTrunk=_sep220?{kind:_sep220.kind,phase:_sep220.phase||'falling',ageS:_sep220.ageS||0,
-  relativeM:[_sep220.positionM[0]-s.p[0],_sep220.positionM[1]-s.p[1],_sep220.positionM[2]-s.p[2]]}:null;
+  /* root258 live separated-body state for the renderer:
+   * physics quaternion (world-frame delta from attached),
+   * angular velocity, AoA/load/air from its own trajectory. */
+  quaternion:_sep220.quaternion?.slice()||null,
+  angularVelocityRadS:_sep220.angularVelocityRadS?.slice()||null,
+  axisM:_sep220.axisM?.slice()||null,aoaDeg:_sep220.aoaDeg??null,
+  loadG:_sep220.loadG??null,air:_sep220.air?{..._sep220.air}:null,
+  relativeM:[_sep220.positionM[0]-s.p[0],_sep220.positionM[1]-s.p[1],_sep220.positionM[2]-s.p[2]],
+  attachedOffsetM:_sep220.attachedOffsetM?.slice()||[0,0,0],
+  displacementM:[_sep220.positionM[0]-s.p[0]-(_sep220.attachedOffsetM?.[0]||0),_sep220.positionM[1]-s.p[1]-(_sep220.attachedOffsetM?.[1]||0),_sep220.positionM[2]-s.p[2]-(_sep220.attachedOffsetM?.[2]||0)]}:null;
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
   trunkJettisoned:!!r.trunkJettisoned,separatedTrunk,
+  capsuleAttitude261:s.capsuleAttitude261?{noseAxisM:s.capsuleAttitude261.noseAxisM?.slice(),targetMode:s.capsuleAttitude261.targetMode,errorRad:s.capsuleAttitude261.errorRad,rateRadS:s.capsuleAttitude261.rateRadS}:null,
   velocity:s.v,weather:s.weather||s.air?.weather,impactVerticalMps:r.impactVerticalMps,aoaDeg:r.aoaDeg??s.air?.aoaDeg,orientation:r.orientation||null,daylight01:Number.isFinite(r.daylight01)?r.daylight01:null,sunDotUp:Number.isFinite(r.sunDotUp)?r.sunDotUp:null,phaseTime:r.phaseTime,
   speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:r.aoaDeg??s.air?.aoaDeg??12,orientation:r.orientation||'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /*161*/ /* deep-local-111 debris passthrough destination breakup */
 }
