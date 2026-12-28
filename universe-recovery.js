@@ -215,7 +215,9 @@ function create(T,body,origin,height){
    const slot=h.main?k:k*2;
    const mortar=h.main&&slot%2===1?clamp(h.area/.15):1;
    const a=TAU*(slot+.125)/4,ex=Math.cos(a),ez=Math.sin(a);
-   const flutter=Math.sin(t*2.2+k*5.5);
+   // Wind loads act across the canopy, with a phase lag along each gore.
+   const cross=clamp((h.east*ez+h.north*ex)/16,-1,1)*open;
+   const flutter=Math.sin(t*2.2+k*5.5)+cross*.46*Math.sin(t*3.1+k);
    const radius=r*mortar*(1+.027*flutter*drag)*(1-.54*c);
    const width=radius*1.49+1.3+lift*.36*c;
    const x=ex*width+Math.sin(t*.72+k)*lift*.055*open+clamp(h.east*.3,-4,4);
@@ -225,10 +227,10 @@ function create(T,body,origin,height){
     const w=weights[j];
     for(let i=0;i<sectors;i++){
      const v=vectors[i],id=k*nCloth+j*sectors+i;
-     const wrinkle=Math.sin(t*2.6+i*TAU*5/sectors+j*.48+k);
+     const wrinkle=Math.sin(t*2.6+i*TAU*5/sectors+j*.48+k+cross*(v.x-v.z));
      const crease=Math.sin(i*TAU*7/sectors+1.7*k+.29*j+t*.51);
      const ring=radius*w.x*(.956+.055*v.fold+.013*wrinkle+c*(.105*crease+.05*wrinkle));
-     const y=base+radius*(w.y*(.63+.04*v.fold)*open+.012*wrinkle+.07*open*(v.x*ex+v.z*ez));
+     const y=base+radius*(w.y*(.63+.04*v.fold)*open+.012*wrinkle+.095*cross*(v.x*ez-v.z*ex)+.07*open*(v.x*ex+v.z*ez));
      pos.setXYZ(id,x+v.x*ring,Math.max(level+.025,y)+c*(.37+.31*crease+.09*wrinkle),z+v.z*ring*(1-c*.38));
     }
    }

@@ -407,7 +407,7 @@
       : Number.isFinite(delayS)
         ? Math.min(MAX_DELAY_REAL_S, delayS / Math.max(warp, 0.01))
         : MAX_DELAY_REAL_S;
-    var crackleGain = hasDom ? Math.min(0.35, engineGain * 0.55 * (cabin ? 0.25 : domDensityFactor)) : 0;
+    var crackleGain = hasDom ? Math.min(0.35, engineGain * 0.55 * (1-.78*shadow) * (cabin ? 0.25 : domDensityFactor)) : 0;
     var r = (out && typeof out === 'object') ? out : {};
     r.engineGain = engineGain;
     r.crackleGain = crackleGain; /* shock-associated crackle: thrust x air density, zero in vacuum outside */
@@ -763,6 +763,12 @@
        * throws, and a throw here kills the flight frame. */
       engineGainNode.gain.setTargetAtTime(Math.max(0, num(p.engineGain, 0)), t, 0.12);
       engineFilter.frequency.setTargetAtTime(num(p.engineCutoffHz, 420), t, 0.2);
+      // Filter the crackle with the arriving wavefront too. The old
+      // fixed 1.8 kHz high pass left a bright hiss behind obstacles.
+      if(crackleSrc?.playbackRate?.setTargetAtTime)
+        crackleSrc.playbackRate.setTargetAtTime(clamp(num(p.playbackRate,1),.35,2.5),t,.09);
+      if(crackleFilter?.frequency?.setTargetAtTime)
+        crackleFilter.frequency.setTargetAtTime(clamp(num(p.engineCutoffHz,420)*1.2,320,1800),t,.12);
       windGainNode.gain.setTargetAtTime(Math.max(0, num(p.windGain, 0)), t, 0.15);
       if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(Math.min(0.5, Math.max(0, num(p.crackleGain, 0)) + Math.max(0, num(p.heatGain, 0))), t, 0.1); /* audio206 heat drives plasma crackle */
       hiss.gain.setTargetAtTime(num(p.heatGain,0)*1.7,t,.08);

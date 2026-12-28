@@ -416,8 +416,9 @@ const fragment=`precision highp float;precision highp sampler3D;uniform sampler3
 void main(){vec3 r=normalize(p-eye);vec3 safeR=mix(r,mix(vec3(-.00001),vec3(.00001),greaterThanEqual(r,vec3(0.))),lessThan(abs(r),vec3(.00001)));vec3 inv=1./safeR;vec3 a=(densityMin-eye)*inv,b=(densityMax-eye)*inv,l=min(a,b),h=max(a,b);float t=max(0.,max(l.x,max(l.y,l.z))),end=min(h.x,min(h.y,h.z));if(end<=t)discard;float count=mix(samples,clamp(ceil(samples*(end-t)),min(8.,samples),samples),adaptiveSteps);float ds=(end-t)/max(1.,count);vec4 acc=vec4(0.);
 for(int i=0;i<56;i++){if(float(i)>=count)break;vec3 x=eye+r*(t+(float(i)+.5)*ds);// Break up grid-aligned smoke edges with advected curl at subcell scale.
 vec3 eddy=x*48.-vec3(0.,flowTime*2.5,0.);
-vec3 offset=sin(eddy.yzx+sin(eddy.zxy*1.7))*.006;
-float d=texture(vol,clamp(x+offset,0.,1.)).r;if(d<=0.)continue;float s=d;if(flatLighting<.5){s=texture(vol,clamp(x+vec3(.02,.045,.01),0.,1.)).r;}float lit=clamp(.78+(d-s)*2.,.32,1.);vec3 rgb=mix(vec3(.68,.73,.8)*lit,vec3(1.,.57,.22),clamp(power*exp(-dot(x-glow,x-glow)*170.),0.,.8));float edge=smoothstep(0.,.045,min(min(x.x,1.-x.x),min(x.z,1.-x.z)))*smoothstep(0.,.06,1.-x.y);float alpha=1.-exp(-d*edge*ds*40.);acc.rgb+=(1.-acc.a)*alpha*rgb;acc.a+=(1.-acc.a)*alpha;if(acc.a>.985)break;}if(acc.a<.005)discard;color=vec4(acc.rgb/max(acc.a,.00001),acc.a);}`;
+// Displace samples in the existing fluid field. Empty cells stay empty.
+vec3 offset=sin(eddy.yzx+sin(eddy.zxy*1.7))*(.004+.005*clamp(power,0.,1.));
+float d=texture(vol,clamp(x+offset,0.,1.)).r;if(d<=0.)continue;float s=d;if(flatLighting<.5){s=texture(vol,clamp(x+vec3(.02,.045,.01),0.,1.)).r;}float lit=clamp(.87+(d-s)*2.25-.23*s,.30,1.);vec3 rgb=mix(vec3(.68,.73,.8)*lit,vec3(1.,.57,.22),clamp(power*exp(-dot(x-glow,x-glow)*170.-1.2*s),0.,.8));float edge=smoothstep(0.,.045,min(min(x.x,1.-x.x),min(x.z,1.-x.z)))*smoothstep(0.,.06,1.-x.y);float alpha=1.-exp(-d*edge*ds*40.);acc.rgb+=(1.-acc.a)*alpha*rgb;acc.a+=(1.-acc.a)*alpha;if(acc.a>.985)break;}if(acc.a<.005)discard;color=vec4(acc.rgb/max(acc.a,.00001),acc.a);}`;
 // Governor grid cap with asymmetric hysteresis: a manual UI pick is
 // respected up to the cap (cinematic's cap is the full 48), shrinking to
 // a lower cap applies immediately, but growing back waits for pre-launch

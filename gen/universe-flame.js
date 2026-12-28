@@ -1276,34 +1276,43 @@ void main(){
   float span=mix(uExitFrac,1.,axial);
   vec2 uv=(o+v*tRay)*2./span;
   float shear=(.22+.78*smoothstep(0.,.24,axial))*uShear;
-  float adv=distanceM*1.18-flow*1.85;
+  // Convect fine shear streaks faster than the rolling boundary.
+  float adv=distanceM*1.18-flow*(1.48+.57*uThrottle);
+  float outerFlow=smoothstep(.025,.44,axial)*(1.-.68*uVacuum);
+  float roll=noise2(vec2(adv*.43+flow*.29,uSeed+uv.y*1.6))-.5;
+  uv+=outerFlow*shear*vec2(.39*roll,.23*sin(adv*.52+roll*4.+uSeed));
   uv+=.20*shear*vec2(sin(adv*.71+uSeed),cos(adv*.49-uSeed));
   float r=length(uv); if(r>1.)continue;
   vec2 eddy=vec2(uv.x*2.5+uv.y*1.7+uSeed*7.,adv+uv.y*.83);
   float billow=noise2(eddy);
   float filament=noise2(eddy*vec2(3.9,2.57)+billow*1.95);
-  float shred=noise2(eddy*vec2(13.,5.9)+2.6*filament);
+  float shred=noise2(eddy*vec2(15.,3.1)+2.6*filament);
   float n=.48*billow+.32*filament+.20*shred-.5;
   // Compression/expansion fronts intersect off axis, giving oblique
   // cells instead of parallel bands. Pressure matching removes them.
   float phase=distanceM*6.2831853/max(uShockSpacingM,.5)+n*.7;
   float shock=uShockStrength*pow(0.5+0.5*sin(distanceM*6.2831853/max(uShockSpacingM,.5)+n*.7+r*3.9),5.);
   shock=(shock+uShockStrength*pow(.5+.5*sin(phase-r*3.9),5.))*exp(-distanceM/max(3.45*uShockSpacingM,1.))*.72;
-  float radius=.59-.12*axial+.72*shear*n-.16*shock;
+  float mixLayer=smoothstep(.14,.78,r)*outerFlow;
+  float radius=.53-.078*axial+(.78+mixLayer*.43)*shear*n-.12*shock;
+  radius+=outerFlow*.18*roll;
   float rr=r/max(.2,radius);
   float core=exp(-2.25*rr*rr);
   float mixGas=core*(1.-smoothstep(.68,1.,r))*(max(.0,1.+2.6*n*shear));
-  float tail=(1.-smoothstep(.47+.23*n,.998,axial))/(1.+1.8*axial);
+  float tail=(1.-smoothstep(.42+.32*n+.17*roll,.998,axial))/(1.+2.15*axial);
   // Conservation of mass in the expanding stream. Integrated column
   // density falls with radius even when several plumes overlap.
   float dilution=pow(uExitFrac/span,1.68*uVacuum);
   float density=uDensity*mixGas*tail*dilution*(1.+1.05*shock);
   density*=1.-smoothstep(uGroundDistM-.15,uGroundDistM+.45,distanceM);
-  float hot=clamp(.52+core*.51-.84*axial+.59*shock+shear*n*1.12,0.,1.);
-  vec3 ember=vec3(.85,.105,.013);
-  vec3 rgb=mix(ember,vec3(1.,.59,.135),smoothstep(.04,.66,hot));
+  // Oxygen entrainment breaks up the luminous outer mixing layer.
+  float entrain=mixLayer*clamp(.57-1.6*n-.52*roll,0.,1.);
+  density*=1.-.81*entrain;
+  float hot=clamp(.44+core*.64-.78*axial+.54*shock+shear*n*1.42-.25*entrain,0.,1.);
+  vec3 ember=vec3(.65,.082,.023);
+  vec3 rgb=mix(ember,vec3(1.,.465,.099),smoothstep(.04,.66,hot));
   rgb=mix(rgb,vec3(1.,.993,.932),smoothstep(.58,1.,hot));
-  rgb=mix(rgb,vec3(.6,.69,.86)+hot*vec3(.39,.25,.14),uVacuum*.83);
+  rgb=mix(rgb,vec3(.6,.69,.86)+hot*vec3(.39,.25,.14),uVacuum*.88);
   float opacity=1.-exp(-max(0.,density)*opticalStep*(.82+1.08*uThrottle));
   accum+=trans*opacity*rgb;trans*=1.0-opacity;
  }

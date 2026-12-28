@@ -59,3 +59,21 @@ test('single boom on passing cone, silent subsonic',()=>{
   assert.deepEqual([-200,0,200,400].map((x,i)=>A.coneCrossing(history,x,100,mach,0,i+1)),[false,false,mach>1,false]);
  }
 });
+
+test('Heavy core cutoff preserves the two independently throttled banks',()=>{
+ const banks=[.68,1,.84].map(throttle=>{
+  const g=F.createPlume(T,{drop:0});
+  F.updatePlume(g,F.flameProfile({stage:'s1',engines:9,throttle,altitudeM:380}),1);
+  return g;
+ });
+ const count=()=>banks.flatMap(g=>g.userData.nozzleVolumes.filter(o=>g.visible&&o.visible)).length;
+ assert.equal(count(),27);
+ F.updatePlume(banks[0],F.flameProfile({engines:0,throttle:0}),2);
+ assert.equal(count(),18);
+});
+test('obstructions attenuate crackle more than rumble',()=>{
+ const hear=occlusion=>A.engineParams({listener:'external',sources:[{distanceM:70,altM:0,thrustN:7600000,occlusion}]});
+ const direct=hear(0),blocked=hear(1);
+ assert.ok(blocked.engineGain>0&&blocked.engineGain<direct.engineGain);
+ assert.ok(blocked.crackleGain/blocked.engineGain<direct.crackleGain/direct.engineGain);
+});
