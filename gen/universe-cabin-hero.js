@@ -1158,11 +1158,20 @@ function apply(T,upper){
 
 
 
+
+
+
+
+
+
+
+
+
     n=new T.MeshPhysicalMaterial({name:m.name+' clear shared spacecraft glazing',
-     color:0xa9c2d0,metalness:0,roughness:.085,ior:1.46,
-     transmission:0,transparent:true,opacity:.075,depthTest:true,depthWrite:false,
-     clearcoat:0,specularIntensity:.055,specularColor:0xffffff,
-     envMapIntensity:.45,side:T.FrontSide});
+     color:0x39586b,metalness:0,roughness:.06,ior:1.46,
+     transmission:0,transparent:true,opacity:.86,depthTest:true,depthWrite:false,
+     clearcoat:0,specularIntensity:1.0,specularColor:0xffffff,
+     envMapIntensity:.95,side:T.FrontSide});
     n.userData.spacecraftGlazing=true;
    }
    n.needsUpdate=true;cache.set(key,n);
