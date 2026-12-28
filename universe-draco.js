@@ -747,6 +747,16 @@ function attach(T,section){
  const skirts=saddles(T,saddle);
  const rails=new T.Mesh(skirts,pods.material);rails.name='Quad mounting saddles';
  group.add(pods,nozzles,rails);group.updateMatrix();updateMatrixWorld98(group,true);
+ /* root274 pad hatch: quad pods/saddles/bells are created here,
+  * after vehicle-detail apply, so the root273 hatch-rect discard
+  * in detail apply never saw them and the front pod covered the
+  * closed side-hatch panel as a black recess in the pad presented
+  * frame (quad-hide toggle: hatch mean 98.6/dark .252 -> 166.3/
+  * .001). Creator applies the discard at creation: section-frame
+  * matrix, instancing-aware shader, quad hardware elsewhere whole. */
+ try{const hatch=root.UniverseVehicleDetail?.hatchPanel273;
+  if(hatch&&section.inv){const hm=section.inv.clone().multiply(pods.matrixWorld);
+   hatch(T,pods.material,hm,true);hatch(T,nozzles.material,hm.clone(),true);}}catch(e){}
  /* deep-local-159 precompile audit: plume rig created at attach
   * (pad settle warmup), not lazily on first firing — first abort/
   * departure burn must not first-compile the plume program. */

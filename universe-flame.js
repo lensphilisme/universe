@@ -1490,6 +1490,28 @@ function createPlume(T, opts) {
   // Live Three.js has the volume pipeline. Do not allocate the old
   // texture meshes, glow, ignition ring or nozzle sprites alongside it.
   if(gasVolume){
+    /* root266 pad impingement: nozzle jets clip at the deck
+     * (uGroundDistM = altitude+1.7), so at liftoff the 27 jets
+     * were 1.7 m stubs hidden behind the mount and nothing
+     * carried the deflected exhaust — no flame sheet at the
+     * deck, the pad read as unlit. The base-spread disc + ground
+     * sheet are the impingement carrier (profile baseSpreadM/
+     * Opacity from live thrust x deck proximity, fading by
+     * ~80 m); build them in the volume path too. */
+    var spread266=new T.Mesh(new T.CircleGeometry(1,32),
+      new T.MeshBasicMaterial({map:glowTexture(T),transparent:true,
+        opacity:0,depthWrite:false,blending:T.AdditiveBlending,
+        side:T.DoubleSide}));
+    spread266.name='flame plume base spread';
+    spread266.rotation.x=-Math.PI/2;spread266.frustumCulled=false;
+    spread266.visible=false;spread266.renderOrder=9;group.add(spread266);
+    var sheet266=new T.Sprite(new T.SpriteMaterial({map:glowTexture(T),
+      color:0xffb37a,transparent:true,opacity:0,depthWrite:false,
+      blending:T.AdditiveBlending}));
+    sheet266.name='flame plume ground sheet';
+    sheet266.frustumCulled=false;sheet266.visible=false;
+    sheet266.renderOrder=9;group.add(sheet266);
+    group.userData.spread=spread266;group.userData.sheet=sheet266;
     group.userData.prevVisible=false;group.userData.ignitionT=0;
     group.visible=false;return group;
   }
@@ -1921,10 +1943,10 @@ function updatePlume(plume, profile, time) {
   // raymarch step count adapts.
   if(volume){
     var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM,plume.userData.stage,profile.speedRelMps);
-    // The live volumetric renderer lights the deck with the real point
-    // lights. No billboard, ring of sprites or luminous ground disc.
-    if(sheet)sheet.visible=false;
-    if(spread)spread.visible=false;
+    /* root266: spread/sheet stay live in the volume path — they
+     * are the deck-impingement flame the clipped jets cannot
+     * show (position/scale/opacity set above from the profile).
+     * Ring of sprites stays retired. */
     if(ring)ring.visible=false;
     volume.visible=false;
     var fill=(0.25+0.75*clamp01((t-plume.userData.ignitionT)*2.8))*(1+.035*f1*wob)*Math.min(1,Math.sqrt(_spool/Math.max(profile.throttle,0.01))); /* batch107 spool-scaled fill */
