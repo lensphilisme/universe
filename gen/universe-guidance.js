@@ -4378,6 +4378,60 @@ function finitePropulsionCmd(s,target,points){
    if(vr<200){
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
+       !s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached&&
+       periAlt>120000&&(rApo-bodies.earth[0])<1200000&&
+       (rApo-rPeri)<400000){
+     const _sun275=Array.isArray(points)?
+      points.find(b=>b?.id==='sun'&&b.p):null;
+     if(_sun275&&earth){
+      const _sd=[_sun275.p[0]-earth.p[0],_sun275.p[1]-earth.p[1],
+       _sun275.p[2]-earth.p[2]];
+      const _sl=Math.hypot(_sd[0],_sd[1],_sd[2])||1;
+      const _hx=rVec[1]*vVec[2]-rVec[2]*vVec[1],
+       _hy=rVec[2]*vVec[0]-rVec[0]*vVec[2],
+       _hz=rVec[0]*vVec[1]-rVec[1]*vVec[0];
+      const _hl=Math.hypot(_hx,_hy,_hz)||1;
+      const _ux=rVec[0]/r,_uy=rVec[1]/r,_uz=rVec[2]/r;
+      const _th=2.79,_c=Math.cos(_th),_sn=Math.sin(_th);
+
+      const _cx=(_hy*_uz-_hz*_uy)/_hl,_cy=(_hz*_ux-_hx*_uz)/_hl,
+       _cz=(_hx*_uy-_hy*_ux)/_hl;
+      const _px=_ux*_c+_cx*_sn,_py=_uy*_c+_cy*_sn,_pz=_uz*_c+_cz*_sn;
+      const _pred=(_px*_sd[0]+_py*_sd[1]+_pz*_sd[2])/_sl;
+      const _wait=prop._daylightWait275;
+      const _since=_wait?.waiting?_wait.since:(s.elapsed||0);
+      const _waited=(s.elapsed||0)-_since;
+      if(_pred<0.25&&_waited<6000){
+       prop._daylightWait275={waiting:true,since:_since,
+        predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
+       prop._returnWarning='waiting for daylight splash window '+
+        '(predicted splash Sun '+
+        Math.round(Math.asin(Math.max(-1,Math.min(1,_pred)))*180/Math.PI)+
+        ' deg, trunk attached, deorbit when sunlit)';
+       return _cmdZero();
+      }
+      prop._daylightWait275={waiting:false,since:_since,
+       predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
+     }
+    }
+
+
     if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
        !s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached){
      jettisonTrunk(s);
