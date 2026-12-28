@@ -883,7 +883,7 @@ applySeparationContinuity229b(L,st);   if(L.model)L.model.update(st); camera(T,L
  for(const id of ['pad','land']){
   const cloud=id==='pad'?L.smokeCloud:L.smokeCloudLZ;
   const domain=f[id],distance=eye.distanceTo(id==='pad'?L.padPos:L.lzPos);
-  if(cloud?.visible&&(domain?.mesh.visible||cloud.userData.state.radius*2*focal<distance*2))cloud.visible=false;
+  if(cloud?.visible&&((domain?.mesh.visible&&(domain.densitySupport?.peak||0)>48)||cloud.userData.state.radius*2*focal<distance*2))cloud.visible=false;
   if(id==='pad'&&L.deluge?.visible&&80*focal<distance*2)L.deluge.visible=false;
  }
  const status=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpuWorker)?'Worker CPU projected volume':domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';

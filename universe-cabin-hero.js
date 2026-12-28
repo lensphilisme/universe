@@ -1158,11 +1158,20 @@ function apply(T,upper){
     // instead. This preserves visibility and depth in WebGL/WebGPU, including
     // split-scale orbit, entry, launch and standalone cabin inspection.
     // Closed panes use front faces only; the original vertices are retained.
+    /* root269: alpha .075 + specular .055 scaled the pane's whole
+       shaded output to ~nothing from outside (black hole over lining).
+       root270 pixel proof (orbit crop, root268/269 served): opacity
+       .22 still read as a see-through black hole — dark cabin/seats
+       behind a near-invisible pane, dark-pixel fraction worse than
+       before. Real Dragon glazing is dark-tinted and reflective from
+       outside in daylight; the pane is FrontSide, so from inside it
+       is backface-culled and window views stay clear regardless of
+       exterior opacity. Exterior tint carries the read. */
     n=new T.MeshPhysicalMaterial({name:m.name+' clear shared spacecraft glazing',
-     color:0xa9c2d0,metalness:0,roughness:.085,ior:1.46,
-     transmission:0,transparent:true,opacity:.075,depthTest:true,depthWrite:false,
-     clearcoat:0,specularIntensity:.055,specularColor:0xffffff,
-     envMapIntensity:.45,side:T.FrontSide});
+     color:0x39586b,metalness:0,roughness:.06,ior:1.46,
+     transmission:0,transparent:true,opacity:.86,depthTest:true,depthWrite:false,
+     clearcoat:0,specularIntensity:1.0,specularColor:0xffffff,
+     envMapIntensity:.95,side:T.FrontSide});
     n.userData.spacecraftGlazing=true;
    }
    n.needsUpdate=true;cache.set(key,n);

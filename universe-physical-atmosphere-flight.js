@@ -372,8 +372,16 @@ function attach(T,group,origin,options={}){
  #include <logdepthbuf_fragment>
  vec3 d=normalize((w-center)*toKm-eyeKm);
  vec2 shell=hit(eyeKm,d,top);float a=max(0.,shell.x),b=shell.y;if(b<=a)discard;
- vec2 ground=hit(eyeKm,d,radius);bool groundRay=ground.x>a&&ground.x<b;if(groundRay)b=ground.x;
- if(groundOccluded>.5&&groundRay)discard; /* batch123 opaque Earth overwrites ground haze in launch pass; exact image */
+ vec2 ground=hit(eyeKm,d,radius);bool groundRay=ground.x>a&&ground.x<b;float shellEnd=b;if(groundRay)b=ground.x;
+ /* root266 limb gap: batch123 discarded every analytic-sphere
+  * ground ray, but the faceted tile mesh sags below the datum
+  * sphere between vertices (z2 root cell chord sag ~1.92 km),
+  * so limb pixels with no surface fragment kept the near-black
+  * atmosphere-pass background: dark segments at the horizon.
+  * Discard only rays guaranteed mesh-covered (hit a sphere
+  * shrunk past worst sag + vertex depression); gap-band rays
+  * integrate tangent haze to the true ground hit instead. */
+ if(groundOccluded>.5&&groundRay){vec2 mesh=hit(eyeKm,d,radius-2.5);if(mesh.x>a&&mesh.x<shellEnd)discard;}
  if(b<=a)discard;
  vec3 viewOD=vec3(0.);vec3 sumR=vec3(0.),sumM=vec3(0.),sumMS171=vec3(0.);
  // Polish5: same midpoint quadrature, cheaper arithmetic. ds is

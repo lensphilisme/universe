@@ -4376,6 +4376,60 @@ function finitePropulsionCmd(s,target,points){
      'Return deorbit needs ~'+Math.round(_need)+' m/s at apoapsis, available '+
      Math.round(_avail)+' m/s — burning what is aboard; physics decides.':null;}
    if(vr<200){
+    /* root275 daylight splash: a planned Crew Dragon splashdown
+     * is targeted in daylight (real recovery practice). From a
+     * stable near-circular Earth parking orbit the flown
+     * sep->drift->burn->entry->splash arc lands ~160 deg of
+     * orbital angle ahead of the separation point (calibrated
+     * headless, root275 calibrate.mjs: splash sun-dot -0.94
+     * from a sunward sep point, +0.97 from anti-sunward), so an
+     * immediate Return from the day side splashes at night —
+     * owner/root274 night-black splash, canopy and ocean
+     * invisible. Wait in orbit, trunk still attached, until the
+     * predicted splash point is sunlit (sun-dot >0.25, Sun
+     * >14 deg up), capped at 6000 sim-s (about one orbit) and
+     * only from a stable orbit that can safely wait: decaying,
+     * eccentric, kit, non-Dragon, or no-sun-data returns burn
+     * now, physics decides. Return stays commanded and the
+     * phase stays return-deorbit (fast warp honoured); the wait
+     * is named in the HUD label/warning, never a silent freeze. */
+    if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
+       !s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached&&
+       periAlt>120000&&(rApo-bodies.earth[0])<1200000&&
+       (rApo-rPeri)<400000){
+     const _sun275=Array.isArray(points)?
+      points.find(b=>b?.id==='sun'&&b.p):null;
+     if(_sun275&&earth){
+      const _sd=[_sun275.p[0]-earth.p[0],_sun275.p[1]-earth.p[1],
+       _sun275.p[2]-earth.p[2]];
+      const _sl=Math.hypot(_sd[0],_sd[1],_sd[2])||1;
+      const _hx=rVec[1]*vVec[2]-rVec[2]*vVec[1],
+       _hy=rVec[2]*vVec[0]-rVec[0]*vVec[2],
+       _hz=rVec[0]*vVec[1]-rVec[1]*vVec[0];
+      const _hl=Math.hypot(_hx,_hy,_hz)||1;
+      const _ux=rVec[0]/r,_uy=rVec[1]/r,_uz=rVec[2]/r;
+      const _th=2.79,_c=Math.cos(_th),_sn=Math.sin(_th);
+      /* Rodrigues: splash up = rHat rotated 160 deg about hHat */
+      const _cx=(_hy*_uz-_hz*_uy)/_hl,_cy=(_hz*_ux-_hx*_uz)/_hl,
+       _cz=(_hx*_uy-_hy*_ux)/_hl;
+      const _px=_ux*_c+_cx*_sn,_py=_uy*_c+_cy*_sn,_pz=_uz*_c+_cz*_sn;
+      const _pred=(_px*_sd[0]+_py*_sd[1]+_pz*_sd[2])/_sl;
+      const _wait=prop._daylightWait275;
+      const _since=_wait?.waiting?_wait.since:(s.elapsed||0);
+      const _waited=(s.elapsed||0)-_since;
+      if(_pred<0.25&&_waited<6000){
+       prop._daylightWait275={waiting:true,since:_since,
+        predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
+       prop._returnWarning='waiting for daylight splash window '+
+        '(predicted splash Sun '+
+        Math.round(Math.asin(Math.max(-1,Math.min(1,_pred)))*180/Math.PI)+
+        ' deg, trunk attached, deorbit when sunlit)';
+       return _cmdZero();
+      }
+      prop._daylightWait275={waiting:false,since:_since,
+       predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
+     }
+    }
     /* root261 real sequence: claw/trunk separation first, short
      * drift, then forward-Draco deorbit burn nose-prograde. */
     if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&

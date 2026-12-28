@@ -684,6 +684,23 @@ function ancestors98(o,fn,stats){
       return registerRecord(rec);
     }
 
+    /* root242 ownership invariant: the flown vehicle's exterior
+     * silhouette is resident structure, never disposable detail.
+     * Shell/tank/trunk/nose/heatshield/solar/radiator/leg/fin and
+     * their seams/windows/hatches must not enter the reveal
+     * governor or cold-release set; only cabin, Merlin internals
+     * and genuinely small hardware (pipe/fastener/engine detail)
+     * are LOD-managed. A budget/cold system deleting one shell
+     * panel is what made Dragon read cracked after separation. */
+    var EXTERIOR_KIND242 = { ceramic:1, ablator:1, glass:1, hatch:1,
+      seal:1, draco:1, solar:1, radiator:1, tank:1, weld:1,
+      thermal:1, fin:1, leg:1, insulation:1, structure:1 };
+    var EXTERIOR_NAME242 = /dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface|heat.?shield|trunk|tank|barrel|fuselage|skin|outer.?shell|interstage|bulkhead|solar|photovoltaic|radiator|grid.?fin|landing.?leg/i;
+    function isVehicleExterior242(o) {
+      var fin = o.userData && o.userData.v60Finish;
+      if (fin && EXTERIOR_KIND242[fin.kind]) return true;
+      return !(fin && fin.kind) && EXTERIOR_NAME242.test(o.name || '');
+    }
     /* Build the LOD sets from the launch surface L. L is the app.js
        launch object: { lunxRoot, importedPad, siteGrade, padPos }.
        Returns the number of managed meshes. Safe to call repeatedly:
@@ -743,6 +760,11 @@ function ancestors98(o,fn,stats){
         if (EFFECT_RE.test(o.name || '')) return;
         var fin = o.userData && o.userData.v60Finish;
         var inCabin = flags.cabin || flags.seat || flags.console;
+        /* root269 window black hole: V34 window assembly (pane/surround/
+           seal/inlay) lives in the cabin subtree, so cabin ancestry hid
+           it in every exterior view despite the root242 exterior
+           invariant — shell cutout over black lining. Resident exterior. */
+        if (/V34_Window_|window.*(?:glass|surround|seal|inlay)/i.test(o.name || '')) return;
         if (inCabin) {
           /* Reveal order inside the cabin: flight-display console /
              LCD screens first (the point of the screens view, never
@@ -799,7 +821,8 @@ function ancestors98(o,fn,stats){
           }
           return;
         }
-        /* Everything else in the vehicle: subpixel detail gating. */
+        if (isVehicleExterior242(o)) return;
+        /* Remaining small vehicle hardware: subpixel detail gating. */
         addRecord(o, 'detail', 0, false);
       }
       /* Flags = pathHas(o, RE, root) carried down: the root's own
@@ -1605,7 +1628,7 @@ function ancestors98(o,fn,stats){
       /* Single loop: filter+map built an intermediate record array
          plus two closures over ~4,875 records per cold scan. Same
          predicate, same order, same returned roots. */
-      coldRoots:function(now,grace=8000){if(!isFinite(now))return[];if(!(grace>=0)||!isFinite(grace))grace=8000;var out=[];for(var i=0;i<records.length;i++){var r=records[i];if(r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!(r.o.userData&&r.o.userData.rigidBatched))out.push(r.o);}return out;}, /* deep-local-100: negative grace released cold detail instantly; NaN clock/grace never released */
+      coldRoots:function(now,grace=8000){if(!isFinite(now))return[];if(!(grace>=0)||!isFinite(grace))grace=8000;var out=[];for(var i=0;i<records.length;i++){var r=records[i];if(r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!isVehicleExterior242(r.o)&&!(r.o.userData&&r.o.userData.rigidBatched))out.push(r.o);}return out;}, /* deep-local-100: negative grace released cold detail instantly; NaN clock/grace never released */
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,

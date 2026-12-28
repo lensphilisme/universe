@@ -19,8 +19,8 @@ test('shared dielectric glass preserves authored optical data',()=>{
  const map={},normalMap={},color={},m={map,normalMap,color,transparent:true,opacity:.72,transmission:.82,thickness:.042,ior:1.46,roughness:.12,metalness:.8,metalnessMap:{},specularIntensity:.24,clearcoat:.3};
  globalThis.UniverseVehicleDetail.dragonGlassFinish(m);
  assert.equal(m.map,map);assert.equal(m.normalMap,normalMap);assert.equal(m.color,color);
- assert.equal(m.transparent,true);assert.equal(m.opacity,.72);assert.equal(m.transmission,.82);assert.equal(m.thickness,.042);assert.equal(m.ior,1.46);
- assert.equal(m.metalness,0);assert.equal(m.metalnessMap,null);assert.equal(m.specularIntensity,.6);assert.equal(m.roughness,.15);assert.equal(m.envMapIntensity,.30); /*226 black windows*/
+ assert.equal(m.transparent,true);assert.equal(m.opacity,.86); /*root270 exterior tint floor, interior FrontSide-culled*/assert.equal(m.transmission,.82);assert.equal(m.thickness,.042);assert.equal(m.ior,1.46);
+ assert.equal(m.metalness,0);assert.equal(m.metalnessMap,null);assert.equal(m.specularIntensity,.6);assert.equal(m.roughness,.15);assert.equal(m.envMapIntensity,.95); /*root270 black-hole window: tinted glass reflects, authored tint kept*/
 });
 
 test('authored LUNX paint retains original artwork and avoids metallic reflections',()=>{
