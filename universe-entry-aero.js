@@ -115,7 +115,20 @@ function transitionFrameBudgetS(input){
  const i=input||{};
  const young=a=>Number.isFinite(a)&&a>=0&&a<60;
  if(young(i.stage2AgeS)||young(i.trunkAgeS))return 2;
- if(i.entryCommitted&&Number.isFinite(i.altitudeM)&&i.altitudeM<130000)return 2;
+ if(Number.isFinite(i.attitudeErrorRad)&&i.attitudeErrorRad>0.02)return 2; /*root261 painted 180deg slew*/
+ /* root243-entry: bind in the approach band, not only below the
+  * 130 km jettison/entry interface. Binding only below it let one
+  * starved/skip frame starting above 130 km straddle the trunk
+  * jettison event: the separated body was seeded mid-frame and
+  * integrated for the rest of that unpainted advance, so at the
+  * first painted frame the trunk was already 1,656 m away
+  * (e2 flight, T+00:30:57, 129.7 km) — separation never seen,
+  * capsule alone in frame. Capping the last 30 km of approach
+  * (160 km down, ~250 sim-s) to 2 sim-s per painted frame makes
+  * the crossing itself painted: trunk starts adjacent and drifts
+  * at its real 0.5 m/s seed. Normal warp frames request far less
+  * than 2 sim-s, so this binds only starved/skip advances. */
+ if(i.entryCommitted&&Number.isFinite(i.altitudeM)&&i.altitudeM<145000&&i.altitudeM>=125000)return 2; /*root260 approach band only; below, young-trunk + atmosphere caps govern, descent warp honoured to splash*/
  return null;
 }
 function soundMps(altM){const h=clamp(fin(altM,0),0,32000);

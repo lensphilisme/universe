@@ -94,8 +94,19 @@ function controlled(s,dt,points,thrust=_ZERO_THRUST,beta=350){
 
  if(!(beta>0)||!Number.isFinite(beta))beta=350;
  if(!thrust||!Number.isFinite(thrust[0])||!Number.isFinite(thrust[1])||!Number.isFinite(thrust[2]))thrust=_ZERO_THRUST;
- if(_hooks.advanceAux)_hooks.advanceAux(s,dt,points);
+
+
+
+
+
+
+
+
+
+
+
  if(_hooks.armEntry)_hooks.armEntry(s,points,_ctlFlow);
+ if(_hooks.advanceAux)_hooks.advanceAux(s,dt,points);
  {const _ab=_hooks.aeroBeta?_hooks.aeroBeta(s,atmosphericFlowInto(s.p,s.v,points,beta,_ctlFlow),dt,_ctlAero):null;if(_ab!=null)beta=_ab;}
  const old=s.p,advanced=_advancePoolInto(_controlledAdvPool,points,dt,true);_ctlImpulse[0]=0;_ctlImpulse[1]=0;_ctlImpulse[2]=0;  const rv=s.returnVehicle;
  if(s.propulsion?.attitudeJet)delete s.propulsion.attitudeJet;

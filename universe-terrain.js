@@ -496,7 +496,13 @@ function makeRing(T,cfg,group,inner,outer,centerSegments,outerSegments,map,span,
  for(let j=0;j<N-1;j++)for(let i=0;i<N-1;i++){if(i>=outerSegments&&i<outerSegments+centerSegments&&j>=outerSegments&&j<outerSegments+centerSegments)continue;
  const k=j*N+i;idx.push(k,k+N,k+1,k+1,k+N,k+1+N);}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();
- const m=new T.Mesh(g,new T.MeshStandardMaterial({map,roughness:1,metalness:0}));m.name=name;m.receiveShadow=true;group.add(m);prepare(T,cfg,group,m);setMap(T,m,map,span);return m;
+ const m=new T.Mesh(g,new T.MeshStandardMaterial({map,roughness:1,metalness:0}));m.name=name;m.receiveShadow=true;group.add(m);prepare(T,cfg,group,m);setMap(T,m,map,span);
+ /* root257: same Earth surface shader as the global tiles
+  * (aerial perspective etc.) when Simulation's continuous
+  * Earth is present; Observation never loads it, no-op there.
+  * Rings built before continuous attach are patched there. */
+ try{window.UniverseContinuousEarth?.patchEarthMaterial?.(m.material,0);}catch(_){}
+ return m;
 }
 /* Backdrop ring densities. Desktop keeps the fine rings (262k tris).
  * Pad benchmark 2026-12-14 (iPhone 12 mini, ground view): the fine

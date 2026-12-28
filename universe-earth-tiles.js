@@ -123,11 +123,22 @@ function longitudeGap(lon,west,east){
  let best=Infinity;for(let o=-2*PI;o<=2*PI;o+=2*PI){const g=Math.max(west-(lon+o),0,lon+o-east);if(g<best)best=g;}return best;
 }
 function releaseTileImage(image){if(!image)return;image.dispose?.();image.image?.close?.();}
-async function loadTilePair(dem,imagery){
+async function loadTilePair(dem,imagery,onDemFailure){
  // Both branches must settle before an abandoned image is released.
+ // root243-earth: imagery detail was hostage to the DEM service —
+ // a DEM failure discarded a successfully fetched real imagery
+ // tile and the quadtree stayed at atlas level. Each real data
+ // source now stands alone: imagery without DEM builds on the
+ // coarse measured global DEM sampler (geom fallback), DEM
+ // without imagery builds on the atlas; only both failing (or
+ // imagery absent with DEM failed) rejects into failure cooldown.
  const [d,i]=await Promise.allSettled([Promise.resolve().then(dem),Promise.resolve().then(imagery)]);
- if(d.status==='rejected'){if(i.status==='fulfilled')releaseTileImage(i.value);throw d.reason;}
- return [d.value,i.status==='fulfilled'?i.value:null];
+ const image=i.status==='fulfilled'?i.value:null;
+ if(d.status==='rejected'){
+  if(image){try{onDemFailure?.(d.reason);}catch(_){}return [null,image];}
+  throw d.reason;
+ }
+ return [d.value,image];
 }
 
 // Bounded, georeferenced near-site sampling for arbitrary Earth landings.

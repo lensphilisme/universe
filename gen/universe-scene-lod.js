@@ -688,6 +688,23 @@ function ancestors98(o,fn,stats){
 
 
 
+
+
+
+
+    var EXTERIOR_KIND242 = { ceramic:1, ablator:1, glass:1, hatch:1,
+      seal:1, draco:1, solar:1, radiator:1, tank:1, weld:1,
+      thermal:1, fin:1, leg:1, insulation:1, structure:1 };
+    var EXTERIOR_NAME242 = /dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface|heat.?shield|trunk|tank|barrel|fuselage|skin|outer.?shell|interstage|bulkhead|solar|photovoltaic|radiator|grid.?fin|landing.?leg/i;
+    function isVehicleExterior242(o) {
+      var fin = o.userData && o.userData.v60Finish;
+      if (fin && EXTERIOR_KIND242[fin.kind]) return true;
+      return !(fin && fin.kind) && EXTERIOR_NAME242.test(o.name || '');
+    }
+
+
+
+
     function classify(L) {
       if (!L || !T) return 0;
       var layer = L.siteGrade && L.siteGrade.realism ? L.siteGrade.realism.layer : null;
@@ -799,6 +816,7 @@ function ancestors98(o,fn,stats){
           }
           return;
         }
+        if (isVehicleExterior242(o)) return;
 
         addRecord(o, 'detail', 0, false);
       }
@@ -1605,7 +1623,7 @@ function ancestors98(o,fn,stats){
 
 
 
-      coldRoots:function(now,grace=8000){if(!isFinite(now))return[];if(!(grace>=0)||!isFinite(grace))grace=8000;var out=[];for(var i=0;i<records.length;i++){var r=records[i];if(r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!(r.o.userData&&r.o.userData.rigidBatched))out.push(r.o);}return out;},
+      coldRoots:function(now,grace=8000){if(!isFinite(now))return[];if(!(grace>=0)||!isFinite(grace))grace=8000;var out=[];for(var i=0;i<records.length;i++){var r=records[i];if(r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!isVehicleExterior242(r.o)&&!(r.o.userData&&r.o.userData.rigidBatched))out.push(r.o);}return out;},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,

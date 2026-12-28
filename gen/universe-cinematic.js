@@ -627,7 +627,11 @@ function endLive(renderer,scene,L){
 
 
  if('transmissionResolutionScale' in renderer)renderer.transmissionResolutionScale=1;
- scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;renderer.toneMappingExposure=st.old.exposure;
+
+
+
+ if(st.old.environment||!scene.environment){scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;}
+ renderer.toneMappingExposure=st.old.exposure;
 
  if(st.casters)for(const [o,orig] of st.casters){o.castShadow=orig.cast;o.receiveShadow=orig.receive;}
  if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.shadow.intensity=0;

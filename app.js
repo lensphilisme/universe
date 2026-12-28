@@ -1606,7 +1606,14 @@ function pumpTextureUploads(){
  while(pendingTextureUploads.length){
   var job=pendingTextureUploads[0],bytes=job.bytes??textureUploadBytes(job.texture);
   if(spent>0&&spent+bytes>budget)break;
-  if((criticalWindow||restoring||window.__anticipateLevel==='critical')&&bytes>budget){
+  /* root243-earth: essential oversize (the 4K Earth atlas/cloud deck
+   * under the ship, 42.7 MiB vs the 16 MiB constrained budget) rotated
+   * forever because constrained+launchActive is critical for the
+   * WHOLE flight — decoded atlas never assigned in orbit. Essential
+   * admits as the sole oversize job of this pump (spent>0 break
+   * above still caps the frame); non-essential oversize and the
+   * context-restore window keep the old hold. */
+  if((restoring||((criticalWindow||window.__anticipateLevel==='critical')&&!job.essential))&&bytes>budget){
    /* Held oversize must not head-of-line block smaller awaited jobs. */
    if(pendingTextureUploads.length>1&&!_rotated.has(job)){_rotated.add(job);pendingTextureUploads.push(pendingTextureUploads.shift());continue;}
    break;
@@ -5254,7 +5261,7 @@ function animateObservatoryRender(dt,prevCamPos){
 function animateLaunchHousekeeping(){
  /*188 deferred warmup release by phase (sep/handoff/coast/return/abort/cutaway)*/
  try{var _L188=lcSurf();if(_L188&&(!_L188.deferredWarmupReleased188||!_L188.cutawayWarmupReleased189)&&(_L188.deferredWarmup188?.length||!_L188.cutawayWarmupReleased189)){var _ls188=typeof launchState!=='undefined'?launchState:null;var _why188=_ls188?.sep?'sep':_ls188?.handedOff?'handoff':_ls188?.returnSnap?'return':_ls188?.snap?.escape?'abort':(_ls188&&_ls188.t>90)?'coast':((!_ls188||_ls188.t<-30)&&window.UniverseLaunchCam?.mode?.()==='cutaway'?'cutaway':null); /*log227a cutaway clone warmup (owner pending1247/first-use77) never releases into powered ascent T-30..T+90; pad-idle/coast/return release it staged*/if(_why188)releaseDeferredWarmup188(_L188,_why188);}}catch(e){}
- if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent()||(launchState&&launchState.t<0&&launchState.t>=-10) /*maxq228a terminal-count drain: bounded pump (250ms throttle+compile backoff) spreads remaining ignition programs over T-10..0 instead of first-use burst at ignition; t>=0 ascent still blocked*//*240 no warmup compiles in ascent window (liftoff burst +29 programs, stall 15.3s)*/||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000||lcSurf()?.deferredWarmupPartial219&&launchState.t>90&&S.clock.speed<=10000 /*fps219 partial-release families pump in coast*/) /* deep-local-73 warmup pauses terminal/ascent (late 75-90 window + restore + handoff settle kept) */&&((window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical')||!launchState||launchState.t<-30||launchState.t<0 /*maxq228a countdown drain exempt from pressure block, still throttled/backed-off*/) /* batch52: no sync compiles liftoff-MAXQ; 198perf pad-idle latch break: pressure at pad starved warmup forever, so programs compiled at first draw (owner p95 3152ms, programs 209@128s). One bounded pump per 2 frames before T-30 is the spread cost warmup exists for; t>=-30 protection unchanged */&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&(renderedFrames%2===0||!launchState||launchState.t<-30||performance.now()<(window.__contextRestoreUntil||0))) /*log227a pad-idle/restore pump every frame; powered flight keeps every-2nd-frame*/(function(){var _now198=performance.now();var _padIdle227=!launchState||launchState.t<-30,_restore227=_now198<(window.__contextRestoreUntil||0);if(typeof constrainedDevice==='function'&&constrainedDevice()&&_now198-(window.__warmupPumpAt198||0)<(_restore227?0:_padIdle227?50:250))return; /*log227a 250ms throttle starved warmup (20/69) so programs compiled first-use in ascent; pad-idle 50ms + restore unthrottled, runtime compile-cost backoff still bounds expensive sync compiles*/if(launchState&&launchState.t>=-10&&typeof perfState!=='undefined'&&perfState.fps<12 /*route232 fps yield extends into terminal count: at fps0.08-2.5 countdown warmup compiles (programs 228->323 in gate) starved the count itself; drain resumes at fps>=12/coast*/&&performance.now()>=(window.__contextRestoreUntil||0))return; /*fps219 warmup yields when flight fps has collapsed (owner 2.5fps): no added sync compile on a struggling frame; pad-idle t<-30 and context-restore staging unchanged, queue resumes when fps recovers*/window.__warmupPumpAt198=_now198; /*198 idle-pad: at most 1 warmup compile/250ms on constrained, never a burst stacked on pad load*/ var _w=lcSurf()?.effectWarmup;if(_restore227&&_w&&_w.report().queued>0&&_now198-(window.__contextRestoreStart227||_now198)<30000)window.__contextRestoreUntil=_now198+2000; /*log227a restore staging lasts until queue drains, cap 30s, not a fixed 4s*/ /* deep-local-157 warmup compiles the one scene state */ /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
+ if(!qaMode){if(S.flight.launchActive&&(!terminalOrAscent() /*root250: no warmup compiles in terminal count or ascent (T-30..T+90); maxq228a T-10..0 drain froze the count itself (raf gaps 1.7-9.4s, programs 76->130 at T-8). Warmup drains behind the gate and at pad idle t<-30 only; an incomplete queue resumes in coast, never in the count.*/||performance.now()<(window.__contextRestoreUntil||0)||(launchState.handedOff&&S.clock.speed<=10000)||lcSurf()?.deferredWarmupReleased188&&launchState.t>90&&S.clock.speed<=10000||lcSurf()?.deferredWarmupPartial219&&launchState.t>90&&S.clock.speed<=10000 /*fps219 partial-release families pump in coast*/) /* deep-local-73 warmup pauses terminal/ascent (late 75-90 window + restore + handoff settle kept) */&&((window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical')||!launchState||launchState.t<-30 /*root250 pressure exemption is pad-idle only, not the countdown*/) /* batch52: no sync compiles liftoff-MAXQ; 198perf pad-idle latch break: pressure at pad starved warmup forever, so programs compiled at first draw (owner p95 3152ms, programs 209@128s). One bounded pump per 2 frames before T-30 is the spread cost warmup exists for; t>=-30 protection unchanged */&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&(renderedFrames%2===0||!launchState||launchState.t<-30||performance.now()<(window.__contextRestoreUntil||0))) /*log227a pad-idle/restore pump every frame; powered flight keeps every-2nd-frame*/(function(){var _now198=performance.now();var _padIdle227=!launchState||launchState.t<-30,_restore227=_now198<(window.__contextRestoreUntil||0);if(typeof constrainedDevice==='function'&&constrainedDevice()&&_now198-(window.__warmupPumpAt198||0)<(_restore227?0:_padIdle227?50:250))return; /*log227a 250ms throttle starved warmup (20/69) so programs compiled first-use in ascent; pad-idle 50ms + restore unthrottled, runtime compile-cost backoff still bounds expensive sync compiles*/if(launchState&&launchState.t>=-10&&typeof perfState!=='undefined'&&perfState.fps<12 /*route232 fps yield extends into terminal count: at fps0.08-2.5 countdown warmup compiles (programs 228->323 in gate) starved the count itself; drain resumes at fps>=12/coast*/&&performance.now()>=(window.__contextRestoreUntil||0))return; /*fps219 warmup yields when flight fps has collapsed (owner 2.5fps): no added sync compile on a struggling frame; pad-idle t<-30 and context-restore staging unchanged, queue resumes when fps recovers*/window.__warmupPumpAt198=_now198; /*198 idle-pad: at most 1 warmup compile/250ms on constrained, never a burst stacked on pad load*/ var _w=lcSurf()?.effectWarmup;if(_restore227&&_w&&_w.report().queued>0&&_now198-(window.__contextRestoreStart227||_now198)<30000)window.__contextRestoreUntil=_now198+2000; /*log227a restore staging lasts until queue drains, cap 30s, not a fixed 4s*/ /* deep-local-157 warmup compiles the one scene state */ /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');
  /* deep-local-159 pad settle: warmup drained before ignition under
   * the one scene/camera/rig — the audit baseline. Igniting with
   * warmup incomplete leaves padSettle null (unknown, never zero). */
@@ -5283,7 +5290,15 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  displayGovernor?.raf(now);
  const paced=!qaMode&&S.flight.launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;
  if(!paced)launchFrameGate?.reset();
- else if(launchFrameGate&&!launchFrameGate.ready(renderer.getContext?.()))return;
+ /*root250 cadence architecture: fence bounds GPU submission only.
+  * Clock, physics, pose and camera advance every rAF; only the
+  * render submit waits for a fence slot. Returning here froze the
+  * countdown/spacecraft for seconds then jumped a full sim-second
+  * (rec20: pose held ~3.5 wall-s, then +100 m at T+19; presented
+  * dragon frame stale/black). Dropping fences to submit anyway
+  * backlogs the GPU queue and presentation lags further, so the
+  * queue stays bounded and the latest pose renders next slot. */
+ const fenceReady250=!paced||!launchFrameGate||launchFrameGate.ready(renderer.getContext?.());
  // The opaque startup screen owns the display while original assets
  // decode. Do not render an invisible expensive scene behind it.
  if(S.flight.launchActive&&lcSurf()?.assetLoading){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
@@ -5339,22 +5354,22 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  }
  if(S.flight.travelStep){var _ts=S.flight.travelStep;S.flight.travelStep=null;try{_ts(now);_ts.__attempts=0}catch(_tse){/* deep-local-21: bounded retry killed departure forever — 3 throws and guidance never ran again while the clock raced to T+41d, dv frozen at 29, HUD stale. Physics step must never die: log throttled, always requeue next frame (fresh dt each attempt). */_ts.__attempts=(_ts.__attempts||0)+1;if(_ts.__attempts===1||_ts.__attempts%300===0){try{window.UniverseFlightRecorder?.event('error',{where:'travel-step',attempts:_ts.__attempts,message:String(_tse&&_tse.message||_tse)},true);}catch(e){}}if(typeof S.flight.physicalTransfer!=='undefined'&&S.flight.physicalTransfer&&!S.flight.travelStep)queueTravelStep(_ts);}}
  /* deep-local-100: approach-destination route excised (gated on dead flight.active; _apprCentre always null, so the physicalTransfer branch below was always the taken one) */
- if(S.flight.physicalTransfer&&S.view.destinationView){S.frame.route='destination';hideAllLabels();hideInfoPanel();renderDestinationFrame()} /* batch53: transfer owns render, overlay state cannot fall through to launch scene and re-pose adopted capsule */ else if((S.flight.simOrbit||S.flight.travelAnim)&&S.view.destinationView&&!travelOvHidden()){S.frame.route='destination';hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(S.view.surfaceActive){S.frame.route='surface';updateSurface(dt); if(S.flight.launchActive)updateLaunch(launchDt232); updateSiteTags(); /*route232*/ hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=S.flight.launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
- else if(S.flight.launchActive){S.frame.route='launch';updateLaunch(launchDt232); /*route232*/hideAllLabels();hideInfoPanel();if(typeof isSimulationEntry==='function'&&isSimulationEntry()){if(S.view.destinationView)renderDestinationFrame();/* deep-local-34: hold last Simulation frame — observatory scene/camera never render in Simulation */}else renderer.render(scene,camera)}
+ if(S.flight.physicalTransfer&&S.view.destinationView){S.frame.route='destination';hideAllLabels();hideInfoPanel();if(fenceReady250)renderDestinationFrame()} /* batch53: transfer owns render, overlay state cannot fall through to launch scene and re-pose adopted capsule */ else if((S.flight.simOrbit||S.flight.travelAnim)&&S.view.destinationView&&!travelOvHidden()){S.frame.route='destination';hideAllLabels();hideInfoPanel();if(fenceReady250)renderDestinationFrame()} else if(S.view.surfaceActive){S.frame.route='surface';updateSurface(dt); if(S.flight.launchActive)updateLaunch(launchDt232); updateSiteTags(); /*route232*/ hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=S.flight.launchActive?lcSurf():null;if(!L?.assetLoading&&fenceReady250){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ else if(S.flight.launchActive){S.frame.route='launch';updateLaunch(launchDt232); /*route232*/hideAllLabels();hideInfoPanel();if(typeof isSimulationEntry==='function'&&isSimulationEntry()){if(S.view.destinationView&&fenceReady250)renderDestinationFrame();/* deep-local-34: hold last Simulation frame — observatory scene/camera never render in Simulation */}else if(fenceReady250)renderer.render(scene,camera)}
  else if(typeof isSimulationEntry==='function'&&isSimulationEntry()){
   /* deep-local-33 owner: no Observation view at all in Simulation.
    * Unmatched state must never fall through to observatory
    * scene/camera/labels/controls. Destination view renders;
    * otherwise hold last Simulation frame (no swap). */
   S.frame.route='sim-hold';hideAllLabels();hideInfoPanel();
-  if(S.view.destinationView){renderDestinationFrame();simHoldFrames=0;}
+  if(S.view.destinationView){if(fenceReady250)renderDestinationFrame();simHoldFrames=0;}
   else if(++simHoldFrames>=120){simHoldFrames=0; /* deep-local-71: unmatched Simulation state held forever with no render and no recovery; after 120 held frames return to the pad (Simulation home), unless pad entry/gate is already in flight */
    var _gateEl=document.getElementById('launchAssetGate'),_gateBusy=_gateEl&&(_gateEl.dataset.state==='loading'||_gateEl.dataset.state==='streaming');
    if(window.UniverseEntry?.chosen==='simulation'&&!lcPending&&!launchDirectEntry&&!_gateBusy){try{window.UniverseFlightRecorder?.event('sim-hold-recovery',{frames:120,mode:S.view.mode},true);}catch(e){}try{if(typeof enterLaunchPad==='function')enterLaunchPad();}catch(e){try{window.UniverseFlightRecorder?.event('error',{where:'sim-hold-recovery',message:String(e&&e.message||e)},true);}catch(_e){}}}}
  }
- else{S.frame.route='observatory';animateObservatoryRender(dt,prevCamPos);} /* deep-local-65 observatory render split */
- if(paced)launchFrameGate?.submitted(renderer.getContext?.());
- if(S.frame.route!=='sim-hold')simHoldFrames=0;S.frame.simHoldFrames=simHoldFrames;var _didRender=!(S.frame.route==='sim-hold'&&!S.view.destinationView);if(_didRender){renderedFrames++;if(!qaMode)sampleDeviceBenchmark(performance.now());}S.frame.renderedFrames=renderedFrames;animateLaunchHousekeeping(); /* deep-local-71 unrendered sim-hold frames do not count as rendered (staged-frame separation/benchmark honesty) */uiTick+=rawDt; if(uiTick>0.25){uiTick=0;terrainCacheSweep();if(S.flight.launchActive){if(document.body.classList.contains('launch-hud-open')){syncClockUI();measureLabelClear();} /* HUD collapsed: no hidden-DOM tick, no forced layout 4x/s in flight */}else{syncClockUI();measureLabelClear();updateTelemetry()}}
+ else{S.frame.route='observatory';if(fenceReady250)animateObservatoryRender(dt,prevCamPos);} /* deep-local-65 observatory render split */
+ if(paced&&fenceReady250)launchFrameGate?.submitted(renderer.getContext?.());
+ if(S.frame.route!=='sim-hold')simHoldFrames=0;S.frame.simHoldFrames=simHoldFrames;var _didRender=fenceReady250&&!(S.frame.route==='sim-hold'&&!S.view.destinationView);if(_didRender){renderedFrames++;if(!qaMode)sampleDeviceBenchmark(performance.now());}S.frame.renderedFrames=renderedFrames;animateLaunchHousekeeping(); /* deep-local-71 unrendered sim-hold frames do not count as rendered (staged-frame separation/benchmark honesty) */uiTick+=rawDt; if(uiTick>0.25){uiTick=0;terrainCacheSweep();if(S.flight.launchActive){if(document.body.classList.contains('launch-hud-open')){syncClockUI();measureLabelClear();} /* HUD collapsed: no hidden-DOM tick, no forced layout 4x/s in flight */}else{syncClockUI();measureLabelClear();updateTelemetry()}}
  if(window.__frameErrors){window.__frameErrors=0;if(window.__frameErrShown){window.__frameErrShown=false;var _ed=document.getElementById('err');if(_ed)_ed.style.display='none';}} /* batch237 frame recovery: consecutive-error count resets, banner clears */
  }catch(err){window.__frameErrors=(window.__frameErrors||0)+1;var _em=String(err&&err.message||err);if(window.__frameErrors===1){try{window.UniverseFlightRecorder?.event('error',{where:'frame',message:_em},true);}catch(e){}}if(window.__frameErrors===1||window.__frameErrors%60===0){var d=document.getElementById('err');if(d){d.style.display='block';d.textContent=_em;window.__frameErrShown=true;}} /* batch212 error message */if(S.flight.launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+_em);}}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -5451,7 +5466,7 @@ function launchCabinPass(name){return !!(name==='surface'&&S.flight.launchActive
 function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  selectWorldKind('surface');worldRoot.position.set(0,0,0); /* deep-local-157 one root, tangent offset zero */
  /*deep-local-180 ground ownership*/
- if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){const _tp=(launchState&&launchState.t>-2&&launchState.trackPos)?launchState.trackPos:null;const _tx=_tp?_tp.x:L9.padPos.x,_ty=_tp?_tp.y:L9.padPos.y+16,_tz=_tp?_tp.z:L9.padPos.z;surfYawT=surfYaw=Math.atan2(surfPos.x-_tx,surfPos.z-_tz);surfPitchT=surfPitch=Math.max(-0.2,Math.min(1.52,Math.atan2(_ty-worldCamera.position.y,Math.max(1,Math.hypot(_tx-surfPos.x,_tz-surfPos.z)))));worldCamera.position.x=surfPos.x;worldCamera.position.z=surfPos.z;/*181*/worldCamera.rotation.set(surfPitch,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true;/*182 ground culling/layer fail-open*/const _gm182=g9?.userData?.groundMesh;if(_gm182){_gm182.frustumCulled=false;if(_gm182.layers)_gm182.layers.mask=1;}if(L9.continuous?.atmosphere?.mesh)L9.continuous.atmosphere.mesh.layers.set(2);/*187: 184 forced every exterior opaque mesh visible+unculled every frame and bypassed batch/LOD in pad window — symptom stack for shadow fault fixed in 186. That submitted 5164 draws/1423 geometries at pad and uploaded every referenced texture (2610MiB, context lost). Chain visibility asserted once per launch; normal frustum culling + batch/LOD restored, same geometry/textures.*/if(!window.__pad187Chain){window.__pad187Chain=1;let _n187=0;const _st187=[L9.lunxRoot,L9.importedPad,L9.falcon].filter(Boolean);while(_st187.length&&_n187<25000){const _o187=_st187.pop();_n187++;if(!_o187.isMesh)_o187.visible=true;for(const _c187 of _o187.children||[])_st187.push(_c187);}window.__pad184={nodes:_n187,forcedOpaque:0,chain187:true,sky:L9.lunxSky?.visible??null,dome:surfCache.earth?.userData?.sky?.dome?.visible??null,clouds:L9.continuous?.clouds?.visible??null};}}}
+ if(S.flight.launchActive&&lcCamGround()&&!lcPadUserLook){const L9=lcSurf(),g9=surfCache.earth;if(L9?.padPos){/*root254 countdown dip: one aim point for whole count (trackPos pad-init falcon+30; fallback pad+30) — old +16 aim swapped to +30 at T-2, snapping pitch ~14m at 55m. Targets only: updateSurface dampK moves surfYaw/surfPitch, render never snaps cadence.*/const _tp=(typeof launchState!=='undefined'&&launchState&&launchState.trackPos)?launchState.trackPos:null;const _tx=_tp?_tp.x:L9.padPos.x,_ty=_tp?_tp.y:L9.padPos.y+30,_tz=_tp?_tp.z:L9.padPos.z;surfYawT=Math.atan2(surfPos.x-_tx,surfPos.z-_tz);surfPitchT=Math.max(-0.2,Math.min(1.52,Math.atan2(_ty-worldCamera.position.y,Math.max(1,Math.hypot(_tx-surfPos.x,_tz-surfPos.z)))));worldCamera.position.x=surfPos.x;worldCamera.position.z=surfPos.z;/*181*/worldCamera.rotation.set(surfPitch,surfYaw,0,'YXZ');for(const o of[g9,g9?.userData?.groundMesh,L9.lunxRoot,L9.importedPad,L9.falcon])if(o)o.visible=true;/*182 ground culling/layer fail-open*/const _gm182=g9?.userData?.groundMesh;if(_gm182){_gm182.frustumCulled=false;if(_gm182.layers)_gm182.layers.mask=1;}if(L9.continuous?.atmosphere?.mesh)L9.continuous.atmosphere.mesh.layers.set(2);/*187: 184 forced every exterior opaque mesh visible+unculled every frame and bypassed batch/LOD in pad window — symptom stack for shadow fault fixed in 186. That submitted 5164 draws/1423 geometries at pad and uploaded every referenced texture (2610MiB, context lost). Chain visibility asserted once per launch; normal frustum culling + batch/LOD restored, same geometry/textures.*/if(!window.__pad187Chain){window.__pad187Chain=1;let _n187=0;const _st187=[L9.lunxRoot,L9.importedPad,L9.falcon].filter(Boolean);while(_st187.length&&_n187<25000){const _o187=_st187.pop();_n187++;if(!_o187.isMesh)_o187.visible=true;for(const _c187 of _o187.children||[])_st187.push(_c187);}window.__pad184={nodes:_n187,forcedOpaque:0,chain187:true,sky:L9.lunxSky?.visible??null,dome:surfCache.earth?.userData?.sky?.dome?.visible??null,clouds:L9.continuous?.clouds?.visible??null};}}}
  /* deep-local-157 one Earth group, one pose(): tangent centre
   * input + altitude LOD on Earth surface, hidden on other
   * bodies' surfaces. Scene state driven by altitude/cfg. */
@@ -8322,7 +8337,7 @@ function prepareEarthCloudAtlas(){
    const response=await fetchBounded89('assets/tex/hires/earth-clouds.json');if(!response.ok)throw Error('Archived cloud atlas not yet installed');
    const meta=await response.json();
    const limit=Math.min(4096,window.UniverseRuntime?UniverseRuntime.effectiveTextureLimit({renderer}):Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192)),item=meta.images?.[limit>=8192?'8192':'4096']; /*196 cloud atlas 4K tier: 8K RGBA was 170.7 GPU + 128 CPU MiB at entry; 4K = 42.7 GPU, CPU released below*/if(!item||item.width>limit)throw Error('Device cloud texture limit');
-   const tex=await UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad)),UniverseRuntime.BASE_TEX_PRIORITY.approach,{key:'cloud-atlas:'+item.file,disposeLate:t=>t.dispose?.()}); /* deep-local-87: singleton promise = proven single-flight; late settle disposed */
+   const tex=await UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad)),UniverseRuntime.BASE_TEX_PRIORITY.essential,{key:'cloud-atlas:'+item.file,disposeLate:t=>t.dispose?.()} /*root243-earth cloud deck is the surface under the ship; approach was held all flight and prepare timed out unavailable*/); /* deep-local-87: singleton promise = proven single-flight; late settle disposed */
    if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
    tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;window.LunxAssets?.releaseOrdinary192?.(tex,'assets/tex/hires/'+item.file); /*196 decoded CPU image leaves after upload, URL restore*/
    const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){var old=mat.alphaMap;mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;if(old&&old!==tex)releaseSharedTexture(old,'globe:earth-clouds');done();},{onSettle:function(){done();}}); /* Polish32: 2K clouds dispose only when continuous Earth also releases */});}
@@ -9105,8 +9120,11 @@ function poseDestinationVehicle(view,terrainApi,targetBody,sdir){ /* deep-local-
    _poseFlow[2]=st.v[2]-_velScratch[2];flow=_poseFlow;} /* deep-local-75 scalar sub, transient velocity */
   const nose=_poseNose.set(flow[0],flow[1],flow[2]).negate();
   if(st.returnVehicle.phase==='drogue'||st.returnVehicle.phase==='main')nose.copy(up); /* deep-local-109 under canopy capsule hangs shield-down/nose-up, chutes above; anti-flow nose put mains sideways (owner screenshot) */
-  if(st.propulsion?.spacecraft==='crew-dragon'&&st.propulsion.actualThrustN>0&&st.propulsion.thrustUnit)
-   nose.fromArray(st.propulsion.thrustUnit);
+  /* root261 pose reads physics attitude state: nose prograde through
+   * trunk separation/deorbit, torque-limited slew shield-forward
+   * after burn, canopy-up later. No phase/thrust visual flip. */
+  if(Array.isArray(st.capsuleAttitude261?.noseAxisM))
+   nose.fromArray(st.capsuleAttitude261.noseAxisM);
   if(nose.lengthSq()<1e-6)nose.copy(up);nose.normalize();
   const side=_poseSide,frameUp=_poseCamSide;_chaseFrame114(transfer,nose,up,side,frameUp); /* deep-local-114 transported roll: drogue/main nose=up no longer flips side/camera */
   group.position.copy(_destOriginV);group.scale.setScalar(1) /* deep-local-155 vehicle at observer, absolute metres */;{const _bx=_poseBx.copy(side).normalize(),_by=_poseBy.copy(nose).normalize(),_bz=_poseBz.crossVectors(_bx,_by).normalize();_poseSlewBasis(group,transfer,_poseMatrix.makeBasis(_bx,_by,_bz),st.returnVehicle.bankRad,st.elapsed);} /* deep-local-37/114 transported basis + bank, slewed (return continuity) */
@@ -9156,7 +9174,9 @@ function poseDestinationVehicle(view,terrainApi,targetBody,sdir){ /* deep-local-
    if(_blend>0){const _a=Math.PI*_blend;nose.multiplyScalar(Math.cos(_a)).addScaledVector(up,Math.sin(_a)).normalize();}
   }
   const jet=transfer?.state?.propulsion;
-  if(jet?.spacecraft==='crew-dragon'&&jet.actualThrustN>0&&jet.thrustUnit)
+  if(Array.isArray(transfer?.state?.capsuleAttitude261?.noseAxisM))
+   nose.fromArray(transfer.state.capsuleAttitude261.noseAxisM); /*root261 physics axis*/
+  else if(jet?.spacecraft==='crew-dragon'&&jet.actualThrustN>0&&jet.thrustUnit)
    nose.fromArray(jet.thrustUnit).multiplyScalar(jet.jetMode==='fore'?-1:1);
   const side=_poseSide,frameUp=_poseCamSide;_chaseFrame114(transfer||S.flight.simOrbit,nose,up,side,frameUp); /* deep-local-114 transported roll through nose-up */
   const neutral=renderDestinationFrame._neutral||(renderDestinationFrame._neutral=(()=>{const n=UniversePhysics.start([0,0,0],[0,0,0]);UniversePhysics.beginEarthReturn(n);return n;})()); /* batch185 cached neutral */
@@ -10325,7 +10345,7 @@ function startPhysicalTransfer(to,opts={}){
  let last=performance.now();
  function step(now,qaBudget){
   const f=S.flight.physicalTransfer;if(!f||f!==descent)return;
-  const _rawDt=Math.max(0,(now-last)/1000),dt=Math.min(.25,_rawDt);last=now; /* deep-local-145 applied warp honest denominator */ /* deep-local-22: .1 cap at 6fps discarded 40% of warp1000 before guidance saw it */
+  const _rawDt=Math.max(0,(now-last)/1000),dt=Math.min(UniverseSpeed.get()>=10?5:.25,_rawDt); /*root260 warp credit: .25 cap discarded stall wall-time, deorbit warp1000 applied ~0.1*/last=now; /* deep-local-145 applied warp honest denominator */ /* deep-local-22: .1 cap at 6fps discarded 40% of warp1000 before guidance saw it */
   const state=f.state,requested=Math.max(0,UniverseSpeed.simDt(dt)),limitRaw=(step._ft||(step._ft=document.getElementById('flightThrust')))?.value,cruise=Number((step._fc||(step._fc=document.getElementById('flightCruise')))?.value||30000); /* batch167 cached */
   let limit=limitRaw==null||limitRaw==='' ?P.G0:Number(limitRaw);
   if(f.coasting&&!f.parking&&!f.arrived&&(state.propulsion?.fuelKg>1e-8||state.propulsion?.guidancePhase))f.coasting=false; /* top-up re-arms autopilot; batch65 dry guidance too */
@@ -10356,7 +10376,7 @@ function startPhysicalTransfer(to,opts={}){
   _route.to=f.to;_route.stop=!!f.stop;
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&gp!=='earth-entry'&&(!state.returnVehicle||_RETURN_FAST_PHASES.includes(gp))&&(gp.indexOf('return-')!==0||_RETURN_FAST_PHASES.includes(gp))); /* batch81/165 return coast fast; deep-local-41 deorbit/coast above entry interface must honour warp — owner warp10000 applied ~20, ship frozen in orbit for minutes */
-  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,300); /* deep-local-150 */if(f._nextEventSkip199&&qaBudget===undefined){const _rem199=f._nextEventSkip199.untilElapsed-state.elapsed;if(_rem199<=0||f.stop)f._nextEventSkip199=null;else budget=Math.max(budget,Math.min(_rem199,PT_FAST.budgetCap));} /* 199 NextEvent: armed skip drives this transfer at fast budget until the guidance phase changes (loop break below) or its sim-time cap; slicer still yields per frame, entry/air cap below still wins */if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(0.5,dt*60)); /*152 sep229a credited dt only: _rawDt made a longer stall buy a bigger solver jump (context-restore catch-up)*/
+  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,(state.air&&state.air.h<160000)?300:7200); /*root260 deorbit/coast above approach honours warp*/ /* deep-local-150 */if(f._nextEventSkip199&&qaBudget===undefined){const _rem199=f._nextEventSkip199.untilElapsed-state.elapsed;if(_rem199<=0||f.stop)f._nextEventSkip199=null;else budget=Math.max(budget,Math.min(_rem199,PT_FAST.budgetCap));} /* 199 NextEvent: armed skip drives this transfer at fast budget until the guidance phase changes (loop break below) or its sim-time cap; slicer still yields per frame, entry/air cap below still wins */if(qaBudget===undefined&&(f.stop&&state.returnVehicle||state.air&&state.air.id==='earth'&&state.air.h<130000))budget=Math.min(budget,Math.max(0.5,dt*60)); /*152 sep229a credited dt only: _rawDt made a longer stall buy a bigger solver jump (context-restore catch-up)*/
   /* entry223 frame sampling: young separation/entry advances at most
    * 2 sim-s per painted frame so a stuck/context-restore frame cannot
    * skip the event unseen; sim duration/rate unchanged, no slowdown. */
@@ -10366,10 +10386,15 @@ function startPhysicalTransfer(to,opts={}){
    if(_rv&&!_rv.trunkJettisoned)f._trunkJettisonElapsed=undefined;
    const _sepTrunk=(state.componentAssemblies?.separated||[]).find(b=>b.kind==='trunk'||b.kind==='service');
    const _cap223=UniverseEntryAero.transitionFrameBudgetS({
-    stage2AgeS:f.fromLaunch?lcStage2AgeS(f):null,
+    /*root248 parking coast: Dragon separation was already watched
+     * sep+30 in the launch scene before handoff (deep-local-46);
+     * re-watching young stage2 age here capped warp 100 at
+     * 0.5-2 sim-s/painted frame and coast never reached land.*/
+    stage2AgeS:f.fromLaunch&&!f.parking?lcStage2AgeS(f):null,
     trunkAgeS:_sepTrunk&&Number.isFinite(_sepTrunk.ageS)?_sepTrunk.ageS:
      (f._trunkJettisonElapsed!==undefined?state.elapsed-f._trunkJettisonElapsed:null),
     entryCommitted:gp==='earth-entry'||!!_rv,
+    attitudeErrorRad:state.capsuleAttitude261?.errorRad,
     altitudeM:state.air?.h});
    if(_cap223)budget=Math.min(budget,_cap223); /* sim-s per painted frame, duration unchanged */
    f._transitionCap223=_cap223;
@@ -10383,8 +10408,8 @@ function startPhysicalTransfer(to,opts={}){
    const _rv229=state.returnVehicle,_us229=state.propulsion?.upperStage;
    const _sepTrunk229=(state.componentAssemblies?.separated||[]).find(b=>b.kind==='trunk'||b.kind==='service');
    const _cap229=sep229FrameCapS({
-    stage2AgeS:_us229?(_us229.attached?null:lcStage2AgeS(f)):
-     (f._dragonSepElapsed!==undefined?lcStage2AgeS(f):null),
+    stage2AgeS:f.parking?null:_us229?(_us229.attached?null:lcStage2AgeS(f)):
+     (f._dragonSepElapsed!==undefined?lcStage2AgeS(f):null), /*root248 parking: see transition cap above*/
     trunkAgeS:_sepTrunk229&&Number.isFinite(_sepTrunk229.ageS)?_sepTrunk229.ageS:
      (f._trunkJettisonElapsed!==undefined?state.elapsed-f._trunkJettisonElapsed:null),
     trunkAttached:!!(_rv229&&!_rv229.trunkJettisoned),
@@ -10412,9 +10437,9 @@ function startPhysicalTransfer(to,opts={}){
    * and guidance decisions, remaining substeps next frame —
    * trajectory bit-identical, applied warp honestly lower
    * that frame. QA budget route stays synchronous/deterministic. */
-  if(f._guidanceSlicer&&state.propulsion?.guidancePhase==='departure'&&!f._slicer32){f._slicer32=true;f._guidanceSlicer=null;} /* deep-local-47 slicer budget not frozen at 8ms */ const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._nextEventSkip199?(f._skipSlicer199||(f._skipSlicer199=UniverseAnticipate.createTimeSlicer({budgetMs:250,now:()=>performance.now()}))) /* 199 armed NextEvent: guidance gets a real slice per frame or the skip crawls at render rate; still yields every frame */:(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:(state.propulsion?.guidancePhase==='departure'&&UniverseSpeed.get()>=100)?32:8 /* deep-local-22: 8ms slice starved departure at 1148MiB/9.6fps — dv froze 29 for 58s real; physics gets a real slice at warp, render already owns the rest */,now:()=>performance.now()})))):null;
+  if(f._guidanceSlicer&&state.propulsion?.guidancePhase==='departure'&&!f._slicer32){f._slicer32=true;f._guidanceSlicer=null;} /* deep-local-47 slicer budget not frozen at 8ms */ const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._nextEventSkip199?(f._skipSlicer199||(f._skipSlicer199=UniverseAnticipate.createTimeSlicer({budgetMs:250,now:()=>performance.now()}))) /* 199 armed NextEvent: guidance gets a real slice per frame or the skip crawls at render rate; still yields every frame */:(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:(((state.propulsion?.guidancePhase==='departure')||String(state.propulsion?.guidancePhase||'').indexOf('return-')===0)&&UniverseSpeed.get()>=100)?32:8 /* deep-local-22: 8ms slice starved departure at 1148MiB/9.6fps — dv froze 29 for 58s real; physics gets a real slice at warp, render already owns the rest */,now:()=>performance.now()})))):null;
   if(slicer)slicer.begin();
-  while(!f.stop&&budget>1e-8&&n++<(fast?PT_FAST.substeps:120)){
+  while(!f.stop&&budget>1e-8&&n++<(fast?PT_FAST.substeps:slicer?2400:120)){ /*root262 slicer already bounds wall time; 120 cap made entry max 6 sim-s/painted frame at ds.05, 60 at ds.5*/
    const ms=f.epoch+state.elapsed*1000,center=physicalBodyInto(f.to,ms,_stepCenter),vel=bodyVelocityInto(f.to,ms,_stepVel); /* deep-local-74 dedicated centre/vel scratches */
    if(!center)break; /* null centre: stop stepping instead of throwing in target build */
    let pts;
@@ -10466,7 +10491,8 @@ function startPhysicalTransfer(to,opts={}){
    let near=Infinity;for(const x of pts){const _ndx=x.p[0]-state.p[0],_ndy=x.p[1]-state.p[1],_ndz=x.p[2]-state.p[2];near=Math.min(near,Math.max(0,Math.sqrt(_ndx*_ndx+_ndy*_ndy+_ndz*_ndz)-x.radius));} /* deep-local-74 scalar near, same min */
    const landingPoint=state.lander?landingBody(f,pts,ms,state.p,center):null;
    const ground=landingPoint?P.landingFrameInto(state,landingPoint,_stepGround):null;
-   const flow=P.atmosphericFlowInto(state.p,state.v,pts,350,_stepFlow),waiting=state.lander?.phase==='await-window'&&state.elapsed<state.lander.departureWaitS,ds=Math.min(budget,waiting?2:fast?(_distTo(pts,'moon',state)<8e7?PT_FAST.dsNearMoon:_distTo(pts,'earth',state)<3e7?PT_FAST.dsNearEarth:PT_FAST.dsFar):near<2e7?(flow&&flow.rho>1e-10?.5:5):near<1e9?5:60 /* deep-local-109 owner desktop entry: ds0.5 exoatmospheric + 8ms slicer capped appliedWarp 60-120 at requested 86400; internal caps still bind */,fast&&_FAST_DS_PHASES.includes(state.propulsion?.guidancePhase)?10:fast&&state.propulsion?.guidancePhase==='departure'?20:Infinity /* deep-local-6 */,flow&&flow.rho>1e-8?.05:Infinity,ground?(waiting?Math.max(1e-8,state.lander.departureWaitS-state.elapsed):ground.height<1000?.05:.25):Infinity);_stepPrev[0]=state.p[0];_stepPrev[1]=state.p[1];_stepPrev[2]=state.p[2];_stepPrevV[0]=state.v[0];_stepPrevV[1]=state.v[1];_stepPrevV[2]=state.v[2];const previous=_stepPrev,previousV=_stepPrevV,previousProper=state.proper,previousDistance=state.distance; /* deep-local-74 previous scratches, consumed this substep only */
+   const flow=P.atmosphericFlowInto(state.p,state.v,pts,350,_stepFlow),waiting=state.lander?.phase==='await-window'&&state.elapsed<state.lander.departureWaitS,ds=Math.min(budget,waiting?2:fast?(_distTo(pts,'moon',state)<8e7?PT_FAST.dsNearMoon:_distTo(pts,'earth',state)<3e7?PT_FAST.dsNearEarth:PT_FAST.dsFar):near<2e7?(flow&&flow.rho>1e-10?.5:5):near<1e9?5:60 /* deep-local-109 owner desktop entry: ds0.5 exoatmospheric + 8ms slicer capped appliedWarp 60-120 at requested 86400; internal caps still bind */,fast&&_FAST_DS_PHASES.includes(state.propulsion?.guidancePhase)?10:fast&&state.propulsion?.guidancePhase==='departure'?20:Infinity /* deep-local-6 */,flow&&flow.rho>1e-8?.5:Infinity /*root262 align app ds with solver entryStepCapS 0.5s law; .05 was 10x finer than guidance/preview/lab cadence and strangled entry-to-splash warp (root260 stopped 127km)*/,ground?(waiting?Math.max(1e-8,state.lander.departureWaitS-state.elapsed):ground.height<1000?.05:.25):Infinity);_stepPrev[0]=state.p[0];_stepPrev[1]=state.p[1];_stepPrev[2]=state.p[2];_stepPrevV[0]=state.v[0];_stepPrevV[1]=state.v[1];_stepPrevV[2]=state.v[2];const previous=_stepPrev,previousV=_stepPrevV,previousProper=state.proper,previousDistance=state.distance; /* deep-local-74 previous scratches, consumed this substep only */
+   const _phase261=state.propulsion?.guidancePhase||'',_trunk261=!!state.returnVehicle?.trunkJettisoned;
    const orbit=UniverseObserver.circularInto(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed,_stepOrbit);
    const target=_stepTarget;
    target.p[0]=center[0]+orbit.p[0];target.p[1]=center[1]+orbit.p[1];
@@ -10475,6 +10501,16 @@ function startPhysicalTransfer(to,opts={}){
    target.v[2]=vel[2]+orbit.v[2];
    if(_depGuidance){P.step(state,ds,target,pts,limit,cruise);}else if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,Math.min(prop.thrustN,Number.isFinite(prop.availableThrustN)?prop.availableThrustN:prop.thrustN)*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.jetMode='aft';prop.thrustUnit=P.mul(P.unit(relative),-1);window.UniverseDraco?.sync(prop);prop.dracoAllocation=window.UniverseDraco?.allocate?.({prop,mode:prop.actualThrustN>0?'aft':'off',power:prop.actualThrustN>0?Math.min(1,prop.actualThrustN/1600):0,dt:ds,altitudeM:state.air?.h??1e9,ambientPressurePa:window.UniverseComponents?.ambient(state.air?.h??1e9).pressurePa||0,debit:false});prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=state.returnVehicle.trunkJettisoned?9500+prop.fuelKg:prop.massKg; /* deep-local-44 */d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else if(state.propulsion?.guidancePhase==='earth-entry'||state.propulsion?.guidancePhase?.startsWith('return-')){f.coasting=true;P.step(state,ds,target,pts,limit,cruise);} /* batch135 skip-out: deorbit flag is contact bookkeeping, return guidance always steps */else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.parking&&state.propulsion?.fuelKg>0&&!state.returnVehicle){P.step(state,ds,target,pts,limit,cruise);} /* deep-local-119 parking maintenance burns through guidance, never coast-decay with fuel aboard */else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
+   /* root261 painted events: warp may run until the substep where
+    * trunk separates / deorbit ends / slew begins, then this frame
+    * paints it; young-separation and attitude caps govern after. */
+   if(!_trunk261&&state.returnVehicle?.trunkJettisoned&&
+      window.__pauseOnTrunk261){window.__pauseOnTrunk261=false;
+    window.__trunkPaused261=true;S.clock.paused=true;} /*root261 QA freeze on separation frame*/
+   if(qaBudget===undefined&&budget>1e-8&&
+      ((!_trunk261&&state.returnVehicle?.trunkJettisoned)||
+       (_phase261==='return-deorbit'&&state.propulsion?.guidancePhase==='return-coast')||
+       state.capsuleAttitude261?.errorRad>0.05))break;
    if(slicer&&budget>1e-8&&slicer.shouldYield(n)){f.guidanceSliced=(f.guidanceSliced||0)+1;break;}
    if(!f.deorbit&&state.propulsion?.guidancePhase==='earth-entry'){
     if(!state.returnVehicle)P.beginEarthReturn(state,1,state.propulsion.heatShield||'leo');
@@ -10936,7 +10972,7 @@ window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startReal
  worldState:function(id,ms=S.clock.simMs){const b=UniverseObserver.body(id),p=physicalBody(id,ms);if(!b||!p)return null;return {id,epochMs:ms,positionM:p,velocityMps:bodyVelocityMpsInto(id,ms,[0,0,0]),radiusM:b.meanRadiusM,axesM:b.axesM,mu:b.mu,orientation:canonicalBodyOrientation(id,ms,_qScratch())?.toArray()||null, /* deep-local-73 retained velocity/toArray fresh; positionM above stays fresh physicalBody */positionSource:positionSource(id),terrain:GLOBAL_DEM_FILE[id]?'assets/terrain/'+GLOBAL_DEM_FILE[id]+'.json':null};},
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:S.clock.simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
- enterOrbit:enterOrbit,startObserverTransit:startObserverTransit,observationLand:observationLand,updateOrbitDistance:updateOrbitDistance,observationTeleport:observationTeleport,observationTeleportSurface:observationTeleportSurface,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,prepareDragonX:prepareDragonX,physicalTransferReport:()=>S.flight.physicalTransfer?{target:S.flight.physicalTransfer.to,requestedDestination:S.flight.physicalTransfer.requestedDestination||S.flight.physicalTransfer.to,parking:!!S.flight.physicalTransfer.parking,fromLaunch:!!S.flight.physicalTransfer.fromLaunch,guidancePhase:S.flight.physicalTransfer.state.propulsion?.guidancePhase||(S.flight.physicalTransfer.parking?'parking':null),guidanceLabel:physicalGuidanceLabel(S.flight.physicalTransfer),departureWarning:S.flight.physicalTransfer.departureWarning||null,appliedWarp:S.flight.physicalTransfer.appliedWarp||0,guidanceSliced:S.flight.physicalTransfer.guidanceSliced||0,guidanceSlicer:S.flight.physicalTransfer._guidanceSlicer?S.flight.physicalTransfer._guidanceSlicer.report():null,ephemerisCache:typeof physicalBodyCache!=='undefined'&&physicalBodyCache?physicalBodyCache.report():null,fuelKg:S.flight.physicalTransfer.state.propulsion?.fuelKg??null,usedDeltaVMps:S.flight.physicalTransfer.state.propulsion?.usedDeltaVMps??null,positionM:S.flight.physicalTransfer.state.p.slice(),velocityMps:S.flight.physicalTransfer.state.v.slice(),elapsed:S.flight.physicalTransfer.state.elapsed,coasting:S.flight.physicalTransfer.coasting,stop:S.flight.physicalTransfer.stop,deorbit:S.flight.physicalTransfer.deorbit,air:S.flight.physicalTransfer.state.air||null,returnVehicle:S.flight.physicalTransfer.state.returnVehicle||null,ephemeris:S.flight.physicalTransfer.ephemeris||null,landingPlan:S.flight.physicalTransfer.landingPlan||null,fuelPreview:S.flight.physicalTransfer.fuelPreview||null,departureAltitudeM:S.flight.physicalTransfer.departureAltitudeM,contact:S.flight.physicalTransfer.contact||null,lander:S.flight.physicalTransfer.state.lander||null,vehicle:S.flight.physicalTransfer.state.lander?(S.flight.physicalTransfer.state.lander.vehicle==='dragon-x'?'LUNX Dragon X V61 (original V60 capsule with fictional landing module)':'generic powered lander (fictional; separate from Crew Dragon)'):S.flight.physicalTransfer.state.returnVehicle?(S.flight.physicalTransfer.state.returnVehicle.kitAttached?'Dragon X attached parachute return':'original LUNX Crew Dragon V60 return'):'physical observer',altitudeM:S.view.destinationView?(S.view.destinationView.rangeKm-(S.view.destinationView.surfaceRadiusKm||UniverseRealism.BODIES[S.flight.physicalTransfer.to].radiusKm))*1000:null,demReady:!!S.flight.physicalTransfer.contactDem,visual:S.flight.physicalTransfer.visualReport||null,terrain:[...destinationCloseTerrain.values()].filter(x=>x.mesh.visible).map(x=>({spanM:x.data.span,vertices:x.data.n**2,lat:x.data.lat,lon:x.data.lon})),chase:!!S.flight.physicalTransfer.chase}:null,
+ enterOrbit:enterOrbit,startObserverTransit:startObserverTransit,observationLand:observationLand,updateOrbitDistance:updateOrbitDistance,observationTeleport:observationTeleport,observationTeleportSurface:observationTeleportSurface,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,prepareDragonX:prepareDragonX,physicalTransferReport:()=>S.flight.physicalTransfer?{target:S.flight.physicalTransfer.to,requestedDestination:S.flight.physicalTransfer.requestedDestination||S.flight.physicalTransfer.to,parking:!!S.flight.physicalTransfer.parking,fromLaunch:!!S.flight.physicalTransfer.fromLaunch,guidancePhase:S.flight.physicalTransfer.state.propulsion?.guidancePhase||(S.flight.physicalTransfer.parking?'parking':null),guidanceLabel:physicalGuidanceLabel(S.flight.physicalTransfer),departureWarning:S.flight.physicalTransfer.departureWarning||null,appliedWarp:S.flight.physicalTransfer.appliedWarp||0,guidanceSliced:S.flight.physicalTransfer.guidanceSliced||0,guidanceSlicer:S.flight.physicalTransfer._guidanceSlicer?S.flight.physicalTransfer._guidanceSlicer.report():null,ephemerisCache:typeof physicalBodyCache!=='undefined'&&physicalBodyCache?physicalBodyCache.report():null,fuelKg:S.flight.physicalTransfer.state.propulsion?.fuelKg??null,usedDeltaVMps:S.flight.physicalTransfer.state.propulsion?.usedDeltaVMps??null,positionM:S.flight.physicalTransfer.state.p.slice(),velocityMps:S.flight.physicalTransfer.state.v.slice(),elapsed:S.flight.physicalTransfer.state.elapsed,coasting:S.flight.physicalTransfer.coasting,stop:S.flight.physicalTransfer.stop,deorbit:S.flight.physicalTransfer.deorbit,air:S.flight.physicalTransfer.state.air||null,capsuleAttitude261:S.flight.physicalTransfer.state.capsuleAttitude261||null,actualThrustN:S.flight.physicalTransfer.state.propulsion?.actualThrustN||0,jetMode:S.flight.physicalTransfer.state.propulsion?.jetMode||null,returnVehicle:S.flight.physicalTransfer.state.returnVehicle||null,ephemeris:S.flight.physicalTransfer.ephemeris||null,landingPlan:S.flight.physicalTransfer.landingPlan||null,fuelPreview:S.flight.physicalTransfer.fuelPreview||null,departureAltitudeM:S.flight.physicalTransfer.departureAltitudeM,contact:S.flight.physicalTransfer.contact||null,lander:S.flight.physicalTransfer.state.lander||null,vehicle:S.flight.physicalTransfer.state.lander?(S.flight.physicalTransfer.state.lander.vehicle==='dragon-x'?'LUNX Dragon X V61 (original V60 capsule with fictional landing module)':'generic powered lander (fictional; separate from Crew Dragon)'):S.flight.physicalTransfer.state.returnVehicle?(S.flight.physicalTransfer.state.returnVehicle.kitAttached?'Dragon X attached parachute return':'original LUNX Crew Dragon V60 return'):'physical observer',altitudeM:S.view.destinationView?(S.view.destinationView.rangeKm-(S.view.destinationView.surfaceRadiusKm||UniverseRealism.BODIES[S.flight.physicalTransfer.to].radiusKm))*1000:null,demReady:!!S.flight.physicalTransfer.contactDem,visual:S.flight.physicalTransfer.visualReport||null,terrain:[...destinationCloseTerrain.values()].filter(x=>x.mesh.visible).map(x=>({spanM:x.data.span,vertices:x.data.n**2,lat:x.data.lat,lon:x.data.lon})),chase:!!S.flight.physicalTransfer.chase}:null,
  bodyPositionKm:bodyPositionKm,surfaceGravity:surfaceGravity,
  landAtCoordinates:function(id,lat,lon){return landAtPlace({id:'custom',lat,lon},id);}};
 /* trimmed */
@@ -13689,12 +13725,44 @@ function finishLaunchFirstFrame(L){
    * entry: at cap the pad reveals and the queue keeps draining at
    * pad-idle cadence. Skipped when a countdown already exists
    * (auto-launch) or in QA, so liftoff never waits behind the gate. */
+  /* root251: environment slot claimed BEFORE gate warmup/first frame.
+   * Cinematic HDR claims async whenever it loads; if that landed after
+   * gate compiles (measured T-6 s), every lit standard material
+   * recompiled ENVMAP variants in terminal count (firstUse 12-75).
+   * Orbital PMREM claims synchronously here; claim-once keeps it. */
+  try{ensureWorldScene();}catch(e){}
+  /* root252: claim can fail silently (orbital PMREM/cinematic not
+   * ready) — gate then compiled env=false variants and the async
+   * HDR claim recompiled every lit material at T-8 (measured
+   * firstUse 61-79 in race runs vs 12 claimed). Bounded wait for
+   * the claim before warmup; never traps entry. */
+  {const _envT252=performance.now();
+   while(!worldScene.environment&&performance.now()-_envT252<5000&&S.flight.launchActive&&lcSurf()===L&&!document.hidden){
+    try{ensureWorldScene();}catch(e){}
+    if(worldScene.environment)break;
+    await new Promise(function(r){var _d=false;var _f=function(){if(!_d){_d=true;r();}};requestAnimationFrame(_f);setTimeout(_f,250);});
+   }
+   try{window.UniverseFlightRecorder?.event('env-claim252',{claimed:!!worldScene.environment,ms:Math.round(performance.now()-_envT252)},true);}catch(e){}}
   try{createEffectWarmup(L);}catch(e){}
-  var _wg227=L.effectWarmup,_wgT0=performance.now(),_wgCap227=(qaMode||(typeof launchState!=='undefined'&&launchState))?0:((typeof constrainedDevice==='function'&&constrainedDevice())?12000:4000);
-  while(_wg227&&!_wg227.report().complete&&performance.now()-_wgT0<_wgCap227&&S.flight.launchActive&&lcSurf()===L&&!document.hidden){
+  /* root250 terminal families behind gate: the fixed 4 s/12 s cap
+   * revealed the pad with the terminal queue (flame/smoke/deluge/
+   * vent/heavy) still uncompiled; housekeeping then refuses to pump
+   * in terminal count, so ignition first-used them in the render
+   * frame (root249: programs 76->130 at T-8 s, fps 0.1). The gate
+   * now waits for completion while compiles make progress — each
+   * entry already has a 10 s compile timeout, so progress or a
+   * counted failure always lands; only a genuine stall (no compiled
+   * progress for the watchdog window) or the generous total cap
+   * reveals the pad incomplete, recorded capped as before. */
+  var _wg227=L.effectWarmup,_wgT0=performance.now(),_wgSkip250=(qaMode||(typeof launchState!=='undefined'&&launchState));
+  var _wgCap227=_wgSkip250?0:((typeof constrainedDevice==='function'&&constrainedDevice())?90000:45000);
+  var _wgStall250=(typeof constrainedDevice==='function'&&constrainedDevice())?15000:8000;
+  var _wgLast250=-1,_wgProgress250=_wgT0;
+  while(_wg227&&!_wg227.report().complete&&performance.now()-_wgT0<_wgCap227&&performance.now()-_wgProgress250<_wgStall250&&S.flight.launchActive&&lcSurf()===L&&!document.hidden){
    var _wr227=_wg227.report();
+   if(_wr227.compiled!==_wgLast250){_wgLast250=_wr227.compiled;_wgProgress250=performance.now();}
    try{window.UniverseLaunchProgress?.({label:'Preparing flight systems · shader warmup '+_wr227.compiled+'/'+_wr227.total,detail:'Compiling ignition and pad programs before the pad is revealed.'});}catch(e){}
-   for(var _gp228=0;_gp228<3;_gp228++)_wg227.pump(); /*maxq228a behind opaque gate only: cheap compiles drain 3/frame within same cap; expensive compiles still backoff-skip, parallel still 1 active*/
+   for(var _gp228=0;_gp228<12;_gp228++)_wg227.pump({behindGate:true}); /*root250 explicit behind-gate drain: fps219 backoff is for visible frames, not the opaque gate*/
    await new Promise(function(r){var _done240=false;var _fin240=function(){if(!_done240){_done240=true;r();}};requestAnimationFrame(_fin240);setTimeout(_fin240,250);}); /*240 hidden tab: rAF pauses on iOS, gate hung 382s; timeout race keeps gate honest*/
   }
   try{var _wf227=_wg227?_wg227.report():null;window.UniverseFlightRecorder?.event('warmup-gate227',{compiled:_wf227?_wf227.compiled:null,total:_wf227?_wf227.total:null,complete:!!(_wf227&&_wf227.complete),ms:Math.round(performance.now()-_wgT0),capped:!!(_wf227&&!_wf227.complete&&_wgCap227>0)},true);}catch(e){}
@@ -13815,8 +13883,10 @@ function createEffectWarmup(L){
    for(const o of (L.continuous?.precompileObjects?.()||[]))if(o&&o.material&&o.geometry)deferred188.push(tag219(o,'earth')); /*188 168 earth-photo deferred*/
    for(const _skyRoot of skyInstances)walk98(_skyRoot,o=>{if((o.isPoints||o.isMesh)&&o.material&&o.geometry)deferred188.push(tag219(o,'sky'));}); /*188 169 catalogue-sky deferred*/
    /*188 162 cutaway clones prepared on release, not at pad*/
+   /* root250 venting is visible through terminal count, so the vent
+    * family is terminal (gate) work, not deferred to sep/handoff. */
    for(const _fr of [L.flame,L.flame2,...Object.values(L.heavyFlames||{})])
-    if(_fr?.userData?.ventRig?.mesh)deferred188.push(tag219(_fr.userData.ventRig.mesh,'vent'));
+    if(_fr?.userData?.ventRig?.mesh)effects.push(tag219(_fr.userData.ventRig.mesh,'vent'));
    effects.sort((a,b)=>Number(/exhaust gas|nozzle flame/.test(b.name))-Number(/exhaust gas|nozzle flame/.test(a.name)));
    /*maxq228a Heavy chosen before gate: create side cores behind the gate
     * (setVehicle is what creates them) and queue every Heavy family
@@ -13910,7 +13980,7 @@ function beginLaunchAtPad(){
   * the eye inside the imported apron footprint with the tower out
   * of the portrait frame. */
  surfPos.set(L.padPos.x-0.42*55,0,L.padPos.z+0.91*55);
- surfYawT=Math.atan2(-(L.padPos.x-surfPos.x),-(L.padPos.z-surfPos.z)); surfPitchT=Math.atan2(16,55);
+ surfYawT=Math.atan2(-(L.padPos.x-surfPos.x),-(L.padPos.z-surfPos.z)); surfPitchT=Math.atan2(30,55); /*root254 same +30 aim as countdown track*/
  /*deep-local-178 snap*/
  surfYaw=surfYawT; surfPitch=surfPitchT;
  lcUserLookT=0;lcPadUserLook=false;
@@ -14197,6 +14267,24 @@ var launchClockEffective=null,clockRawDt=0;
 function sep229LaunchCapS(phase){
  return phase==='sep-coast'||phase==='ses-coast'||phase==='orbit'||phase==='dragon-coast'?0.25:0.5;
 }
+/*root248 mature-coast warp budget: sep229's 0.25 sim-s/painted-frame
+ * bound is a separation-visibility guard, but it applied forever in
+ * orbit/dragon-coast, so warp 100 advanced 0.25 sim-s per frame at
+ * any fps (0.075x wall in SwiftShader) and coast never reached land.
+ * Once the relevant separation is >=60 sim-s old, above the entry
+ * interface, with no return solver running, no separation/entry
+ * crossing is inside the slice: orbit (Dragon sep still ahead) caps
+ * 2 sim-s/frame, dragon-coast caps 12 sim-s/frame (= one full
+ * 120-step worker batch). Young separation keeps sep229 exactly.*/
+function coastWarpCap248(st){
+ const snap=st?.snap;if(!snap||st.returnMission&&!st.returnMission.done)return null;
+ if(!(snap.altitude>130000)||!Number.isFinite(snap.t))return null;
+ const evs=Array.isArray(snap.events)?snap.events:[];
+ const ageOf=type=>{let age=null;for(const e of evs)if(e&&e.type===type&&Number.isFinite(e.t))age=snap.t-e.t;return age;};
+ if(snap.phase==='dragon-coast'){const age=ageOf('dragonsep')??(Number.isFinite(st.dragonSepT)?snap.t-st.dragonSepT:null);return age!==null&&age>=60?12:null;}
+ if(snap.phase==='orbit'){const age=ageOf('seco');return age!==null&&age>=60?2:null;}
+ return null;
+}
 /*sep229a transfer-solver cap: anticipatory, not only after the event.
  * Young separation (<60 sim-s) 0.5/frame; trunk still attached and
  * entry committed below 200 km (jettison fires <130 km descending)
@@ -14208,9 +14296,22 @@ function sep229FrameCapS(i){
  const o=i||{},young=a=>Number.isFinite(a)&&a>=0&&a<60;
  if(young(o.stage2AgeS)||young(o.trunkAgeS))return 0.5;
  if(o.upperStageAttached&&o.guidancePhase==='upper-stage-tli')return 0.5;
- if(o.trunkAttached&&(o.guidancePhase==='earth-entry'||
-   (o.entryCommitted&&Number.isFinite(o.altitudeM)&&o.altitudeM<200000)))return 0.5;
- if(o.entryCommitted&&Number.isFinite(o.altitudeM)&&o.altitudeM<130000)return 0.5;
+ /*root248: trunk anticipation binds only on a return/entry
+  * trajectory. entryCommitted alone is true for the whole parking
+  * coast (returnVehicle exists from handoff), so at 197 km parking
+  * this capped warp at 0.5 sim-s/painted frame forever and coast
+  * never reached land. Parking guidance (''/null) crosses no
+  * jettison; return/earth-entry below 200 km keeps the guard,
+  * and transitionFrameBudgetS still binds the <160 km approach.*/
+ /*root260: anticipation binds only in the 160km approach band.
+  * <200km trunkAttached capped the whole deorbit burn/coast at
+  * 0.5 sim-s/painted frame (warp1000 applied ~0.1, entry never
+  * reached); entryCommitted <130km capped descent to splash the
+  * same way. Young-trunk cap above still paints separation, and
+  * the atmosphere dt*60 cap still governs entry warp.*/ 
+ if(o.trunkAttached&&Number.isFinite(o.altitudeM)&&o.altitudeM<145000&&o.altitudeM>=125000&&
+   (o.guidancePhase==='earth-entry'||String(o.guidancePhase||'').indexOf('return-')===0))return 2;
+ if(o.entryCommitted&&Number.isFinite(o.altitudeM)&&o.altitudeM<145000&&o.altitudeM>=125000)return 2;
  return null;
 }
 function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));
@@ -14222,7 +14323,9 @@ function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.
   * Dragon separates — so disconnect and drift are watched in one
   * continuous flight. User warp resumes after handoff. */
  const _ph=launchState?.snap?.phase;
+ let _coastCap248=null;
  if(!qaMode&&launchState&&!launchState.handedOff){
+  _coastCap248=coastWarpCap248(launchState);
   /* deep-local-8 owner log: warp 86400 set paused at T-5, ascent
    * crossed in sparse worker snapshots (boostback->centre-sep->
    * SECO), stale snap phase never read 'orbit' in time, camera
@@ -14239,7 +14342,10 @@ function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.
    * in one snapshot. Physics fixed step unchanged. */
   const _alt228=Number.isFinite(launchState.snap?.altitude)?launchState.snap.altitude:null;
   const _cap=_ph==='dragon-coast'?5:_ph==='orbit'?20:(typeof launchState.t==='number'&&launchState.t<0)?1:((_ph==='ascent-s1'||(_alt228!==null&&_alt228<30000))?4:((_ph==='ascent-s2'||(_alt228!==null&&_alt228<100000))?10:20));
-  requested=Math.min(requested,dt*_cap);
+  /*root248: mature coast is bounded by the worker batch slice, not
+   * the separation-watch rate/frame caps below.*/
+  if(_coastCap248)requested=Math.min(requested,_coastCap248);
+  else requested=Math.min(requested,dt*_cap);
   /*route232: at low fps dt is wall-true (<=1s); countdown/ascent-s1/s2 may
    * advance up to 1 sim-s/painted frame so sim time tracks wall time.
    * Separation-adjacent phases (sep-coast/ses-coast/orbit/dragon-coast)
@@ -14247,16 +14353,18 @@ function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.
    * <=0.25 sim-s after it occurs. At >=10fps dt<=0.1 and rate caps bind
    * first, unchanged. */
   var _fb232=((typeof launchState.t==='number'&&launchState.t<0)||_ph==='ascent-s1'||_ph==='ascent-s2'||!_ph)?Math.max(0.25,Math.min(1,dt)):0.25;
-  if(_cap<=4)requested=Math.min(requested,_fb232);
-  requested=Math.min(requested,Math.max(sep229LaunchCapS(_ph),_cap<=4?_fb232:0)); /*sep229a per-painted-frame bound, stall/warp-proof*/
+  if(!_coastCap248){
+   if(_cap<=4)requested=Math.min(requested,_fb232);
+   requested=Math.min(requested,Math.max(sep229LaunchCapS(_ph),_cap<=4?_fb232:0)); /*sep229a per-painted-frame bound, stall/warp-proof*/
+  }
   /*sep229a unsent solver backlog (checkpoint-lag submit refused
    * while not busy) must drain in painted slices, not accumulate
    * behind a running clock and land as one snapshot jump: freeze
    * clock advance until backlog <=0.6 sim-s; updateLaunch keeps
    * sending <=0.6 sim-s batches meanwhile.*/
   const _back229=Math.max(launchState.mission&&!launchState.mission.done?(launchState.acc||0):0,launchState.returnMission&&!launchState.returnMission.done?(launchState.returnAcc||0):0,launchState.mission&&!launchState.mission.done?(launchState._escAcc||0):0);
-  if(_back229>0.6)requested=0; /* done solvers' leftover acc never drains: must not freeze sep-watch/handoff clock */
- }const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
+  if(_back229>(_coastCap248||0.6))requested=0; /*root248 backlog bound = one batch slice*/ /* done solvers' leftover acc never drains: must not freeze sep-watch/handoff clock */
+ }const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,Math.max(UniverseRuntime.quality().physicsSteps,(_coastCap248||0)*10)):requested; /*root248 mature coast steps = batch slice, worker-async*/launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
 /*@/world*/
 /*@world:simulation stub="var updateLaunch=function(){};var syncImportedFoundation=function(){};window.__lcContinueArmed=true;var lcSyncContinueBtn=function(){};var lcReserveDefaultCorrection=function(){return null};var lcFuelPlanSync=function(){};var lcFuelDeclarationChanged=function(){};var lcMoonPresetIfUntouched=function(){};var lcEnsureFollowCamera=function(){};var lcSelectCamera=function(){};window.__lcSoundToggle=function(){return false};" deep-local-54 tranche 15: launch update + lc control bindings/fuel-sync/camera never ships in Observation (launchActive can no longer become true there; lc DOM absent; launchTelemetry/clock stay shared for animate) */
 /* deep-local-75 updateLaunch allocation: hoisted telemetry/DOM
@@ -14341,41 +14449,62 @@ function lcGroundAutoTrack(st){
   surfYawT=yw;surfPitchT=Math.max(-0.2,Math.min(1.52,Math.atan2(dvy,Math.max(0.01,dh))));
  }
 }
-/*240 spacecraft pose jitter (owner correction: spacecraft, not
- * cameras): mission snapshots step at 0.1 sim-s and drain in
- * variable batches at phone fps, so the vehicle mesh teleported
- * in steps every frame in every view. Display pose is a
- * critically damped spring (tau 0.09 s wall) with desired-velocity
- * feedforward toward the snapshot pose; physics/snapshot values
- * are untouched, no random motion added, condition-driven motion
- * (separation, contact) still arrives through the desired pose.
- * Large jumps (handoff/warp >500 m) snap exact. */
-var _ps240LastNow=0;
-function _poseSmooth240(obj){
+/* root253 full-flight smoothness: display pose is snapshot
+ * interpolation at a monotonic render time, never extrapolation.
+ * The root244 spring extrapolated up to 1.2 sim-s past the newest
+ * snapshot (ageSim), so under stall/batch cadence the rendered
+ * spacecraft overshot its true position by tens of metres, then
+ * ageSim reset on the next snapshot and the target dropped back:
+ * the owner-visible up/down, forward/backward motion in every
+ * phase (rec20 trace: +129.8 m then -75.7 m at T+15, vel held).
+ * Render time now only advances, is capped at the newest
+ * snapshot time minus a small lag, and the pose interpolates
+ * between the two snapshots bracketing it. No overshoot and no
+ * reversal are possible along the flown path; physics/snapshot
+ * values untouched. Large jumps (handoff/warp/reset >500 m or
+ * sim time running backward) snap exact. */
+function _poseSmooth240(obj,simT){
  if(!obj||!obj.position||!obj.quaternion)return;
  var now=performance.now();
  var ud=obj.userData||(obj.userData={});
- var s=ud._ps240;
- var dt=s&&s.now?Math.min(0.25,Math.max(1/240,(now-s.now)/1000)):1/60;
+ var s=ud._ps253;
  var desP=obj.position,desQ=obj.quaternion;
- if(!s||desP.distanceTo(s.prevDes)>500){
-  ud._ps240={pos:desP.clone(),quat:desQ.clone(),vel:new THREE.Vector3(),
-   prevDes:desP.clone(),seededVel:false,now:now};
+ var tOk=Number.isFinite(simT);
+ var last=s&&s.buf.length?s.buf[s.buf.length-1]:null;
+ if(!s||!tOk||(last&&(desP.distanceTo(last.pos)>500||simT<last.t-0.5))){
+  ud._ps253={buf:tOk?[{t:simT,pos:desP.clone(),quat:desQ.clone()}]:[],
+   renderT:tOk?simT:null,rate:1,interval:0.1,now:now,
+   refT:tOk?simT:null,refNow:now,velDes:new THREE.Vector3()};
   return;}
- var disp=_ps240Tmp.copy(desP).sub(s.prevDes);
- var velDes=_ps240Tmp2.copy(disp).divideScalar(dt);
- if(!s.seededVel){s.vel.copy(velDes);s.seededVel=true;}
- else s.vel.lerp(velDes,1-Math.exp(-dt/0.12));
- var tau=0.09,u=dt/tau,E=Math.exp(-u);
- var xPred=_ps240Tmp.copy(s.pos).addScaledVector(s.vel,dt);
- var e0=_ps240Tmp2.copy(desP).sub(xPred);
- s.pos.copy(xPred).addScaledVector(e0,1-E*(1+u));
- obj.position.copy(s.pos);
- obj.quaternion.copy(s.quat).slerp(desQ,1-Math.exp(-dt/0.09));
- s.quat.copy(obj.quaternion);
- s.prevDes.copy(desP);s.now=now;
+ var dtWall=Math.max(0,(now-s.now)/1000);s.now=now;
+ if(simT>last.t){
+  var simDt=simT-last.t;s.interval=simDt;
+  s.velDes.copy(desP).sub(last.pos).divideScalar(simDt);
+  /* sim rate over a >=1 s wall window: per-frame arrival rate is
+   * meaningless when snapshots drain in batches after a stall. */
+  if(s.refT===null||simT<s.refT){s.refT=simT;s.refNow=now;}
+  else if(now-s.refNow>=1000){
+   var r=(simT-s.refT)/((now-s.refNow)/1000);
+   if(r>=0)s.rate=s.rate+(Math.min(20000,r)-s.rate)*0.5;
+   s.refT=simT;s.refNow=now;}
+  s.buf.push({t:simT,pos:desP.clone(),quat:desQ.clone()});
+  if(s.buf.length>240)s.buf.splice(0,s.buf.length-240);
+  last=s.buf[s.buf.length-1];
+ }
+ if(s.renderT===null)s.renderT=last.t;
+ var lag=Math.max(0.15,Math.min(1.0,s.interval||0.1));
+ var goal=last.t-lag;
+ var adv=dtWall*Math.max(0,s.rate);
+ if(s.renderT<goal)adv+=(goal-s.renderT)*Math.min(1,dtWall); /* catch up, tau 1 s wall */
+ var cap=Math.max(goal,Math.min(last.t,s.renderT));
+ s.renderT=Math.min(cap,s.renderT+adv); /* monotonic, never past newest snapshot */
+ while(s.buf.length>2&&s.buf[1].t<=s.renderT)s.buf.shift();
+ var a=s.buf[0],b=s.buf[1]||a;
+ var span=b.t-a.t;
+ var alpha=span>0?Math.min(1,Math.max(0,(s.renderT-a.t)/span)):0;
+ obj.position.copy(a.pos).lerp(b.pos,alpha);
+ obj.quaternion.copy(a.quat).slerp(b.quat,alpha);
 }
-var _ps240Tmp=new THREE.Vector3(),_ps240Tmp2=new THREE.Vector3();
 if(typeof window!=='undefined')window.__poseSmooth240=_poseSmooth240;
 function updateLaunch(dt){
 
@@ -14454,10 +14583,10 @@ function updateLaunch(dt){
    if(st.mission.advance){
     const wasSkipping=st.mission.skipping||st.workerSkip;st.mission.drain(next=>{snap=next;});
     if(wasSkipping){const jump=Math.max(0,snap.t-st.t);st.t+=jump;S.clock.simMs+=jump*1000;st.workerSkip=st.mission.skipping;}
-    if(!st.mission.busy&&!st.mission.done){const n=st.mission.skipping?120:Math.min(12,Math.floor((st.acc+1e-9)/.1)) /*route232 batch <=1.2 sim-s drains wall-true low-fps backlog; sep-adjacent clock bound 0.25 keeps separation crossing narrow*/;if(n>0){const sent=st.mission.advance(n);if(!st.mission.skipping&&!wasSkipping)st.acc=Math.max(0,st.acc-sent*.1);}}
+    if(!st.mission.busy&&!st.mission.done){const n=st.mission.skipping?120:Math.min(coastWarpCap248(st)?120:12,Math.floor((st.acc+1e-9)/.1)) /*root248 mature coast drains one full worker batch; route232 1.2 sim-s bound elsewhere*/;if(n>0){const sent=st.mission.advance(n);if(!st.mission.skipping&&!wasSkipping)st.acc=Math.max(0,st.acc-sent*.1);}}
     // Synchronous recovery may complete immediately; consume it too.
     st.mission.drain(next=>{snap=next;});
-   }else{let _sync229=12;while(st.acc>=0.1&&!st.mission.done&&_sync229-->0){snap=st.mission.step(0.1);st.acc-=0.1;}} /*route232 sync path same 1.2 sim-s painted bound*/
+   }else{let _sync229=coastWarpCap248(st)?120:12;while(st.acc>=0.1&&!st.mission.done&&_sync229-->0){snap=st.mission.step(0.1);st.acc-=0.1;}} /*root248 sync fallback same slice*/
    st.snap=snap;lcSyncFlightState(st,snap); /* deep-local-154 canonical state follows every snapshot until guidance owns it */
    lcCueTick(snap,st.returnSnap||null);
    var evs=st.mission.events;
@@ -14531,14 +14660,14 @@ function updateLaunch(dt){
    if(!st.sep){
     lcScenePos(L,snap.altitude,snap.downrangeM,L.falcon.position);
     L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
-    _poseSmooth240(L.falcon); /*240 spacecraft pose continuity*/
+    _poseSmooth240(L.falcon,snap.t); /*240 spacecraft pose continuity*/
     st.trackPos.copy(L.falcon.position);st.trackPos.y+=30;
    }else{
     /* ee1b92b6: camera mode syncs track target every frame. */
     var _camMode=window.UniverseLaunchCam?.mode?.();
     if(_camMode==='booster')lcTrackS2=false;
     else if(_camMode&&_camMode!=='ground')lcTrackS2=true;
-    lcSeparatedStagePose(L,st,snap,b);_poseSmooth240(L.s1);_poseSmooth240(L.s2); /*240*/
+    lcSeparatedStagePose(L,st,snap,b);_poseSmooth240(L.s1,snap.t);_poseSmooth240(L.s2,snap.t); /*240*/
     if(!snap.escape&&b.altitude<3000)for(var _lg of L.s1.userData.legs)_lg.visible=true;
     st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position);st.trackPos.y+=lcTrackS2?12:20;
    }

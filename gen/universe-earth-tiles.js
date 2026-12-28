@@ -123,11 +123,22 @@ function longitudeGap(lon,west,east){
  let best=Infinity;for(let o=-2*PI;o<=2*PI;o+=2*PI){const g=Math.max(west-(lon+o),0,lon+o-east);if(g<best)best=g;}return best;
 }
 function releaseTileImage(image){if(!image)return;image.dispose?.();image.image?.close?.();}
-async function loadTilePair(dem,imagery){
+async function loadTilePair(dem,imagery,onDemFailure){
+
+
+
+
+
+
+
 
  const [d,i]=await Promise.allSettled([Promise.resolve().then(dem),Promise.resolve().then(imagery)]);
- if(d.status==='rejected'){if(i.status==='fulfilled')releaseTileImage(i.value);throw d.reason;}
- return [d.value,i.status==='fulfilled'?i.value:null];
+ const image=i.status==='fulfilled'?i.value:null;
+ if(d.status==='rejected'){
+  if(image){try{onDemFailure?.(d.reason);}catch(_){}return [null,image];}
+  throw d.reason;
+ }
+ return [d.value,image];
 }
 
 

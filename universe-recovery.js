@@ -63,6 +63,13 @@ function create(T,body,origin,height){
  const cloth=new T.Mesh(fabric,new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide,envMapIntensity:.35})); /* visual229c day-side: env 1 blew white gores / tinted shade navy; sun+fill own it */
  const strings=new T.LineSegments(cords,new T.LineBasicMaterial({color:0xdad4bc,opacity:.67,transparent:true,depthWrite:false}));
  cloth.name='Reefed recovery fabric';strings.name='Suspension lines';
+ /* root243-entry: canopy cloth is resident structure, not LOD
+  * detail. Untagged it entered the detail governor/cold-release
+  * set while hidden through ascent/entry, so deployment could be
+  * gated or re-uploaded at drogue/main on constrained devices.
+  * Inflation/collapse/visibility stay condition-driven in
+  * update(); this only stops the budget system owning the canopy. */
+ cloth.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true};
  cloth.visible=strings.visible=false; /*fix242 laneH: h11 orbit probe showed Suspension lines vis=true in parking orbit; recovery geometry starts hidden and only update() with a real canopy/water state may show it*/
  const objects=[cloth,strings];
  // Use the same wave field, impact ring and hydrostatic solver as the
@@ -107,6 +114,8 @@ function create(T,body,origin,height){
   cg.setIndex(idx);
   crown=new T.Mesh(cg,new T.MeshBasicMaterial({transparent:true,side:T.DoubleSide,vertexColors:true,depthWrite:false}));
   crown.material.forceSinglePass=true;crown.renderOrder=4;crown.name='Breaking water';
+  water.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true}; /* root243-entry resident splash surface */
+  crown.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true}; /* root243-entry resident */
   for(const m of [water,particles,crown])m.frustumCulled=false;
   objects.push(water,particles,crown);
  }

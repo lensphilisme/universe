@@ -1106,15 +1106,27 @@ const textures=createTextureQueue(()=>device.constrained?1:2,promotionAllowed);
 
 
 
-function createGPUFrameGate(maxInFlight=2){
+function createGPUFrameGate(maxInFlight=2,maxPendingMs=5000){
  const limit=Math.max(1,Math.min(4,Math.floor(maxInFlight)||1));
- let gl=null,fences=[],skipped=0;
- function reset(){if(gl)for(const fence of fences)try{gl.deleteSync(fence);}catch{}fences=[];gl=null;}
- return {ready(context){if(!fences.length)return true;if(context!==gl){reset();return true;}
-  try{while(fences.length){const status=gl.clientWaitSync(fences[0],0,0);if(status===gl.TIMEOUT_EXPIRED)break;try{gl.deleteSync(fences[0]);}catch{}fences.shift();}}catch{reset();return true;}
+
+
+
+
+
+
+
+
+
+ const pendingCapMs=Math.max(50,Math.min(30000,Number(maxPendingMs)||5000));
+ let gl=null,fences=[],submittedAt=[],skipped=0,dropped=0;
+ const nowMs=(v)=>Number.isFinite(v)?v:((typeof performance!=='undefined'&&performance.now)?performance.now():Date.now());
+ function reset(){if(gl)for(const fence of fences)try{gl.deleteSync(fence);}catch{}fences=[];submittedAt=[];gl=null;}
+ return {ready(context,now){if(!fences.length)return true;if(context!==gl){reset();return true;}
+  try{while(fences.length){const status=gl.clientWaitSync(fences[0],0,0);if(status===gl.TIMEOUT_EXPIRED)break;try{gl.deleteSync(fences[0]);}catch{}fences.shift();submittedAt.shift();}}catch{reset();return true;}
+  if(fences.length&&nowMs(now)-submittedAt[0]>pendingCapMs){dropped+=fences.length;reset();return true;}
   if(fences.length>=limit){skipped++;return false;}return true;},
- submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;if(context!==gl)reset();try{gl=context;const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence){fences.push(fence);gl.flush();}}catch{reset();}},
- reset,report:()=>({pending:fences.length>0,skipped})};
+ submitted(context,now){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;if(context!==gl)reset();try{gl=context;const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence){fences.push(fence);submittedAt.push(nowMs(now));gl.flush();}}catch{reset();}},
+ reset,report:()=>({pending:fences.length>0,skipped,dropped})};
 }
 
 
@@ -1185,7 +1197,7 @@ function createSharedTextureRegistry(){
 
 
  const addRef=(e,owner)=>{if(owner)e.refs.set(owner,(e.refs.get(owner)||0)+1);};
- function acquire(url,owner,load){
+ function acquire(url,owner,load,opts){
   const key=sharedTextureKey(url).slice(0,512);
 
 
@@ -1193,7 +1205,7 @@ function createSharedTextureRegistry(){
 
   if(!key)return Promise.reject(TypeError('Shared texture url required'));
   if(typeof load!=='function'&&!byUrl.has(key))return Promise.reject(TypeError('Shared texture load must be a function'));
-  let e=byUrl.get(key);
+  let e=byUrl.get(key);const joined243=!!e;
   if(e&&refsFull(e,owner))return Promise.reject(Error('Shared texture owner limit'));
   if(!e&&byUrl.size>=4096)return Promise.reject(Error('Shared texture registry full'));
   if(!e){
@@ -1204,6 +1216,7 @@ function createSharedTextureRegistry(){
    },err=>{if(byUrl.get(key)===e)byUrl.delete(key);e.refs.clear();throw err;});
   }
   addRef(e,owner);
+  if(joined243&&!e.texture&&opts&&typeof opts.onJoin==='function'){try{opts.onJoin();}catch(_){ }}
   return e.promise;
  }
  function hold(tex,owner){

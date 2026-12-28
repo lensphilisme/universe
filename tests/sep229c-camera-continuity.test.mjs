@@ -32,7 +32,7 @@ test('sep229c follow: 26 m target-redefinition step glides, never teleports', ()
   Cam.sepFollow229(s, [0, 0, 0], dt, dt, dt, 300); // seed velocity at rest
   let prev = 0, maxMove = 0, maxX = 0, firstMove = null;
   for (let i = 0; i < 180; i++) {
-    Cam.sepFollow229(s, [26, 0, 0], dt, dt, dt, 300);
+    Cam.sepFollow229(s, [26, 0, 0], dt, dt, dt, 300, i === 0 ? { redefine: true } : undefined); // root243: caller signals redefinition
     if (firstMove === null) firstMove = s.x[0] - prev;
     maxMove = Math.max(maxMove, Math.abs(s.x[0] - prev));
     maxX = Math.max(maxX, s.x[0]);
@@ -44,7 +44,7 @@ test('sep229c follow: 26 m target-redefinition step glides, never teleports', ()
   near(s.x[0], 26, 0.05, 'settled on the new target by 3 s');
 });
 
-test('sep229c follow: steady 2000 m/s flight tracks with zero lag; 30 m/s^2 lags < 3.5 m', () => {
+test('sep229c follow: steady 2000 m/s flight tracks with zero lag; 30 m/s^2 anchored, zero lag (root243)', () => {
   const dt = 1 / 60;
   const ramp = { x: [0, 0, 0], xV: [0, 0, 0], VF: [0, 0, 0], prevDes: [0, 0, 0], seededVel: false };
   for (let i = 1; i <= 300; i++)
@@ -56,7 +56,7 @@ test('sep229c follow: steady 2000 m/s flight tracks with zero lag; 30 m/s^2 lags
     Cam.sepFollow229(acc, [15 * t * t, 0, 0], dt, dt, dt, 24);
   }
   const lag = 15 * 100 - acc.x[0];
-  assert.ok(lag > 0 && lag < 3.5, `sustained-accel lag ${lag} m`);
+  assert.ok(Math.abs(lag) < 0.01, `sustained-accel lag ${lag} m (anchored: ship motion never smoothed)`);
 });
 
 test('sep229c follow: >8x warp is rigid-exact; far re-anchor reseeds exact', () => {
@@ -118,7 +118,7 @@ test('sep229c stage sep in chase: trackPos redefinition (+30 -> s2+12) does not 
   Cam.reset();
 });
 
-test('sep229c stage sep in dragon view: widens so BOTH bodies stay framed, then returns to 24 m', () => {
+test('sep229c stage sep in dragon view: widens so BOTH bodies stay framed, then returns to 17 m', () => {
   Cam.reset(); Cam.set('dragon');
   const L = makeL(), cam = makeCam();
   let maxMult = 0, framedAt1p5 = null, distAt = {};
@@ -148,9 +148,9 @@ test('sep229c stage sep in dragon view: widens so BOTH bodies stay framed, then 
   for (const [name, p] of Object.entries(framedAt1p5))
     assert.ok(Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z < 1,
       `${name} inside frame at sep+1.5 s, ndc ${p.toArray()}`);
-  near(distAt.before, 24, 0.01, 'chosen dragon distance before sep');
-  near(distAt.after, 24, 0.5, 'back to chosen dragon distance after blend');
-  assert.equal(Cam.debug().dist, 24, 'chosen dist never rewritten');
+  near(distAt.before, 17, 0.01, 'chosen dragon distance before sep');
+  near(distAt.after, 17, 0.5, 'back to chosen dragon distance after blend');
+  assert.equal(Cam.debug().dist, 17, 'chosen dist never rewritten');
   Cam.reset();
 });
 
@@ -269,7 +269,7 @@ test('sep229c forced ground->chase at separation glides from the ground pose', (
   assert.ok(glideSeen, 'glide ran');
   const jump = firstPos.distanceTo(groundPos);
   assert.ok(jump < 220, `first chase frame moved ${jump} m from ground pose (rigid ~600+ m)`);
-  near(cam.position.distanceTo(tgtOf()), 300, 20, 'settled at chosen chase distance');
+  near(cam.position.distanceTo(tgtOf()), 215, 20, 'settled at chosen chase distance');
   assert.equal(Cam.sepDebug229().glide, false, 'glide converged');
   Cam.reset();
 });
@@ -307,7 +307,7 @@ test('sep229c plain eye tap still switches exactly; drag/zoom stay immediate', (
   const L = makeL(), cam = makeCam();
   const st = { trackPos: new T.Vector3(0, 500, 0), t: 60, camNowMs: 1000 };
   Cam.apply(T, L, cam, st);
-  near(cam.position.distanceTo(st.trackPos), 170, 1e-6, 'top exact');
+  near(cam.position.distanceTo(st.trackPos), 135, 1e-6, 'top exact');
   Cam.cycle(); // bottom, a chosen switch: exact, no glide
   st.camNowMs += 16.7; st.t += 1 / 60;
   Cam.apply(T, L, cam, st);
@@ -320,7 +320,7 @@ test('sep229c plain eye tap still switches exactly; drag/zoom stay immediate', (
   Cam.zoomWheel(-693); // halve distance
   st.camNowMs += 16.7; st.t += 1 / 60;
   Cam.apply(T, L, cam, st);
-  near(cam.position.distanceTo(tgtOf()), 150, 1.0, 'zoom immediate, not damped');
+  near(cam.position.distanceTo(tgtOf()), 107.5, 1.0, 'zoom immediate, not damped');
   Cam.reset();
 });
 

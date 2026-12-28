@@ -627,7 +627,11 @@ function endLive(renderer,scene,L){
  // Materials keep their gated state (next live() reconciles); the
  // renderer-wide target scale does not leak into other scenes.
  if('transmissionResolutionScale' in renderer)renderer.transmissionResolutionScale=1;
- scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;renderer.toneMappingExposure=st.old.exposure;
+ /* root251: environment slot is claim-once/monotonic (157) — endLive
+  * must never clear a claimed environment back to null, or the next
+  * claim recompiles every lit material in terminal count. */
+ if(st.old.environment||!scene.environment){scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;}
+ renderer.toneMappingExposure=st.old.exposure;
  /* deep-local-157 shadowMap enabled/type are constant scene state, never restored/toggled */
  if(st.casters)for(const [o,orig] of st.casters){o.castShadow=orig.cast;o.receiveShadow=orig.receive;}
  if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.shadow.intensity=0;

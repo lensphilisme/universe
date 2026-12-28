@@ -63,6 +63,13 @@ function create(T,body,origin,height){
  const cloth=new T.Mesh(fabric,new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide,envMapIntensity:.35}));
  const strings=new T.LineSegments(cords,new T.LineBasicMaterial({color:0xdad4bc,opacity:.67,transparent:true,depthWrite:false}));
  cloth.name='Reefed recovery fabric';strings.name='Suspension lines';
+
+
+
+
+
+
+ cloth.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true};
  cloth.visible=strings.visible=false;
  const objects=[cloth,strings];
 
@@ -107,6 +114,8 @@ function create(T,body,origin,height){
   cg.setIndex(idx);
   crown=new T.Mesh(cg,new T.MeshBasicMaterial({transparent:true,side:T.DoubleSide,vertexColors:true,depthWrite:false}));
   crown.material.forceSinglePass=true;crown.renderOrder=4;crown.name='Breaking water';
+  water.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true};
+  crown.userData.v60Finish={kind:'structure',region:'dragon',cosmetic:true,entryResident:true};
   for(const m of [water,particles,crown])m.frustumCulled=false;
   objects.push(water,particles,crown);
  }

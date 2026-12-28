@@ -149,7 +149,7 @@
  */
 (function (root, factory) {
   'use strict';
-  var Sim = null, Components = null, Spine = null, Plumes = null, EntryAero = null; /* deep-local-159/160/161 */
+  var Sim = null, Components = null, Spine = null, Plumes = null, EntryAero = null, Physics258 = null; /* deep-local-159/160/161 */
   if (typeof module !== 'undefined' && module.exports &&
       typeof require === 'function') {
     Sim = require('./universe-sim.js');
@@ -157,18 +157,22 @@
     Spine = require('./universe-spine.js');
     Plumes = require('./universe-plumes.js');
     EntryAero = require('./universe-entry-aero.js');
+    try { require('./universe-physics.js');
+      Physics258 = globalThis.UniversePhysics || null;
+    } catch (e) { Physics258 = null; }
   } else if (root) {
     Sim = root.UniverseSim;
     Components = root.UniverseComponents;
     Spine = root.UniverseSpine;
     Plumes = root.UniversePlumes;
     EntryAero = root.UniverseEntryAero;
+    Physics258 = root.UniversePhysics || null;
   }
   if (!Sim) throw new Error('UniverseFalcon: universe-sim.js must load first');
-  var api = factory(Sim, Components, Spine, Plumes, EntryAero);
+  var api = factory(Sim, Components, Spine, Plumes, EntryAero, Physics258);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.UniverseFalcon = api;
-})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (Sim, Components, Spine, Plumes, EntryAero) {
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (Sim, Components, Spine, Plumes, EntryAero, Physics258) {
   'use strict';
 
   var EARTH = Sim.BODIES.earth;
@@ -2031,11 +2035,11 @@
      * cores, spent upper) fly ballistically to their own impact,
      * clamped on the surface — never frozen, never under Earth. */
     function integrateAbortedStack(dt,axis,includeUpper=true){
-      const fall=(veh,mass,cd)=>{if(altitudeOf(veh.pos)>0)integrate(veh,dt,thrustConfig(axis,0,300,0,dt,mass,mass,cd));
+      const fall=(veh,mass,cd,kind)=>{if(altitudeOf(veh.pos)>0)integrateSeparated258(veh,dt,mass,cd,kind,axis);
         if(altitudeOf(veh.pos)<=0){const r=norm3(veh.pos)||1;veh.pos=[veh.pos[0]/r*R_EARTH,veh.pos[1]/r*R_EARTH,veh.pos[2]/r*R_EARTH];return true;}return false;};
-      if(boosterPhase==='aborted'&&fall(booster,VEHICLE.stage1.dryMassKg+(booster.propellantKg||0),.35))boosterPhase='crashed';
-      for(const c of sideCores)if(c.phase==='aborted'&&fall(c,VEHICLE.stage1.dryMassKg+(c.propellantKg||0),.35))c.phase='crashed';
-      if(includeUpper&&spentUpper)fall(spentUpper,spentUpper.mass,.3);
+      if(boosterPhase==='aborted'&&fall(booster,VEHICLE.stage1.dryMassKg+(booster.propellantKg||0),.35,'core'))boosterPhase='crashed';
+      for(const c of sideCores)if(c.phase==='aborted'&&fall(c,VEHICLE.stage1.dryMassKg+(c.propellantKg||0),.35,'core'))c.phase='crashed';
+      if(includeUpper&&spentUpper)fall(spentUpper,spentUpper.mass,.3,'stage2');
     }
 
     function envFor(pos,vel,orientation,aoaDeg,loadG,propellantKg){
@@ -2082,6 +2086,49 @@
           environment:{altitudeM:altitudeM||0}});
       }
     }
+    /* root258 same separated-body law as trunk/service in
+     * guidance: axis + angular velocity state, live AoA CdA,
+     * load and heating from the body's own air. Drag area is
+     * CdA/cd — before, every fragment/stage dragged at the
+     * full stack reference area regardless of its beta. */
+    function seedBodyRotation258(body,kind,axis,omega){
+      body.kind258=kind;
+      body.axisM=axis?unitInto([0,0,0],axis):[0,1,0];
+      body.angularVelocityRadS=omega?omega.slice():[0,0,0];
+      body.quaternion=[0,0,0,1];body.aoaDeg=62;body.loadG=0;
+      body.cdA258=null;body.air258=null;
+      return body;
+    }
+    function stepBodyRotation258(body,dt){
+      if(!body.kind258)seedBodyRotation258(body,'debris',null,null);
+      var d=derived(body.pos,body.vel);
+      var env=envFor(body.pos,body.vel,'tumbling',62,0,0);
+      var air={h:d.altitude,rho:env.densityKgM3,speed:d.speedRel,
+        q:env.qPa,heat:env.heatWm2,relative:d.vRel.slice()};
+      var adapter={kind:body.kind258,massKg:body.massKg||body.mass||1,
+        axisM:body.axisM,angularVelocityRadS:body.angularVelocityRadS,
+        quaternion:body.quaternion,aoaDeg:body.aoaDeg,loadG:body.loadG,
+        cdA:body.cdA258,beta:body.beta,preserveBeta258:!!body.preserveBeta258};
+      var rot=Physics258&&Physics258.stepSeparatedRotation258?
+        Physics258.stepSeparatedRotation258(adapter,air,dt):
+        {aoaDeg:62,cdA:body.cdA258||10.75,loadG:0,heatWm2:env.heatWm2};
+      body.axisM=adapter.axisM;
+      body.angularVelocityRadS=adapter.angularVelocityRadS;
+      body.quaternion=adapter.quaternion;
+      body.aoaDeg=rot.aoaDeg;body.loadG=rot.loadG;
+      body.cdA258=rot.cdA;body.beta=adapter.beta;
+      body.air258=adapter.air;
+      return rot;
+    }
+    function integrateSeparated258(veh,dt,mass,cd,kind,axis){
+      if(!veh.kind258)seedBodyRotation258(veh,kind,axis||veh.vel,[0,0,0]);
+      veh.massKg=mass;
+      var rot=stepBodyRotation258(veh,dt);
+      var cfg=thrustConfig(ZERO_DIR,0,300,0,dt,mass,mass,cd);
+      cfg.referenceAreaM2=(veh.cdA258||10.75)/cd;
+      integrate(veh,dt,cfg);
+      return rot;
+    }
     function spawnDebrisFrom(assembly,pos,vel,massKg,count){
       if(!Components||debrisBodies.length>=24)return;
       var n=Math.min(count||6,24-debrisBodies.length);
@@ -2095,21 +2142,34 @@
           a.byId.fragment.temperatureK=src.temperatureK;
           a.byId.fragment.heatDoseJm2=src.heatDoseJm2;}
         var spread=2+3*i,ang=i*2.399963;
-        debrisBodies.push({assembly:a,pos:pos.slice(),
+        var fragMass=Math.max(20,massKg*frac);
+        var fragBeta=Math.max(80,Math.min(900,massKg*frac/8));
+        var frag={assembly:a,pos:pos.slice(),
           vel:[vel[0]+Math.cos(ang)*spread,vel[1]+Math.sin(ang)*spread,
             vel[2]+(i%3-1)*spread],
-          massKg:Math.max(20,massKg*frac),phase:'falling',
-          beta:Math.max(80,Math.min(900,massKg*frac/8))});
+          massKg:fragMass,phase:'falling',beta:fragBeta,
+          preserveBeta258:true,cdA258:fragMass/fragBeta};
+        seedBodyRotation258(frag,'debris',
+          [Math.cos(ang),Math.sin(ang),(i%3-1)*.5],
+          [Math.sin(ang)*.4,Math.cos(ang)*.3,(i%2?-.35:.35)]);
+        frag.cdA258=fragMass/fragBeta;
+        debrisBodies.push(frag);
       }
     }
     function stepDebrisBodies(dt){
       for(var body of debrisBodies){
         if(body.phase!=='falling')continue;
+        var rot=stepBodyRotation258(body,dt);
         if(altitudeOf(body.pos)>0){
-          integrate(body,dt,thrustConfig(ZERO_DIR,0,300,0,dt,
-            body.massKg,body.massKg,.8));
+          var cfg=thrustConfig(ZERO_DIR,0,300,0,dt,
+            body.massKg,body.massKg,.8);
+          cfg.referenceAreaM2=(body.cdA258||body.massKg/body.beta)/.8;
+          integrate(body,dt,cfg);
         }
-        var env=envFor(body.pos,body.vel,'tumbling',65,0,0);
+        var env=envFor(body.pos,body.vel,
+          rot.aoaDeg<20||rot.aoaDeg>160?'axial':'tumbling',
+          rot.aoaDeg,body.feltG||rot.loadG,0);
+        env.heatWm2=rot.heatWm2;
         Components.stepAssembly(body.assembly,env,dt);
         if(body.assembly.byId.fragment.destroyed&&env.altitudeM>3000)
           body.phase='burned';
@@ -2203,9 +2263,14 @@
             merlinInto(engScratchA,mainD.altitude,1).thrustN,311,dt,mainD.altitude,sideProp);
         }else{
           var cD=derived(core.pos,core.vel);
+          /* root258 live core AoA: body pitch vs relative-wind
+           * flight-path angle, not a fixed 35 deg. */
+          var cAlpha=Math.abs(wrapPi((core.pitch||0)-
+            Math.atan2(cD.vrRel,cD.vtRel)))/DEG;
+          if(cAlpha>90)cAlpha=180-cAlpha;
           Components.stepAssembly(a,envFor(core.pos,core.vel,
-            core.phase==='descent'||core.phase==='landingburn'?'axial':'tumbling',
-            35,core.feltG||0,core.propellantKg),dt);
+            cAlpha<20?'axial':'tumbling',
+            cAlpha,core.feltG||0,core.propellantKg),dt);
           core.propellantKg=leakPropellant(a,core.propellantKg,dt);
           stepEngineComponents(a,core.throttle||0,
             merlinInto(engScratchA,cD.altitude,1).thrustN,311,dt,cD.altitude,core.propellantKg,0,core.phase);
@@ -2255,7 +2320,14 @@
         Components.stepAssembly(assemblies.capsule,capEnv,dt);
         if(spentUpper){
           var upD=derived(spentUpper.pos,spentUpper.vel);
-          var upEnv=envFor(spentUpper.pos,spentUpper.vel,'tumbling',62,0,spentUpper.propellantKg||0);
+          if(!spentUpper.kind258)seedBodyRotation258(spentUpper,'stage2',spentUpper.vel,[0,0,0]);
+          spentUpper.massKg=spentUpper.mass;
+          var upRot=stepBodyRotation258(spentUpper,0);
+          var upEnv=envFor(spentUpper.pos,spentUpper.vel,
+            upRot.aoaDeg<20||upRot.aoaDeg>160?'axial':'tumbling',
+            upRot.aoaDeg,spentUpper.feltG||upRot.loadG,
+            spentUpper.propellantKg||0);
+          upEnv.heatWm2=upRot.heatWm2;
           if(escape&&escape.thrustN>0){
             var _escDist=Math.hypot(main.pos[0]-spentUpper.pos[0],main.pos[1]-spentUpper.pos[1],main.pos[2]-spentUpper.pos[2]);
             upEnv.heatWm2+=impingementHeat(escape.thrustN,escape.thrustN/(235*9.80665),_escDist,9.5,'superdraco-on-stage');
@@ -2872,7 +2944,7 @@
         ascentThrustDvMps += cfg.thrustN / Math.max(1, mass) * dt;
       }
       integrate(main, dt, cfg);
-      if(spentUpper)integrate(spentUpper,dt,thrustConfig(ZERO_DIR,0,300,0,dt,spentUpper.mass,spentUpper.mass,.3));
+      if(spentUpper)integrateSeparated258(spentUpper,dt,spentUpper.mass,.3,'stage2');
 
       /* Uncontrolled return to terrain: a stack that never reaches orbit
        * (manual burn cut short, a retarget the propellant cannot afford,
@@ -4740,7 +4812,7 @@
         upperStageRetained: !!opts.retainUpperStage && !dragonSeparated,
         dragonMassKg: escape?escape.capsuleMassKg-escape.spentKg:opts.dragonMassKg,
         escape:escape?{...escape}:null,
-        spentUpper:spentUpper?{position:spentUpper.pos.slice(),velocity:spentUpper.vel.slice(),massKg:spentUpper.mass,propellantKg:spentUpper.propellantKg,breakup:!!spentUpper.breakup,impacted:!!spentUpper.impacted,components:assemblies?Components.summary(assemblies.stage2):null}:null,
+        spentUpper:spentUpper?{position:spentUpper.pos.slice(),velocity:spentUpper.vel.slice(),massKg:spentUpper.mass,propellantKg:spentUpper.propellantKg,breakup:!!spentUpper.breakup,impacted:!!spentUpper.impacted,axisM:spentUpper.axisM?.slice()||null,angularVelocityRadS:spentUpper.angularVelocityRadS?.slice()||null,quaternion:spentUpper.quaternion?.slice()||null,aoaDeg:spentUpper.aoaDeg??null,loadG:spentUpper.loadG??null,cdA:spentUpper.cdA258??null,air:spentUpper.air258?{...spentUpper.air258}:null,components:assemblies?Components.summary(assemblies.stage2):null}:null,
         propellant: {
           // stage1Kg is the centre core, kept for compatibility;
           // sideKg is per side booster (sideTotalKg both together).
@@ -5071,7 +5143,12 @@
           damage:snap.components.centre?.components?.find(c=>c.id==='grid-fins')?.damage})}:null;
       snap.debris=[];for(var dbi=0;dbi<debrisBodies.length;dbi++){var b=debrisBodies[dbi];
         snap.debris.push({id:b.assembly.id,position:b.pos.slice(),velocity:b.vel.slice(),
-        massKg:b.massKg,phase:b.phase,beta:b.beta,
+        massKg:b.massKg,phase:b.phase,beta:b.beta,cdA:b.cdA258??null,
+        axisM:b.axisM?.slice()||null,
+        angularVelocityRadS:b.angularVelocityRadS?.slice()||null,
+        quaternion:b.quaternion?.slice()||null,
+        aoaDeg:b.aoaDeg??null,loadG:b.loadG??null,
+        air:b.air258?{...b.air258}:null,
         altitudeM:Math.max(0,altitudeOf(b.pos)),
         impactSpeedMps:b.impactSpeedMps||null,
         components:Components.summary(b.assembly)});}

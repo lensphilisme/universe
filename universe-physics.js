@@ -94,8 +94,19 @@ function controlled(s,dt,points,thrust=_ZERO_THRUST,beta=350){
   * as the flow. A non-finite thrust component is no thrust. */
  if(!(beta>0)||!Number.isFinite(beta))beta=350;
  if(!thrust||!Number.isFinite(thrust[0])||!Number.isFinite(thrust[1])||!Number.isFinite(thrust[2]))thrust=_ZERO_THRUST;
- if(_hooks.advanceAux)_hooks.advanceAux(s,dt,points);
+ /* root243-entry: armEntry BEFORE advanceAux. armEntry jettisons
+  * the trunk at the <130 km interface, seeding the separated body
+  * at the capsule position; advanceAux then integrates it for
+  * this same dt while the capsule integrates dt below, so the
+  * trunk starts adjacent and drifts at its real seed rate.
+  * Previous order (advanceAux, then armEntry) seeded the trunk
+  * after its advance slot: capsule moved v*dt that step, trunk
+  * did not, leaving a permanent ~1.7 km along-track offset at
+  * first painted separation frame (e2/e3 flights) — trunk never
+  * seen separating. Node repro: controlled DT=0.25 first dist
+  * 1848 m ageS 0 before, ~1 m after. */
  if(_hooks.armEntry)_hooks.armEntry(s,points,_ctlFlow);
+ if(_hooks.advanceAux)_hooks.advanceAux(s,dt,points);
  {const _ab=_hooks.aeroBeta?_hooks.aeroBeta(s,atmosphericFlowInto(s.p,s.v,points,beta,_ctlFlow),dt,_ctlAero):null;if(_ab!=null)beta=_ab;}
  const old=s.p,advanced=_advancePoolInto(_controlledAdvPool,points,dt,true);_ctlImpulse[0]=0;_ctlImpulse[1]=0;_ctlImpulse[2]=0; /* deep-local-75 pooled advanced (copy-no-v, p alias) + impulse scratch */const rv=s.returnVehicle;
  if(s.propulsion?.attitudeJet)delete s.propulsion.attitudeJet;

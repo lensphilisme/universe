@@ -1262,6 +1262,15 @@ function ancestors98(o,fn,stats){
 
 
 
+
+
+
+
+
+
+
+
+
   var SEP229 = { tau: 0.20, velTau: 0.12, velAccelCap: 120,
     minDt: 1 / 240, maxDt: 0.5, rigidRate: 8, blendS: 4.5,
     pull: 0.45, multTau: 0.35, multRate: 1.2, upRate: 3.0,
@@ -1294,10 +1303,16 @@ function ancestors98(o,fn,stats){
 
 
 
-  function sepFollow229(s, desired, dtE, dtSim, dtReal, dist) {
+
+
+
+
+
+  function sepFollow229(s, desired, dtE, dtSim, dtReal, dist, opts) {
     var i, disp = [0, 0, 0], dispLen = 0;
     for (i = 0; i < 3; i++) { disp[i] = desired[i] - s.prevDes[i]; dispLen += disp[i] * disp[i]; }
     dispLen = Math.sqrt(dispLen);
+    if (!s.eV) s.eV = [0, 0, 0];
     var rate = dtReal > 0 ? dtSim / dtReal : 0;
     if (rate > SEP229.rigidRate || dispLen > Math.max(600, 10 * (dist || 0))) {
 
@@ -1305,38 +1320,54 @@ function ancestors98(o,fn,stats){
       for (i = 0; i < 3; i++) {
         s.x[i] = desired[i];
         s.VF[i] = disp[i] / dtE; s.xV[i] = s.VF[i]; s.prevDes[i] = desired[i];
+        s.eV[i] = 0;
       }
       s.seededVel = true;
       return 0;
     }
+    var redefine = !!(opts && opts.redefine);
+
+
+
+
+
+    for (i = 0; i < 3; i++)
+      s.x[i] += redefine && s.seededVel ? s.VF[i] * dtE : disp[i];
     if (!s.seededVel) {
-      for (i = 0; i < 3; i++) { s.VF[i] = disp[i] / dtE; s.xV[i] = s.VF[i]; }
+      for (i = 0; i < 3; i++) s.VF[i] = disp[i] / dtE;
       s.seededVel = true;
-    } else {
+    } else if (!redefine) {
+
+
+
+
+
       var aV = 1 - Math.exp(-dtE / SEP229.velTau);
-      var cap = SEP229.velAccelCap * dtE;
-      for (i = 0; i < 3; i++) {
-        var dv = (disp[i] / dtE - s.VF[i]) * aV;
-        s.VF[i] += clamp(dv, -cap, cap);
-      }
+      for (i = 0; i < 3; i++) s.VF[i] += (disp[i] / dtE - s.VF[i]) * aV;
     }
+
+
+
+
+
     var u = dtE / SEP229.tau, E = Math.exp(-u);
     var move = [0, 0, 0], moveLen = 0, residLen = 0;
     for (i = 0; i < 3; i++) {
-      var xPred = s.x[i] + s.xV[i] * dtE;
-      var e0 = desired[i] - xPred, w0 = s.VF[i] - s.xV[i];
-      var e1 = E * ((1 + u) * e0 + dtE * w0);
-      var w1 = E * (-dtE / (SEP229.tau * SEP229.tau) * e0 + (1 - u) * w0);
-      move[i] = (desired[i] - e1) - xPred;
+      var e0 = desired[i] - s.x[i];
+      var e1 = E * ((1 + u) * e0 + dtE * s.eV[i]);
+      move[i] = e0 - e1;
       moveLen += move[i] * move[i]; residLen += e0 * e0;
-      s.x[i] = xPred;
-      s.xV[i] = s.VF[i] - w1;
+      s.eV[i] = E * (-dtE / (SEP229.tau * SEP229.tau) * e0 + (1 - u) * s.eV[i]);
       s.prevDes[i] = desired[i];
     }
     moveLen = Math.sqrt(moveLen);
     var moveCap = Math.max(8, dist || 0) * dtE;
     var k = moveLen > moveCap ? moveCap / moveLen : 1;
-    for (i = 0; i < 3; i++) s.x[i] += move[i] * k;
+    for (i = 0; i < 3; i++) {
+      s.x[i] += move[i] * k;
+      if (k < 1) s.eV[i] = -move[i] * k / dtE;
+      s.xV[i] = s.VF[i] - s.eV[i];
+    }
     return Math.sqrt(residLen);
   }
   var _sep229 = null;
@@ -1813,7 +1844,12 @@ function ancestors98(o,fn,stats){
         var followKey = m + '|' + ((st && st.followCore) || '');
         var followChanged = ss.seeded && ss.followKey != null &&
           ss.followKey !== followKey && ss.lastMode === m;
-        if (!sepKind && followChanged) sepKind = 'follow';
+
+
+
+
+
+        if (!sepKind && followChanged && simT != null && simT > 0) sepKind = 'follow';
         var modeChanged = ss.lastMode != null && ss.lastMode !== m;
 
 
@@ -1828,6 +1864,7 @@ function ancestors98(o,fn,stats){
           ss.prevDes[0] = desired[0]; ss.prevDes[1] = desired[1]; ss.prevDes[2] = desired[2];
           ss.xV[0] = ss.xV[1] = ss.xV[2] = 0;
           ss.VF[0] = ss.VF[1] = ss.VF[2] = 0;
+          if (ss.eV) ss.eV[0] = ss.eV[1] = ss.eV[2] = 0;
           ss.seeded = true; ss.seededVel = false;
           ss.mult = 1; ss.glide = false; ss.upSeeded = false; ss.lagM = 0;
         } else {
@@ -1847,7 +1884,11 @@ function ancestors98(o,fn,stats){
             ss.glide = Math.hypot(ss.offDisp[0], ss.offDisp[1], ss.offDisp[2]) > 1e-6;
             ss.seededVel = false;
           }
-          ss.residM = sepFollow229(ss, desired, dtE, dtSim, dtReal, v.dist);
+
+
+
+          ss.residM = sepFollow229(ss, desired, dtE, dtSim, dtReal, v.dist,
+            (sepKind && !staleSep) ? { redefine: true } : undefined);
           ss.lagM = Math.hypot(desired[0] - ss.x[0], desired[1] - ss.x[1], desired[2] - ss.x[2]);
         }
 
@@ -2113,6 +2154,8 @@ function ancestors98(o,fn,stats){
       if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console).lerp(a.seats, 0.30); }
       else if (m === 'screens') { eye.copy(a.seats).lerp(a.console, 0.18); eye.y += 0.35; look.copy(a.console); }
       else {eye.copy(a.middle);look.copy(a.console);}
+
+
 
 
 

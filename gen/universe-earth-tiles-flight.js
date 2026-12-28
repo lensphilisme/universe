@@ -309,7 +309,7 @@ function mount(T,E,group,origin,texture,globalDEM){
 
  const freezeTile=o=>{if(o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
  freezeTile(parent);
- const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0,buildQueued:0,evictedIncomplete:0,requestsShed:0,imageryDecodeZombies:0,warp:1,shedEvicted:0,residentTarget:null,cap:maxResident,committed:0,evictionPending:0,admissionHeld:null,sharedIndexBytes:0,sharedImageryUvBytes:0,nodes:0};  let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Set();const buildQueue=[];
+ const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,demFailures:0,  evicted:0,abandoned:0,requestsQueued:0,buildQueued:0,evictedIncomplete:0,requestsShed:0,imageryDecodeZombies:0,warp:1,shedEvicted:0,residentTarget:null,cap:maxResident,committed:0,evictionPending:0,admissionHeld:null,sharedIndexBytes:0,sharedImageryUvBytes:0,nodes:0};  let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Set();const buildQueue=[];
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
 
 
@@ -381,7 +381,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   if(disposed||n.mesh||n.loading||n.buildQueued||Date.now()-n.failedAt<60000||stats.loading>=(root.UniverseRuntime?.quality().tileConcurrency||4)||stats.resident+stats.loading+buildQueue.length>=maxResident)return false;
   n.loading=true;stats.loading++;const abort=new AbortController();n.abort=abort;
   const timeout=setTimeout(()=>abort.abort(),15000);
-  loadTilePair(()=>fetchDEM(n,abort.signal),()=>fetchImagery(n,abort.signal).catch(e=>{if(!abort.signal.aborted)stats.imageryFailures++;return null;})).then(([d,image])=>{
+  loadTilePair(()=>fetchDEM(n,abort.signal),()=>fetchImagery(n,abort.signal).catch(e=>{if(!abort.signal.aborted)stats.imageryFailures++;return null;}),()=>{if(!abort.signal.aborted)stats.demFailures++;}).then(([d,image])=>{
    if(abort.signal.aborted||nodes.get(n.id)!==n){releaseTileImage(image);stats.abandoned++;return;}
 
 
@@ -496,8 +496,16 @@ function mount(T,E,group,origin,texture,globalDEM){
 
  let drawnInDestination=false;
  function setDrawnInDestination(v){drawnInDestination=!!v;stats.drawnInDestination=drawnInDestination;return drawnInDestination;}
- function shedResident(target,budget){
-  if(drawnInDestination)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0,gated:'earth-destination'};
+ function shedResident(target,budget,turnover){
+
+
+
+
+
+
+
+
+  if(drawnInDestination&&!turnover)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0,gated:'earth-destination'};
   if(!mobile||!Number.isFinite(target)||stats.resident<=target)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0};
   const before=stats.resident;let left=budget==null?24:budget,evicted=0,cancelled=0;
 
@@ -546,7 +554,13 @@ function mount(T,E,group,origin,texture,globalDEM){
   try{evictionPending=root.__evictionPending?.()||0;}catch(e){}
   try{heavyHolder=(typeof root.__heavyHolder==='function'?root.__heavyHolder():root.__heavyHolderKind)||null;}catch(e){}
   const buildHeld=mobile&&(heavyHolder||evictionPending>0);
-  for(let bi=0;!buildHeld&&bi<Math.min(mobile?1:8,warpBudget(root.UniverseSpeed?.get?.()).buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();job.n.buildQueued=false;
+  const wb0=warpBudget(root.UniverseSpeed?.get?.());
+
+
+
+
+  if(wb0.warp>10&&buildQueue.length>1)buildQueue.sort((a,b)=>groundDistance(a.n,lastLat,lastLon)-groundDistance(b.n,lastLat,lastLon));
+  for(let bi=0;!buildHeld&&bi<Math.min(mobile?1:8,wb0.buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();job.n.buildQueued=false;
    if(nodes.get(job.n.id)!==job.n||job.n.mesh){releaseTileImage(job.image);stats.abandoned++;}
    else{try{geom(job.n,job.d,job.image);stats.loaded++;if(job.image)stats.imageryLoaded++;}catch(e){releaseTileImage(job.image);stats.failures++;}}}
   stats.buildQueued=buildQueue.length;stats.visible=0;stats.level=2;
@@ -573,14 +587,30 @@ function mount(T,E,group,origin,texture,globalDEM){
 
 
   const anticipateTarget=root.__anticipateAdmission?.residentTarget;
-  if(Number.isFinite(anticipateTarget))shedResident(anticipateTarget);
+  const anticipateAdmission=root.__anticipateAdmission?.tileAdmission;
+  const admissionCap0=Math.min(wb.admission,mobile?12:Infinity,Number.isFinite(anticipateAdmission)?anticipateAdmission:Infinity);
+
+
+
+
+
+  const ceiling247=Number.isFinite(anticipateTarget)?Math.min(maxResident,anticipateTarget):maxResident;
+  const reserve247=mobile&&requests.size?Math.max(1,Math.min(4,Number.isFinite(admissionCap0)?admissionCap0:4)):0;
+  stats.turnoverReserve=reserve247;
+  if(reserve247)shedResident(Math.max(0,ceiling247-reserve247),24+reserve247,true);
+  else if(Number.isFinite(anticipateTarget))shedResident(anticipateTarget);
   const pressure=tilePressure(requests.size,stats.resident,stats.loading,maxResident);
   const budget={left:pressure?Math.max(policy.disposeBudget,4):policy.disposeBudget};const _pruneSeen105=new Map();for(const n of roots)prune(n,budget,pressure,0,_pruneSeen105);
 
 
 
 
-  const sorted=[...requests].sort((a,b)=>b._reqReady-a._reqReady||a._reqGround-b._reqGround);
+
+
+
+  const sorted=[...requests].sort(wb.warp>10
+   ?(a,b)=>a._reqGround-b._reqGround||b._reqReady-a._reqReady
+   :(a,b)=>b._reqReady-a._reqReady||a._reqGround-b._reqGround);
 
 
 
@@ -588,11 +618,10 @@ function mount(T,E,group,origin,texture,globalDEM){
 
 
 
-  const anticipateAdmission=root.__anticipateAdmission?.tileAdmission;
 
 
   stats.evictionPending=evictionPending;stats.heavyHolder=heavyHolder;
-  const admissionCap=Math.min(wb.admission,mobile?12:Infinity,Number.isFinite(anticipateAdmission)?anticipateAdmission:Infinity);
+  const admissionCap=admissionCap0;
   const decision=root.UniverseAnticipate?.tileAdmissionDecision
    ?root.UniverseAnticipate.tileAdmissionDecision({resident:stats.resident,loading:stats.loading,buildQueued:buildQueue.length,cap:maxResident,residentTarget:Number.isFinite(anticipateTarget)?anticipateTarget:null,evictionPending,admissionCap,constrained:mobile,heavyHolder})
    :{admit:admissionCap,reason:'admit'};
