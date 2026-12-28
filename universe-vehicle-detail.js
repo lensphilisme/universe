@@ -392,7 +392,14 @@ function _name106(v){if(v==null)return '';try{return String(v).slice(0,4096);}ca
 // A specific mesh/material name takes priority over its assembly ancestry.
 function classify(name,material,path,part){
  const n=(_name106(name)+' '+_name106(material)).toLowerCase(),a=_name106(path).toLowerCase(); /* deep-local-104: null path threw */
- if(/astronaut|dragoncabin_interior|exhaust|flame|plume|smoke|particle|collision|helper|logo|decal|letter|(?:^|[ _])text(?:[ _]|$)|emissive|indicator|display|screen|parachute/.test(a+' '+n))return null;
+ if(/astronaut|exhaust|flame|plume|smoke|particle|collision|helper|logo|decal|letter|(?:^|[ _])text(?:[ _]|$)|emissive|indicator|display|screen|parachute/.test(a+' '+n))return null;
+ /* root268 window black hole: the window assembly lives in the cabin
+  * subtree, so the cabin null below excluded it from every finish, and
+  * a pane named just "window" fell through to hatch (colour x0.18, map
+  * stripped, env .08) — pure black disc in orbit. Glass is exterior
+  * optics wherever it sits in the tree; frames/seals keep their kinds. */
+ if(/glass|glazing|window/.test(n)&&!/frame|rim|seal|gasket|trim|hatch/.test(n))return 'glass';
+ if(/dragoncabin_interior/.test(a+' '+n))return null;
  if(/heat.?shield|pica|ablator|ablative/.test(n))return 'ablator';
  if(/thermal.?shield/.test(n))return 'thermal';
  if(/m1d.?vac.?nozzle/.test(n))return 'vacuum';
@@ -414,7 +421,7 @@ function classify(name,material,path,part){
  if(/grid.?fin/.test(n))return 'fin';
  if(/landing.?leg|leg.*(?:shell|foot|strut|panel)/.test(n))return 'leg';
  if(/draco/.test(n))return 'draco';
- if(/window|hatch|nose.?cone|docking.?ring/.test(n)&&part==='dragon')return 'hatch';
+ if(/hatch|nose.?cone|docking.?ring/.test(n)&&part==='dragon')return 'hatch'; /*root268 window is glass above, never hatch-black*/
  if(/turbopump|injector|engine|merlin|octaweb|chamber|gimbal/.test(n))return 'engine';
  if(/ceramic|capsule|dragon.*(?:skin|shell)|tile/.test(n)&&part==='dragon')return 'ceramic';
  if(/tank|barrel|fuselage|skin|outer.?shell|painted|body/.test(n))return part==='dragon'?'ceramic':'tank';
@@ -1100,33 +1107,133 @@ function dragonPaintFinish(m){
 function dragonGlassFinish(m){
  m.metalness=0;m.metalnessMap=null;
  m.roughness=Math.max(.15,Math.min(.28,Number.isFinite(m.roughness)?m.roughness:.18));
- m.envMapIntensity=.30; /*226 black windows, env .75 washed them grey*/
- if(m.color?.multiplyScalar)m.color.multiplyScalar(.45); /*226*/
+ m.envMapIntensity=.95; /*root270 exterior tint reflects sky/Earth; .50 still black hole in orbit crop*/
+ if(m.transparent)m.opacity=Math.max(Number.isFinite(m.opacity)?m.opacity:0,.86); /*root270 pane tint carries exterior read; FrontSide keeps interior view clear*/
  if(m.normalMap)m.normalScale?.setScalar(.03); /*226 no cracked stipple on panes*/
  if('ior'in m)m.ior=Math.max(1.40,Math.min(1.60,Number.isFinite(m.ior)?m.ior:1.46));
  if('clearcoat'in m)m.clearcoat=0;
  if('specularIntensity'in m)m.specularIntensity=.6; /*226*/
  return m;
 }
+
+/* root272 shell/hatch/window alignment: inventory (root271) proved the
+ * authored V34 cabin window+hatch assembly sits on the opposite side of
+ * the capsule axis from the shell/side-hatch cutout the camera sees
+ * (pane centres z=-35.06 vs capsule axis z=-34, camera/front z>-34;
+ * shell opening showed seats, no pane). Material values cannot fix a
+ * pane that is behind the shell. Rotate the whole authored assembly
+ * (surround/inlay/seal/glass/fasteners + hatch trim/light ring) 180
+ * degrees about the capsule axis derived from the exterior section
+ * frame, so glazing seats flush in the shell cutout. Geometry,
+ * materials and the owner gradient are untouched; guard makes it
+ * idempotent across apply() calls and clones. */
+function alignShellHatchWindow272(T,upper,section){
+ if(!T||!upper||!section?.frame||!section?.center)return {aligned:0,reason:'no-section'};
+ updateWorldMatrix98(upper,true,true);
+ const axisPoint=section.center.clone().applyMatrix4(section.frame);
+ const axisDir=new T.Vector3(0,1,0).transformDirection(section.frame).normalize();
+ const rot=new T.Matrix4().makeRotationAxis(axisDir,Math.PI);
+ const toAxis=new T.Matrix4().makeTranslation(-axisPoint.x,-axisPoint.y,-axisPoint.z);
+ const fromAxis=new T.Matrix4().makeTranslation(axisPoint.x,axisPoint.y,axisPoint.z);
+ const world=fromAxis.multiply(rot).multiply(toAxis);
+ let aligned=0;const names=[];
+ walk98(upper,o=>{
+  if(!o.isMesh||!/^V34_(?:Window_|window_|hatch_)/.test(o.name||''))return;
+  if(o.userData?.shellHatchWindowAligned272)return;
+  const parentWorld=o.parent?o.parent.matrixWorld.clone():new T.Matrix4();
+  const local=parentWorld.invert().multiply(world).multiply(o.matrixWorld);
+  local.decompose(o.position,o.quaternion,o.scale);
+  o.userData.shellHatchWindowAligned272=true;
+  o.updateMatrix();o.updateMatrixWorld(true);
+  aligned++;if(names.length<8)names.push(o.name);
+ });
+ return {aligned,names,axisPoint:axisPoint.toArray(),axisDir:axisDir.toArray()};
+}
+
+
+/* root272 shell cutout: after alignment the pane centres project onto
+ * solid gradient shell (pad ray grid: pane first hit px620-640/py390,
+ * pixels there are shell) — the authored shell has painted windows, no
+ * cutout. Discard shell/lining fragments inside the pane ellipse in
+ * section frame so the real glazing/surround seats in the shell.
+ * Ellipse is smaller than the surround, so the frame covers the edge;
+ * gradient elsewhere untouched. */
+function shellWindowCut272(T,m,matrix,centers){
+ if(!m||!matrix||!centers?.length||m.userData?.shellWindowCut272)return false;
+ m.userData={...(m.userData||{}),shellWindowCut272:true};
+ const old=m.onBeforeCompile;
+ m.onBeforeCompile=function(shader,renderer){
+  if(old)old.call(this,shader,renderer);
+  shader.uniforms.winCutMatrix272={value:matrix};
+  shader.uniforms.winCutCenters272={value:[centers[0],centers[1]||centers[0]]};
+  shader.vertexShader='varying vec3 vWinCut272;\nuniform mat4 winCutMatrix272;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWinCut272=(winCutMatrix272*vec4(position,1.0)).xyz;');
+  shader.fragmentShader='varying vec3 vWinCut272;\nuniform vec3 winCutCenters272[2];\n'+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nfor(int i=0;i<2;i++){vec3 d=vWinCut272-winCutCenters272[i];float e=(d.x*d.x)/0.16+(d.y*d.y)/0.1024;if(e<1.0&&d.z>-0.35)discard;}');
+ };
+ m.customProgramCacheKey=()=>'shell-window-cut272';
+ m.needsUpdate=true;return true;
+}
+
+/* root273 closed side-hatch panel: ray grid at pad proved the black
+ * hatch recess (px~635-685,py~415-470) is painted into the authored
+ * shell texture (first hit Dragon_outer_surface_A_panel_03_1, section
+ * x15.0-15.8/y66.3-67.7/z>0.5); hiding cabin interior, showing V34
+ * trim, or painting V36 liner red left it unchanged. Real Crew Dragon
+ * flies with the side hatch closed flush. Fill that section-frame
+ * rect on shell/lining with the owner gradient at that height plus a
+ * dark seam, so orbit/entry show a closed hatch, not an open recess
+ * with seat shapes. Gradient elsewhere untouched. */
+function hatchPanel273(T,m,matrix,discardOnly=false){
+ if(!m||!matrix||m.userData?.hatchPanel273)return false;
+ m.userData={...(m.userData||{}),hatchPanel273:true};
+ const old=m.onBeforeCompile,oldKey=m.customProgramCacheKey?m.customProgramCacheKey():'';
+ m.onBeforeCompile=function(shader,renderer){
+  if(old)old.call(this,shader,renderer);
+  shader.uniforms.hatchMatrix273={value:matrix};
+  /* root274: quad pods/bells are InstancedMesh created by Draco
+   * attach after detail apply; section coords must include the
+   * per-instance mount or the hatch rect never matches. */
+  shader.vertexShader='varying vec3 vHatch273;\nuniform mat4 hatchMatrix273;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n#ifdef USE_INSTANCING\nvHatch273=(hatchMatrix273*instanceMatrix*vec4(position,1.0)).xyz;\n#else\nvHatch273=(hatchMatrix273*vec4(position,1.0)).xyz;\n#endif');
+  shader.fragmentShader='varying vec3 vHatch273;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>','{vec3 hp=vHatch273;if(hp.z>0.35&&hp.x>15.02&&hp.x<15.78&&hp.y>66.22&&hp.y<67.88){float gt=clamp((hp.y-66.22)/1.66,0.0,1.0);vec3 panel=mix(vec3(0.93,0.93,0.92),vec3(0.52,0.53,0.54),gt*gt);float edge=min(min(hp.x-15.02,15.78-hp.x),min(hp.y-66.22,67.88-hp.y));if(edge<0.045)panel=vec3(0.16,0.16,0.17);'+(discardOnly?'discard;':'diffuseColor.rgb=panel;')+'}}\n#include <roughnessmap_fragment>');
+ };
+ m.customProgramCacheKey=()=>oldKey+'-hatch-panel273'+(discardOnly?'-discard':''); /*273 preserve prior key: constant key collided with pre-hatch compiled program, fill never executed*/
+ m.needsUpdate=true;return true;
+}
+function windowCenters272(T,upper,section){
+ const centers=[];if(!upper||!section?.inv)return centers;
+ updateWorldMatrix98(upper,true,true);
+ walk98(upper,o=>{
+  if(!o.isMesh||!/^V34_Window_\d_clear_curved_glass$/.test(o.name||''))return;
+  if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
+  const c=o.geometry.boundingSphere.center.clone().applyMatrix4(o.matrixWorld).applyMatrix4(section.inv);
+  centers.push(c);
+ });
+ return centers.slice(0,2);
+}
+
 function apply(T,booster,upper,stage2,options={}){
  const dragonOnly=!!options&&options.dragonOnly===true; /* deep-local-106: apply(...,null) threw */
  if(typeof document==='undefined'||!T||!T.DataTexture||!T.Box3||(!booster&&!dragonOnly)||dragonOnly&&!upper)return null;
  const full=!!(upper&&(stage2||dragonOnly));
  const prior=full&&!dragonOnly?(legacyCabin(T,booster,upper,stage2)||{}):{},section=full?dragonSection(T,upper):null;
  const report={paint:0,metal:0,cabin:prior.cabin||0,details:0,assemblies:{},preservedAlbedo:0,authoredNormal:0,materialMaps:0,inventory:[],dragonSection:section?{y:section.y,source:section.source,bounds:[section.bounds.min.toArray(),section.bounds.max.toArray()],samples:section.samples}:null};
+ report.windowAlign272=full?alignShellHatchWindow272(T,upper,section):{aligned:0,reason:'not-full'};
+ const winCenters272=full?windowCenters272(T,upper,section):[];report.windowCenters272=winCenters272.map(c=>c.toArray());
  const textures={},candidates=[],collarMat=new T.MeshStandardMaterial({color:0x747e81,metalness:.67,roughness:.52});
  const seen=new Set(),hardware=new Map();
  function visit(o,part,root){
   if(!o.isMesh||!o.geometry?.attributes?.position||!o.material||Array.isArray(o.material)||seen.has(o))return;
   seen.add(o);const original=o.material;if(!original.isMeshStandardMaterial)return;
   let names=[];ancestors98(o,function(p){names.push(p.name);if(p===root)return false;});const path=names.join(' / '); /* deep-local-98 */
-  if(/DragonCabin_Interior|Astronaut/i.test(path))return;
+  if(/DragonCabin_Interior|Astronaut/i.test(path)&&classify(o.name,original.name||'',path,part)!=='glass')return; /*root268 cabin-owned window pane still gets exterior glass finish*/
   const region=part==='dragon'&&/trunk/i.test(path)?'trunk':part==='stage1'&&/merlin|engine|octaweb/i.test(path)?'merlin':part==='stage2'&&/merlin|engine|nozzle|bell/i.test(path)?'vacuum':part;
   // Inner sectional liners must not compete with the visible paint shell
   // at shared boundaries. Offset only their depth; keep inspection geometry.
   if(part==='dragon'&&/section inner lining/i.test(original.name||'')){
-   const m=original.clone();m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=2;m.color?.set?.(0x141618); /*226 black recess, whole not cracked*/m.map=null;m.normalMap=null;m.roughnessMap=null;m.side=0;m.roughness=.92;m.metalness=0;m.envMapIntensity=.06; /*225 recess: authored map/normal stipple + DoubleSide backface read as broken grey cards / flat disc; smooth dark composite, front faces only*/m.needsUpdate=true;o.material=m;report.linerDepthBias=(report.linerDepthBias||0)+1;return;
+   const m=original.clone();m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=2;m.color?.set?.(0x141618); /*226 black recess, whole not cracked*/m.map=null;m.normalMap=null;m.roughnessMap=null;m.side=0;m.roughness=.92;m.metalness=0;m.envMapIntensity=.06; /*225 recess: authored map/normal stipple + DoubleSide backface read as broken grey cards / flat disc; smooth dark composite, front faces only*/if(section&&winCenters272.length&&/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface/i.test(o.name)){shellWindowCut272(T,m,section.inv.clone().multiply(o.matrixWorld),winCenters272);hatchPanel273(T,m,section.inv.clone().multiply(o.matrixWorld));}m.needsUpdate=true;o.material=m;report.linerDepthBias=(report.linerDepthBias||0)+1;return;
   }
+  if(part==='dragon'&&section&&/quad mounting saddles|dragon quad fairings|dragon bells/i.test(o.name)){
+   const m=original.clone();hatchPanel273(T,m,section.inv.clone().multiply(o.matrixWorld),true);m.needsUpdate=true;o.material=m;
+   report.hatchQuadDiscard273=(report.hatchQuadDiscard273||0)+1;return;} /*273 quad hardware in front of closed hatch panel: discard only inside hatch rect, shell fill behind shows*/
   const kind=classify(o.name,original.name||'',path,part);
   if(report.inventory.length<6000)report.inventory.push({name:o.name,path,region,kind,material:original.name||''});
   if(part==='dragon'&&!kind&&/graphite|silver|adapter|grab/i.test(original.name+' '+o.name)){const m=original.clone();m.color?.multiplyScalar?.(.35); /*226 black base band/hardware, not grey*/m.envMapIntensity=Math.min(m.envMapIntensity??1,.22); /*225*/m.metalness=Math.min(m.metalness??.5,.55);m.roughness=Math.max(m.roughness??.5,.45);m.needsUpdate=true;o.material=m;report.dragonHardwareCapped=(report.dragonHardwareCapped||0)+1;return;} /*218 cap env1 hardware*/
@@ -1174,7 +1281,12 @@ function apply(T,booster,upper,stage2,options={}){
     if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.25;
     if(m.normalMap)m.normalScale?.setScalar(.03); /*242 cracked-panel stipple off*/
    }
-   if(kind==='ceramic'&&part==='dragon'&&region!=='trunk'){m.color.set(0x17191b);m.map=null;m.normalMap=null;m.roughnessMap=null;m.roughness=.92;m.envMapIntensity=.06;m.side=0;if('specularIntensity'in m)m.specularIntensity=.15;} /*226 recess/inner plastic was grey stippled cracked cards; black smooth composite*/
+   /* root242: no blanket black ceramic override. The authored
+    * plastic shell panels (B/capsule/nose) are exterior structure
+    * with their own grey albedo/map/DoubleSide; recolouring every
+    * non-trunk ceramic panel black erased the shell in orbit and
+    * exposed cabin/lining as a cracked capsule. Recess treatment
+    * belongs only to explicit inner-lining meshes above. */
    if(kind==='hatch'){if(part==='dragon'){m.color.multiplyScalar(.18);m.map=null;m.normalMap=null;}m.envMapIntensity=.08; /*226, visual229c pale hatch-liner triangle by X -> black recess, whole black/white */m.roughness=Math.max(m.roughness,.8);if('specularIntensity'in m)m.specularIntensity=.25;} /*218 hatch surround*/
    if(kind==='tank'){m.envMapIntensity=.32;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.06);} /*242 stage2/trunk tank whole, no stipple*/
    if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}
@@ -1202,6 +1314,7 @@ function apply(T,booster,upper,stage2,options={}){
   // V60 exports the nine instanced nozzle shells under this Maya mesh ID.
   // Keep their authored material class and tag visibility independently.
   const bellExterior=region==='merlin'&&/^pCube1_2918987466176_mesh(?:_\d+)?$/i.test(o.name);
+  if(part==='dragon'&&section&&winCenters272.length&&/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface|quad mounting saddles|dragon quad fairings|dragon bells/i.test(o.name)){report.shellWindowCuts272=(report.shellWindowCuts272||0)+(shellWindowCut272(T,m,section.inv.clone().multiply(o.matrixWorld),winCenters272)?1:0);report.hatchPanels273=(report.hatchPanels273||0)+(hatchPanel273(T,m,section.inv.clone().multiply(o.matrixWorld))?1:0);}
   o.material=m;o.userData.v60Finish={kind,region,bellExterior,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
   stats.meshes++;stats.classes[kind]=(stats.classes[kind]||0)+1;
   if(preset[2]>.3)report.metal++;else report.paint++;
@@ -1227,5 +1340,5 @@ function ensureCapsuleShield(T,section){
  if(find98(section?.root,'V60_visual_heatshield_surface'))return {created:false,existing:true};
  const shield192=visualShield(T,section,textureSet(T,'ablator'));try{window.LunxAssets?.bindProcedural192?.(section?.root);}catch(e){}return shield192; /*192 bind shield procedural slots*/
 }
-root.UniverseVehicleDetail={apply,roughnessVariant,ROUGHNESS_VARIANTS,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms,walkStats98};
+root.UniverseVehicleDetail={apply,alignShellHatchWindow272,hatchPanel273,roughnessVariant,ROUGHNESS_VARIANTS,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms,walkStats98};
 })(typeof window!=='undefined'?window:globalThis);
