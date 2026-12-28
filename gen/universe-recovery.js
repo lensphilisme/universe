@@ -120,7 +120,7 @@ function create(T,body,origin,height){
   objects.push(water,particles,crown);
  }
  for(const o of objects){o.frustumCulled=false;anchor.add(o);}
- const disturbance={verticalSpeedMps:0},surface={},out={count:0,water:false,spray:0,slack:0,heave:0,tiltX:0,tiltZ:0};
+ const disturbance={verticalSpeedMps:0},surface={},out={count:0,water:false,spray:0,slack:0,heave:0,tiltX:0,tiltZ:0,extentRadiusM:0,topM:0,main:false,collapse:0};
  function sea(s,h){
   if(!water)return 0;
   if(!h.water){age=-1;entry=null;water.visible=particles.visible=crown.visible=false;return 0;}
@@ -194,11 +194,11 @@ function create(T,body,origin,height){
   return depth+surface.heightM;
  }
  function update(snapshot){
-  const h=state(snapshot);out.count=out.spray=out.heave=out.tiltX=out.tiltZ=out.slack=0;out.water=false;
+  const h=state(snapshot);out.count=out.spray=out.heave=out.tiltX=out.tiltZ=out.slack=0;out.water=false;out.extentRadiusM=0;out.topM=0;out.main=false;out.collapse=0;
   anchor.visible=!!h;
   if(!h){age=-1;entry=null;cloth.visible=strings.visible=false;
    if(water)water.visible=particles.visible=crown.visible=false;return out;}
-  out.water=h.water;out.slack=h.slack;out.count=h.count;
+  out.water=h.water;out.slack=h.slack;out.count=h.count;out.main=h.main;out.collapse=h.collapse;
   const level=sea(snapshot,h);
   cloth.visible=strings.visible=h.count>0;
   if(!h.count)return out;
@@ -246,6 +246,17 @@ function create(T,body,origin,height){
     }
    }
   }
+
+
+
+
+
+
+
+  {const _rEff=r*(1-.54*c),_wEff=_rEff*1.49+1.3+lift*.36*c;
+   out.extentRadiusM=_wEff+_rEff;
+   out.topM=Math.max(level+.09,level+(height+lift-level)*open*open)+
+    _rEff*.63*open;}
   fabric.setDrawRange(0,h.count*sectors*(rows-1)*6);cords.setDrawRange(0,h.count*nCord);
   pos.needsUpdate=line.needsUpdate=true;fabric.computeVertexNormals();
   return out;
