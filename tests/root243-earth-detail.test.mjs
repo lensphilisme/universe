@@ -79,9 +79,9 @@ test('continuous Earth essential chain: join promotion, uploads, clouds',()=>{
   assert.match(cont,/essential:true,tag:'continuous-earth-atlas'/);
   assert.match(cont,/essential:true,tag:'continuous-earth-clouds'/);
   assert.match(cont,/essential:true,tag:'continuous-earth-night'/);
-  assert.match(cont,/promoteAtlas\(admitH\);admitNight\(admitH\);promoteClouds\(admitH\);/);
+  assert.match(cont,/promoteAtlas\(admitH\);promoteClouds\(admitH\);admitNight\(admitH\);/); /* root264 sequencer priority atlas>clouds>night */
   assert.match(cont,/const promoteClouds=\(h\)=>\{/);
-  assert.match(cont,/wider\+reserve>=500/,'cloud promotion census-guarded');
+  assert.match(cont,/gate264\('clouds',reserve\)/,'cloud promotion census-guarded via root264 sequencer');
   assert.match(cont,/cloudWidth:state\.clouds\?\.material\?\.alphaMap/);
 });
 
