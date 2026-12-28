@@ -115,7 +115,20 @@ function transitionFrameBudgetS(input){
  const i=input||{};
  const young=a=>Number.isFinite(a)&&a>=0&&a<60;
  if(young(i.stage2AgeS)||young(i.trunkAgeS))return 2;
- if(i.entryCommitted&&Number.isFinite(i.altitudeM)&&i.altitudeM<130000)return 2;
+ if(Number.isFinite(i.attitudeErrorRad)&&i.attitudeErrorRad>0.02)return 2;
+
+
+
+
+
+
+
+
+
+
+
+
+ if(i.entryCommitted&&Number.isFinite(i.altitudeM)&&i.altitudeM<145000&&i.altitudeM>=125000)return 2;
  return null;
 }
 function soundMps(altM){const h=clamp(fin(altM,0),0,32000);

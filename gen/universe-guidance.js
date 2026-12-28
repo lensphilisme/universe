@@ -135,7 +135,12 @@ function ensureComponentAssemblies(s){
    if(saved.components)Components.restoreSummary(assembly,saved.components);
    box.separated.push({id:saved.id||kind,kind,assembly,
     positionM:saved.positionM?.slice(),velocityMps:saved.velocityMps?.slice(),
-    massKg:saved.massKg,beta:saved.beta,phase:saved.phase||'falling',ageS:0});
+    massKg:saved.massKg,beta:saved.beta,cdA:saved.cdA,
+    axisM:saved.axisM?.slice(),attachedOffsetM:saved.attachedOffsetM?.slice(),
+    angularVelocityRadS:saved.angularVelocityRadS?.slice(),
+    quaternion:saved.quaternion?.slice(),
+    aoaDeg:saved.aoaDeg,loadG:saved.loadG,air:saved.air||null,
+    phase:saved.phase||'falling',ageS:0});
   }
  }
  if(s.propulsion){
@@ -153,6 +158,10 @@ function componentSummaries(s){
   if(box[key])out[key]=Components.summary(box[key]);
  out.separated=(box.separated||[]).slice(0,24).map(b=>({
   id:b.id,kind:b.kind,phase:b.phase,massKg:b.massKg,beta:b.beta,
+  cdA:b.cdA,aoaDeg:b.aoaDeg,loadG:b.loadG,air:b.air?{...b.air}:null,
+  axisM:b.axisM?.slice(),attachedOffsetM:b.attachedOffsetM?.slice(),
+  angularVelocityRadS:b.angularVelocityRadS?.slice(),
+  quaternion:b.quaternion?.slice(),
   positionM:b.positionM?.slice(),velocityMps:b.velocityMps?.slice(),
   components:b.assembly?Components.summary(b.assembly):null}));
  return out;
@@ -270,13 +279,107 @@ function stepComponentAssemblies(s,dt,points){
  if(s.propulsion)s.propulsion.componentSummaries=summaries;
  return box;
 }
-function addSeparatedComponentBody(s,kind,assembly,positionM,velocityMps,massKg,beta){
+
+
+
+
+
+
+
+
+
+
+
+const SEPARATED_BODY258=Object.freeze({
+ trunk:{lengthM:3.7,diameterM:3.7,axialCdA:12,sideCd:1.1,
+  noseRadiusM:1.85,stabilityM:-0.25},
+ service:{lengthM:4.0,diameterM:5.2,axialCdA:21,sideCd:1.1,
+  noseRadiusM:2.6,stabilityM:-0.5},
+ stage2:{lengthM:13.8,diameterM:3.7,axialCdA:3.2,sideCd:1.1,
+  noseRadiusM:1.85,stabilityM:-0.8},
+ core:{lengthM:42.6,diameterM:3.7,axialCdA:3.8,sideCd:1.1,
+  noseRadiusM:1.85,stabilityM:-2.5},
+ debris:{lengthM:2,diameterM:2,axialCdA:3,sideCd:1.15,
+  noseRadiusM:1,stabilityM:-0.2}});
+function separatedBodySpec258(kind){
+ return SEPARATED_BODY258[kind]||SEPARATED_BODY258.debris;}
+function separatedCdA258(kind,aoaDeg){
+ const sp=separatedBodySpec258(kind);
+ const side=sp.sideCd*sp.lengthM*sp.diameterM;
+ const s=Math.sin(Math.max(0,Math.min(180,
+  Number.isFinite(aoaDeg)?aoaDeg:62))*Math.PI/180);
+ return sp.axialCdA+(side-sp.axialCdA)*s*s;}
+function _unit258(v,fallback){
+ const n=v?Math.hypot(v[0],v[1],v[2]):0;
+ return n>1e-9&&Number.isFinite(n)?[v[0]/n,v[1]/n,v[2]/n]
+  :(fallback?fallback.slice():[0,1,0]);}
+function addSeparatedComponentBody(s,kind,assembly,positionM,velocityMps,massKg,beta,opts){
  const box=ensureComponentAssemblies(s);if(!box)return null;
  if(box.separated.length>=24)return null;
+ const sp=separatedBodySpec258(kind);
+ const axisM=_unit258(opts?.axisM,[0,1,0]);
  const body={id:kind+'-'+box.separated.length,kind,assembly,
   positionM:positionM?.slice(),velocityMps:velocityMps?.slice(),
-  massKg,beta:beta||Math.max(20,massKg/12),phase:'falling',ageS:0};
+  massKg,beta:beta||massKg/sp.axialCdA,cdA:massKg/(beta||massKg/sp.axialCdA),
+  axisM,attachedOffsetM:Array.isArray(opts?.attachedOffsetM)?opts.attachedOffsetM.slice():[0,0,0],angularVelocityRadS:Array.isArray(opts?.angularVelocityRadS)?
+   opts.angularVelocityRadS.slice():[0,0,0],
+  quaternion:[0,0,0,1],aoaDeg:0,loadG:0,air:null,
+  phase:'falling',ageS:0};
  box.separated.push(body);return body;
+}
+
+
+function stepSeparatedRotation258(b,air,h){
+ const sp=separatedBodySpec258(b.kind);
+ if(!Array.isArray(b.axisM))b.axisM=_unit258(air?.relative,[0,1,0]);
+ if(!Array.isArray(b.angularVelocityRadS))b.angularVelocityRadS=[0,0,0];
+ if(!Array.isArray(b.quaternion))b.quaternion=[0,0,0,1];
+ const flow=_unit258(air?.relative,b.axisM);
+ const cosA=Math.max(-1,Math.min(1,dot(b.axisM,flow)));
+ const aoaDeg=Math.acos(cosA)*180/Math.PI;
+ const cdA=separatedCdA258(b.kind,aoaDeg);
+ const q=Number.isFinite(air?.q)?Math.max(0,air.q):0;
+ const mass=Number.isFinite(b.massKg)&&b.massKg>0?b.massKg:1;
+ const inertia=Math.max(1,mass*(sp.lengthM*sp.lengthM+
+  sp.diameterM*sp.diameterM)/12);
+ if(q>0&&h>0){
+  const sideCdA=sp.sideCd*sp.lengthM*sp.diameterM;
+  const torque=cross(b.axisM,flow);
+  const k=q*sideCdA*sp.stabilityM/inertia;
+
+  const damp=0.5*q*sideCdA*sp.lengthM*sp.lengthM/inertia;
+  const om=b.angularVelocityRadS;
+  const omAxial=dot(om,b.axisM);
+  for(let i=0;i<3;i++){
+   const omPerp=om[i]-b.axisM[i]*omAxial;
+   om[i]+=h*(torque[i]*k-damp*omPerp);
+  }
+  const omN=Math.hypot(om[0],om[1],om[2]);
+  if(omN>2)for(let i=0;i<3;i++)om[i]*=2/omN;
+ }
+ if(h>0){
+  const om=b.angularVelocityRadS;
+  const dAxis=cross(om,b.axisM);
+  b.axisM=_unit258([b.axisM[0]+dAxis[0]*h,
+   b.axisM[1]+dAxis[1]*h,b.axisM[2]+dAxis[2]*h],b.axisM);
+
+  const [qx,qy,qz,qw]=b.quaternion;
+  const dqx=.5*(om[0]*qw+om[1]*qz-om[2]*qy);
+  const dqy=.5*(-om[0]*qz+om[1]*qw+om[2]*qx);
+  const dqz=.5*(om[0]*qy-om[1]*qx+om[2]*qw);
+  const dqw=.5*(-om[0]*qx-om[1]*qy-om[2]*qz);
+  const nq=[qx+dqx*h,qy+dqy*h,qz+dqz*h,qw+dqw*h];
+  const nn=Math.hypot(nq[0],nq[1],nq[2],nq[3])||1;
+  b.quaternion=nq.map(v=>v/nn);
+ }
+ b.aoaDeg=aoaDeg;
+ if(!b.preserveBeta258){b.cdA=cdA;b.beta=mass/cdA;}
+ b.loadG=q*(b.cdA||cdA)/(mass*G0);
+ const heat=(Number.isFinite(air?.heat)?Math.max(0,air.heat):0)*
+  Math.sqrt(1.8/sp.noseRadiusM);
+ b.air=air?{altitudeM:air.h,densityKgM3:air.rho,speedMps:air.speed,
+  qPa:q,heatWm2:heat,aoaDeg,loadG:b.loadG}:null;
+ return {aoaDeg,cdA:b.cdA||cdA,loadG:b.loadG,heatWm2:heat};
 }
 function advanceSeparatedComponentBodies(s,dt,points){
  const box=s?.componentAssemblies;if(!box||!Array.isArray(points))return;
@@ -284,24 +387,39 @@ function advanceSeparatedComponentBodies(s,dt,points){
   if(b.phase!=='falling'||!b.positionM||!b.velocityMps)continue;
   let remaining=Math.min(dt,3600),offset=0;
   while(remaining>1e-9&&b.phase==='falling'){
-   const h=Math.min(remaining,1),pts=advancePoints(points,offset,6);
    const flow=_makeFlowScratch();
-   const air0=atmosphericFlowInto(b.positionM,b.velocityMps,pts,b.beta,flow);
+   const air0=atmosphericFlowInto(b.positionM,b.velocityMps,
+    advancePoints(points,offset,6),b.beta,flow);
    const airCopy=air0?{...air0,relative:air0.relative.slice(),
     up:air0.up.slice()}:null;
+
+
+   const h=Math.min(remaining,(airCopy?.q||0)>1000?0.25:1);
+   const pts=advancePoints(points,offset,6);
+   const ptsEnd=advancePoints(points,offset+h,7);
+   const rot=stepSeparatedRotation258(b,airCopy,h);
+
+
+
+
    fieldInto(b.positionM,pts,_kitField);
-   b.velocityMps=[b.velocityMps[0]+_kitField[0]*h,
-    b.velocityMps[1]+_kitField[1]*h,b.velocityMps[2]+_kitField[2]*h];
-   _dragInto(b.positionM,b.velocityMps,pts,b.beta,h,flow);
-   b.positionM=[b.positionM[0]+b.velocityMps[0]*h,
-    b.positionM[1]+b.velocityMps[1]*h,b.positionM[2]+b.velocityMps[2]*h];
+   _kitV[0]=b.velocityMps[0]+_kitField[0]*(h/2);
+   _kitV[1]=b.velocityMps[1]+_kitField[1]*(h/2);
+   _kitV[2]=b.velocityMps[2]+_kitField[2]*(h/2);
+   _dragInto(b.positionM,_kitV,pts,b.beta,h,flow);
+   b.positionM=[b.positionM[0]+_kitV[0]*h,
+    b.positionM[1]+_kitV[1]*h,b.positionM[2]+_kitV[2]*h];
+   _dragInto(b.positionM,_kitV,ptsEnd,b.beta,h,flow);
+   fieldInto(b.positionM,ptsEnd,_kitField);
+   b.velocityMps=[_kitV[0]+_kitField[0]*(h/2),
+    _kitV[1]+_kitField[1]*(h/2),_kitV[2]+_kitField[2]*(h/2)];
    if(b.assembly&&Components)Components.stepAssembly(b.assembly,
     {altitudeM:airCopy?.h??1e9,densityKgM3:airCopy?.rho||0,
      speedMps:airCopy?.speed||0,qPa:airCopy?.q||0,
-     heatWm2:airCopy?.heat||0,loadG:0,aoaDeg:62,
-     orientation:'tumbling'},h);
+     heatWm2:rot.heatWm2,loadG:rot.loadG,aoaDeg:rot.aoaDeg,
+     orientation:rot.aoaDeg<20||rot.aoaDeg>160?'axial':'tumbling'},h);
    if(b.assembly?.failed&&(airCopy?.h??1e9)>3000)b.phase='burned';
-   for(const body of pts){
+   for(const body of ptsEnd){
     if(!body?.p||!(body.radius>0))continue;
     const dx=b.positionM[0]-body.p[0],dy=b.positionM[1]-body.p[1],
      dz=b.positionM[2]-body.p[2],r=Math.hypot(dx,dy,dz);
@@ -558,6 +676,107 @@ function capsuleDryKg(s){
    (s.propulsion.dryKg||0)-6185);
  if(craft&&craft!=='crew-dragon')return null;
  const sh=heatShield(s.returnVehicle?.shield||s.propulsion?.shieldId||'leo');return dragonReturn.massKg+(sh.extraDryKg||0);  }
+
+
+
+
+
+
+
+
+
+function ensureCapsuleAttitude261(s,flowAxis){
+ if(!s||typeof s!=='object')return null;
+ let a=s.capsuleAttitude261;
+ if(!a||!Array.isArray(a.noseAxisM)||norm(a.noseAxisM)<1e-9){
+  a={noseAxisM:_unit258(flowAxis||s.air?.relative||s.v,[0,1,0]),
+   angularVelocityRadS:[0,0,0],rateRadS:0,errorRad:0,
+   targetMode:'prograde',targetAxisM:null};
+  s.capsuleAttitude261=a;
+ }
+ return a;
+}
+function _attitudeFrame261(s,points){
+ const earth=Array.isArray(points)?points.find(b=>b?.id==='earth'&&b.p):null;
+ const moon=Array.isArray(points)?points.find(b=>b?.id==='moon'&&b.p):null;
+ if(!earth)return null;
+ const rVec=sub(s.p,earth.p),r=Math.max(1,norm(rVec));
+ const up=mul(rVec,1/r);
+ const rel=s.air?.id==='earth'&&Array.isArray(s.air.relative)?
+  s.air.relative:sub(s.v,earth.v||[0,0,0]);
+ const flow=_unit258(rel,up);
+ const moonDist=moon?norm(sub(s.p,moon.p)):Infinity;
+ const moonFlow=moon?_unit258(sub(s.v,moon.v||[0,0,0]),flow):flow;
+ return {earth,moon,rVec,r,up,rel,flow,moonDist,moonFlow,
+  altitudeM:r-bodies.earth[0],radialSpeedMps:dot(rel,up),
+  speedMps:norm(rel)};
+}
+function stepCapsuleAttitude261(s,dt,points){
+ if(!s||!Number.isFinite(dt)||dt<0)return null;
+ const f=_attitudeFrame261(s,points);if(!f)return null;
+ const a=ensureCapsuleAttitude261(s,f.flow);
+ const prop=s.propulsion||{},rv=s.returnVehicle;
+ const phase=prop.guidancePhase||'';
+ const trunkAttached=!!(rv&&!rv.trunkJettisoned&&!rv.kitAttached);
+ let mode='prograde',target=f.flow;
+ if(rv&&(rv.phase==='drogue'||rv.phase==='main'||rv.surfaceContact)){
+  mode='canopy-up';target=f.up;
+ }else if(phase==='return-wait'||phase==='return-tei'||
+   phase==='return-tei-armed'||phase==='lunar-orbit'||
+   phase==='lunar-circularise'||phase==='arrival'){
+  mode='lunar-prograde';target=f.moonFlow;
+ }else if((phase==='return-coast'||phase==='earth-entry')&&
+   !trunkAttached){
+  mode='shield-forward';target=mul(f.flow,-1);
+ }else if(!trunkAttached&&f.altitudeM<450000&&
+   f.radialSpeedMps<-150&&f.speedMps>2500&&
+   (phase.indexOf('return-')===0||phase==='earth-entry'||rv)){
+  mode='shield-forward';target=mul(f.flow,-1);
+ }else if(prop.actualThrustN>0&&Array.isArray(prop.thrustUnit)&&
+   phase!=='return-deorbit'){
+  mode=prop.jetMode==='fore'?'fore-thrust':'aft-thrust';
+  target=_unit258(prop.thrustUnit,f.flow);
+  if(prop.jetMode==='fore')target=mul(target,-1);
+ }
+ a.targetMode=mode;a.targetAxisM=target.slice();
+ const cosA=Math.max(-1,Math.min(1,dot(a.noseAxisM,target)));
+ const angle=Math.acos(cosA);a.errorRad=angle;
+ if(dt>0&&angle>1e-9){
+  const st=EntryAero?.attitudeStep?
+   EntryAero.attitudeStep(angle,a.rateRadS||0,dt):
+   {stepRad:angle,angVelRadS:0};
+  let axis=cross(a.noseAxisM,target);
+  if(norm(axis)<1e-9)axis=cross(a.noseAxisM,f.up);
+  if(norm(axis)<1e-9)axis=cross(a.noseAxisM,[0,0,1]);
+  axis=_unit258(axis,[1,0,0]);
+  const step=Math.min(angle,st.stepRad);
+  const c=Math.cos(step),sn=Math.sin(step),k=cross(axis,a.noseAxisM);
+  a.noseAxisM=_unit258([
+   a.noseAxisM[0]*c+k[0]*sn+axis[0]*dot(axis,a.noseAxisM)*(1-c),
+   a.noseAxisM[1]*c+k[1]*sn+axis[1]*dot(axis,a.noseAxisM)*(1-c),
+   a.noseAxisM[2]*c+k[2]*sn+axis[2]*dot(axis,a.noseAxisM)*(1-c)],target);
+  a.rateRadS=step>=angle?0:st.angVelRadS;
+  a.angularVelocityRadS=mul(axis,a.rateRadS);
+  a.errorRad=Math.acos(Math.max(-1,Math.min(1,
+   dot(a.noseAxisM,target))));
+ }else if(angle<=1e-9){
+  a.rateRadS=0;a.angularVelocityRadS=[0,0,0];a.errorRad=0;
+ }
+ if(rv){rv.noseAxisM=a.noseAxisM.slice();
+  rv.attitudeTargetMode=a.targetMode;rv.attitudeErrorRad=a.errorRad;}
+ return a;
+}
+function maybeSeparateTrunkForEntry261(s,points){
+ const rv=s?.returnVehicle,prop=s?.propulsion;
+ if(!rv||rv.trunkJettisoned||rv.kitAttached)return false;
+ const f=_attitudeFrame261(s,points);if(!f)return false;
+ const phase=prop?.guidancePhase||'';
+ const committed=phase==='return-coast'||phase==='earth-entry'||
+  (f.radialSpeedMps<-150&&f.speedMps>2500);
+ if(f.altitudeM<450000&&f.radialSpeedMps<0&&committed)
+  return jettisonTrunk(s);
+ return false;
+}
 function jettisonTrunk(s){const r=s&&s.returnVehicle;if(!r||r.kitAttached)return false;
  const capsuleDry=capsuleDryKg(s);if(capsuleDry===null)return false;
  const was=r.trunkJettisoned;r.trunkJettisoned=true;
@@ -571,9 +790,40 @@ function jettisonTrunk(s){const r=s&&s.returnVehicle;if(!r||r.kitAttached)return
     s.propulsion?.spacecraft==='orion-esm'?'service':'trunk';
    const assembly=kind==='service'&&box.service?box.service:box.trunk;
    if(assembly!==box.trunk){assembly.state='separated';assembly.detachedBody=true;}
-   addSeparatedComponentBody(s,kind,assembly,s.p,
-    add(s.v,mul(unit(s.p),-.5)),kind==='service'?6185:920,
-    kind==='service'?6185/21:920/12);
+
+
+
+
+
+
+
+
+   const att=ensureCapsuleAttitude261(s,s.air?.relative);
+   const noseAxis=_unit258(att?.noseAxisM,
+    _unit258(s.air?.relative||s.v,[0,1,0]));
+   const upM=_unit258(s.air?.up,noseAxis);
+   let tipAxis=cross(noseAxis,upM);
+   if(Math.hypot(tipAxis[0],tipAxis[1],tipAxis[2])<1e-6)
+    tipAxis=cross(noseAxis,[0,0,1]);
+   tipAxis=_unit258(tipAxis,[1,0,0]);
+   const tipRate=root.UniverseEntryAero?.trunkTipOffRadS?.()??0.0908;
+   const trunkMassKg=kind==='service'?6185:920;
+   const capsuleMassKg=Math.max(1,target);
+   const relSpeed=0.9;
+   const centreOffsetM=(3.7+separatedBodySpec258(kind).lengthM)/2;
+   const attachedOffsetM=mul(noseAxis,-centreOffsetM);
+   const v0=s.v.slice();
+   s.v=add(v0,mul(noseAxis,
+    relSpeed*trunkMassKg/(capsuleMassKg+trunkMassKg)));
+   addSeparatedComponentBody(s,kind,assembly,
+    add(s.p,attachedOffsetM),
+    add(v0,mul(noseAxis,-relSpeed*capsuleMassKg/
+     (capsuleMassKg+trunkMassKg))),trunkMassKg,
+    trunkMassKg/separatedBodySpec258(kind).axialCdA,
+    {axisM:noseAxis,attachedOffsetM,
+     angularVelocityRadS:mul(tipAxis,tipRate)});
+   r.trunkSeparatedAtElapsedS=s.elapsed;
+   r.trunkSeparationAxisM=noseAxis.slice();
   }
  }
  return true;}
@@ -901,7 +1151,12 @@ function breakupDebris(p,v,massKg,elapsed=0){
   const cdA=1.15*Math.PI*radius*radius;
   const hash=x=>{const s=Math.sin((i+1)*127.1+x*311.7)*43758.5453;return s-Math.floor(s);};
   const dir=unit([hash(1)-.5,hash(2)-.5,hash(3)-.5]);
-  return {massKg:mass,radiusM:radius,cdA,beta:mass/cdA,
+  return {kind:'debris',massKg:mass,radiusM:radius,cdA,beta:mass/cdA,
+   preserveBeta258:true,
+   axisM:unit([hash(5)-.5,hash(6)-.5,hash(7)-.5]),
+   angularVelocityRadS:mul(unit([hash(8)-.5,hash(9)-.5,hash(10)-.5]),
+    .2+.8*hash(11)),
+   quaternion:[0,0,0,1],aoaDeg:62,loadG:0,air:null,
    positionM:p.slice(),velocityMps:add(v,mul(dir,3+12*hash(4))),
    phase:'falling',heatLoadJm2:0,peakHeatWm2:0,glow:0,
    heatCapacityJm2:5e7*Math.pow(mass/100,.25),
@@ -937,6 +1192,10 @@ function advanceDebris(debris,dt,points){
 
    const heatScale=Math.sqrt(1.8/Math.max(.05,f.radiusM));
    let air=_dragInto(f.positionM,_debV,pts,f.beta,h,_debFlow);
+
+
+   if(air)stepSeparatedRotation258(f,
+    {...air,relative:air.relative?.slice()},h);
    const heat1=air?air.heat*heatScale:0;
    f.positionM=[f.positionM[0]+_debV[0]*h,f.positionM[1]+_debV[1]*h,
     f.positionM[2]+_debV[2]*h];
@@ -4105,7 +4364,7 @@ function finitePropulsionCmd(s,target,points){
       return startReturnCorrection(s,plan);}
     if(shipMoonDist>5e7)return _cmdZero();
     return _cmdUnitScaled(vVec,-1e6);}
-   if(periAlt<40000){prop._returnWarning=null;prop.guidancePhase='return-coast';return _cmdZero();}
+   if(periAlt<40000){if(s.returnVehicle&&!s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached)jettisonTrunk(s);prop._returnWarning=null;prop.guidancePhase='return-coast';return _cmdZero();}
 
 
 
@@ -4116,7 +4375,21 @@ function finitePropulsionCmd(s,target,points){
     prop._returnWarning=_need>_avail?
      'Return deorbit needs ~'+Math.round(_need)+' m/s at apoapsis, available '+
      Math.round(_avail)+' m/s — burning what is aboard; physics decides.':null;}
-   if(vr<200)return _cmdUnitScaled(vVec,-1e6);
+   if(vr<200){
+
+
+    if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
+       !s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached){
+     jettisonTrunk(s);
+     prop._deorbitBurnAfter261=(s.elapsed||0)+300;
+     return _cmdZero();
+    }
+    if(Number.isFinite(prop._deorbitBurnAfter261)&&
+       s.elapsed<prop._deorbitBurnAfter261)return _cmdZero();
+    if(!Number.isFinite(prop._deorbitBurnStarted261))
+     prop._deorbitBurnStarted261=s.elapsed;
+    return _cmdUnitScaled(vVec,-1e6);
+   }
    return _cmdZero();
   }
   if(prop.guidancePhase==='return-wait'&&epsM>0&&vrM>0&&rM>2e7){prop.guidancePhase='return-coast';prop._teiDv=prop._teiDv||1;prop._retCorrAt=undefined;return _cmdZero();}
@@ -5876,6 +6149,8 @@ function surfaceContactStep(s,rv,points){
 return {hooks:{
  finiteCmd:finitePropulsionCmd,
  advanceAux(s,dt,points){
+  maybeSeparateTrunkForEntry261(s,points);
+  stepCapsuleAttitude261(s,dt,points);
 
 
 
@@ -5943,7 +6218,15 @@ return {hooks:{
   if(_gp==='upper-stage-tli')return 0.5;
   if(_gp==='upper-stage-tli-wait')return 20;
   const _canopy=!!(s.returnVehicle&&(s.returnVehicle.phase==='drogue'||s.returnVehicle.phase==='main'));
-  return entryStepCapS({phase:_gp,altM:s.air&&Number.isFinite(s.air.h)?s.air.h:null,canopy:_canopy});},
+  const _attCap=s.capsuleAttitude261?.errorRad>0.02?2:Infinity;
+
+
+
+
+  const _sepCap=s.returnVehicle&&!s.returnVehicle.trunkJettisoned&&
+   !s.returnVehicle.kitAttached&&(_gp==='return-deorbit'||
+   _gp==='return-coast'||_gp==='earth-entry')?2:Infinity;
+  return Math.min(_attCap,_sepCap,entryStepCapS({phase:_gp,altM:s.air&&Number.isFinite(s.air.h)?s.air.h:null,canopy:_canopy}));},
  burnRemain(prop){if(!prop)return Infinity;const gp=prop.guidancePhase;let remain=Infinity;
   if(gp==='return-tei'&&prop._teiDv)remain=prop._teiDv-(Number.isFinite(prop._teiBurned)?prop._teiBurned:0);
   else if(gp==='return-correction'&&prop._retCorrDv)remain=Math.abs(prop._retCorrDv)-(Number.isFinite(prop._retCorrBurned)?prop._retCorrBurned:0);
@@ -5960,7 +6243,7 @@ return {hooks:{
    globalThis.UniverseDraco?.sync(prop);
    prop.thrustUnit=dv>0?unit(thrust):null;
    let ref=null;if(Array.isArray(points))for(const b of points)if(b&&b.id==='earth'){ref=b;break;}
-   prop.jetMode=dv>0&&!prop.returnToEarth&&ref?.v&&thrust[0]*(s.v[0]-ref.v[0])+thrust[1]*(s.v[1]-ref.v[1])+thrust[2]*(s.v[2]-ref.v[2])<0?'fore':'aft';
+   prop.jetMode=dv>0&&(prop.guidancePhase==='return-deorbit'||(!prop.returnToEarth&&ref?.v&&thrust[0]*(s.v[0]-ref.v[0])+thrust[1]*(s.v[1]-ref.v[1])+thrust[2]*(s.v[2]-ref.v[2])<0))?'fore':'aft';
    const alt=ref?norm(sub(s.p,ref.p))-bodies.earth[0]:1e9;
    const ambient=Components?Components.ambient(alt).pressurePa:0;
    if(globalThis.UniverseDraco?.allocate){
@@ -5972,6 +6255,6 @@ return {hooks:{
      prop,'aft',ambient).actualThrustN;
    }
    if(s.returnVehicle&&!s.returnVehicle.kitAttached){const _capDry=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?Math.max(dragonReturn.massKg,(prop.dryKg||0)-6185):dragonReturn.massKg;s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?_capDry+prop.fuelKg:prop.massKg;}}}
-},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,entryHeatPrice,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,lunarOrbitTargetKm,parseLunarOrbitsBeforeReturn,lunarOrbitsTarget,updateLunarOrbitCounter,LUNAR_ORBITS_MIN,LUNAR_ORBITS_MAX,LUNAR_ORBIT_MAINT_MPS,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep}};
+},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,advanceSeparatedComponentBodies,SEPARATED_BODY258,separatedCdA258,stepSeparatedRotation258,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,ensureCapsuleAttitude261,stepCapsuleAttitude261,maybeSeparateTrunkForEntry261,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,entryHeatPrice,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,lunarOrbitTargetKm,parseLunarOrbitsBeforeReturn,lunarOrbitsTarget,updateLunarOrbitCounter,LUNAR_ORBITS_MIN,LUNAR_ORBITS_MAX,LUNAR_ORBIT_MAINT_MPS,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep}};
 });
 })(typeof window==='undefined'?globalThis:window);
