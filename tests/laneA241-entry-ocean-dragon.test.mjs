@@ -11,6 +11,7 @@ const rv = read('universe-return-visual.js');
 const ce = read('universe-continuous-earth.js');
 const ea = read('universe-entry-aero.js');
 const cam = read('universe-launch-cam.js');
+const vd = read('universe-vehicle-detail.js');
 
 test('cracked shell: lining behind shell, no burn entry, smooth char', () => {
   assert.match(rv, /section inner lining[\s\S]{0,500}polygonOffsetFactor=2;mat\.polygonOffsetUnits=6/);
@@ -59,12 +60,18 @@ test('entry physics: no fire at 129 km flux, continuous rise, wake trimmed', asy
   }
 });
 
-test('ocean checker: contrast gated by ocean mask, subpixel fades', () => {
+test('ocean checker root removed: continuous BRDF, no hash cells', () => {
   assert.match(ce, /uOrbitSky197\*\(1\.-oc241\)/);
-  assert.match(ce, /ghFade241=smoothstep\(\.12,\.55,length\(fwidth\(guv168/);
-  assert.match(ce, /gh198=sqrt\(mix\(gh198\*gh198,\.3333,ghFade241\)\)/);
+  assert.ok(!/gh198|ghFade241|24000\.,12000\./.test(ce), 'procedural glitter cells deleted, not faded');
+  assert.match(ce, /D198\*2\.6\*\.9833/, 'broad lobe keeps former mean energy');
   assert.match(ce, /1\.-smoothstep\(\.004,\.02,length\(fwidth\(guv198\)\)\)/);
-  assert.match(ce, /earth-photo-242laneH/);
+  assert.match(ce, /earth-photo-root257/);
+});
+
+test('authored Dragon shell is not blanket-recoloured black', () => {
+  assert.ok(!/kind==='ceramic'&&part==='dragon'&&region!=='trunk'[^\n]*0x17191b/.test(vd));
+  assert.match(vd, /root242: no blanket black ceramic override/);
+  assert.match(vd, /authoredDragonPaint/);
 });
 
 test('dragon default framing closer, zoom base untouched', () => {

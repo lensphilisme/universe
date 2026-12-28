@@ -46,7 +46,7 @@ test('240 fault batch: gate/dispose/warmup/cabin/shake guards', () => {
   assert.match(cam, /240 cabin shake/);
 });
 
-test('240 shake metric: stepped target, wall-dt spring jerk bounded', () => {
+test('240 shake metric / root243 anchor: camera tracks desired exactly, shake owned by source pose smoothing', () => {
   const cam = read('universe-launch-cam.js');
   const ctx = { window: {}, console, setTimeout, clearTimeout };
   ctx.globalThis = ctx;
@@ -69,16 +69,20 @@ test('240 shake metric: stepped target, wall-dt spring jerk bounded', () => {
       maxJerk = Math.max(maxJerk, Math.abs(v - prevV));
     prevV = v;
   }
-  assert.ok(maxJerk < 120, `max velocity jerk ${maxJerk.toFixed(1)} m/s per frame`);
-  assert.ok(Math.abs(s.x[0] - Math.floor(t / 0.1) * 30) < 90,
-    'follow tracks stepped target without losing it');
+  /* root243: the camera no longer smooths ship motion (that lagged
+   * the ship by hundreds of metres in ascent); it is anchored to
+   * the desired target exactly. Shake smoothing lives at the
+   * source (_poseSmooth240 on falcon/s1/s2, pinned below), so the
+   * desired target the camera receives is already smooth. */
+  assert.ok(Math.abs(s.x[0] - Math.floor(t / 0.1) * 30) < 1e-9,
+    'anchored follow tracks desired target exactly, zero lag');
 });
 
 test('240 spacecraft pose jitter: stepped snapshot smoothed, no random motion', () => {
   const app = read('app.js');
-  assert.match(app, /240 spacecraft pose jitter/);
-  assert.match(app, /_poseSmooth240\(L\.falcon\)/);
-  assert.match(app, /_poseSmooth240\(L\.s1\);_poseSmooth240\(L\.s2\)/);
+  assert.match(app, /root253 full-flight smoothness/);
+  assert.match(app, /_poseSmooth240\(L\.falcon,snap\.t\)/);
+  assert.match(app, /_poseSmooth240\(L\.s1,snap\.t\);_poseSmooth240\(L\.s2,snap\.t\)/);
   /* Metric: desired pose steps 30 m every 0.1 s (mission step at
    * 300 m/s); raw displayed velocity alternates 0 / ~900 m/s.
    * The spring (same equations as _poseSmooth240) must keep
