@@ -1296,6 +1296,17 @@ const GEOM195_ATTRS=new Set(['position','normal','tangent','uv','uv1','uv2','uv3
 
 
 function geometryEligible195(g,meshFlags){
+
+
+
+
+
+
+
+
+ const owner271=meshFlags?.obj;
+ if(owner271&&(owner271.userData?.spacecraftGlazing||/V34_Window_|window.*(?:glass|surround|seal|inlay)/i.test(owner271.name||'')))
+  return {ok:false,reason:'resident-window-assembly271'};
  const src=g?.userData?.v60StreamSource;
  if(!src||!['site','booster','upper','pad'].includes(src.assembly)||!src.key||!src.kind)return {ok:false,reason:'no-package-address'};
  if(src.kind.includes('gpu-candidate')&&!src.meshopt)return {ok:false,reason:'meshopt-address-missing'};

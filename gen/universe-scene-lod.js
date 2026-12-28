@@ -760,6 +760,11 @@ function ancestors98(o,fn,stats){
         if (EFFECT_RE.test(o.name || '')) return;
         var fin = o.userData && o.userData.v60Finish;
         var inCabin = flags.cabin || flags.seat || flags.console;
+
+
+
+
+        if (/V34_Window_|window.*(?:glass|surround|seal|inlay)/i.test(o.name || '')) return;
         if (inCabin) {
 
 
