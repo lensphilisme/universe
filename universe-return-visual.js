@@ -587,11 +587,14 @@ void main(){
    * a solid orange slab hiding capsule and ground (day240-final
    * 59 km). Bow/shock layer near the shield keeps its density. */
   float downstream=exp(-max(0.,y-.85)*.85);
+  float stripping=smoothstep(.20,1.3,y)*smoothstep(.32,.92,ribbons);
+  turbulence*=mix(1.,.64+stripping*(.86+.5*damage),smoothstep(.24,.92,y));
   float density=smoothstep(-.165,-.095,worldY)*(layer*tail*.30+fill*tail*.48*downstream+wakeCore*tail*.20*downstream+bowFill*.75)*turbulence; /*root259 volume fill over shell*/
   float opacity=1.-exp(-max(0.,density)*strength*strength*2.3*opticalStep);
   float temp=clamp((bow*.55+.16*layer+.33*ribbons+.14*detail)*(strength+enthalpy*.34),0.,1.); /*root259 limb not hottest*/
   vec3 hot=mix(vec3(.68,.024,.001),vec3(1.,.235,.025),smoothstep(.07,.67,temp));
-  hot=mix(hot,vec3(1.,.925,.79),smoothstep(.58,.995,temp));
+  hot=mix(hot,vec3(1.,.955,.87),smoothstep(.58,.995,temp));
+  hot*=1.-vec3(.10,.40,.62)*(1.-downstream)*(1.-stripping);
   sum+=trans*opacity*hot;trans*=1.-opacity;
  }
  float alpha=1.-trans;if(alpha<.002)discard;

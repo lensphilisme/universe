@@ -1296,6 +1296,17 @@ const GEOM195_ATTRS=new Set(['position','normal','tangent','uv','uv1','uv2','uv3
  * - skip reasons histogrammed (skipReasons196) so a future armed-0
  *   names its cause in the report instead of guessing. */
 function geometryEligible195(g,meshFlags){
+ /* root271 window black hole: the V34 window assembly is resident
+  * exterior structure (root242/269), but its geometry was CPU-
+  * released after force-upload and the GPU buffer did not survive
+  * to the pad/orbit draw — pane posLen 0, state released, restore
+  * timed out, red opaque DoubleSide renderOrder99 pane drew zero
+  * red pixels after an eye cycle. Seats showed through the shell
+  * cutout. Resident structure keeps its CPU arrays (~30 KB/pane)
+  * so any GPU dispose/context restore re-uploads instantly. */
+ const owner271=meshFlags?.obj;
+ if(owner271&&(owner271.userData?.spacecraftGlazing||/V34_Window_|window.*(?:glass|surround|seal|inlay)/i.test(owner271.name||'')))
+  return {ok:false,reason:'resident-window-assembly271'};
  const src=g?.userData?.v60StreamSource;
  if(!src||!['site','booster','upper','pad'].includes(src.assembly)||!src.key||!src.kind)return {ok:false,reason:'no-package-address'};
  if(src.kind.includes('gpu-candidate')&&!src.meshopt)return {ok:false,reason:'meshopt-address-missing'};

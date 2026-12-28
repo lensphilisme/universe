@@ -750,6 +750,16 @@ function attach(T,section){
 
 
 
+
+
+
+
+ try{const hatch=root.UniverseVehicleDetail?.hatchPanel273;
+  if(hatch&&section.inv){const hm=section.inv.clone().multiply(pods.matrixWorld);
+   hatch(T,pods.material,hm,true);hatch(T,nozzles.material,hm.clone(),true);}}catch(e){}
+
+
+
  let plumes=makePlumes(T);group.add(plumes.mesh);
  let m=new T.Matrix4(),k=new T.Vector3(),zeroM=new T.Matrix4();if(zeroM.makeScale)zeroM.makeScale(0,0,0);else if(zeroM.compose)zeroM.compose(new T.Vector3(),new T.Quaternion(),new T.Vector3(0,0,0));
  const nozzleColor=new T.Color();
