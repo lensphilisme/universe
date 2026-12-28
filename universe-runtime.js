@@ -1106,15 +1106,27 @@ const textures=createTextureQueue(()=>device.constrained?1:2,promotionAllowed); 
 // bounding queued work (and input latency) to a fixed small depth.
 // Fences on one context signal in submission order, so only the head
 // fence needs polling; signalled heads are pruned in ready().
-function createGPUFrameGate(maxInFlight=2){
+function createGPUFrameGate(maxInFlight=2,maxPendingMs=5000){
  const limit=Math.max(1,Math.min(4,Math.floor(maxInFlight)||1));
- let gl=null,fences=[],skipped=0;
- function reset(){if(gl)for(const fence of fences)try{gl.deleteSync(fence);}catch{}fences=[];gl=null;}
- return {ready(context){if(!fences.length)return true;if(context!==gl){reset();return true;}
-  try{while(fences.length){const status=gl.clientWaitSync(fences[0],0,0);if(status===gl.TIMEOUT_EXPIRED)break;try{gl.deleteSync(fences[0]);}catch{}fences.shift();}}catch{reset();return true;}
+ /*root250 liftoff cadence: the fence is advisory pacing, never a
+  * freeze. During terminal-count compile bursts the head fence
+  * stayed unsignalled for seconds; ready() false returned from
+  * animate() before clock/camera/render, so the countdown and
+  * spacecraft froze then jumped (raf gaps 1.7-9.4 s, gate skipped
+  * >1000 frames, presented frame stale/black in dragon view).
+  * A fence pending past maxPendingMs is dropped and rendering
+  * resumes: queue depth stays bounded in normal operation, and a
+  * stalled queue can no longer own the frame cadence. */
+ const pendingCapMs=Math.max(50,Math.min(30000,Number(maxPendingMs)||5000));
+ let gl=null,fences=[],submittedAt=[],skipped=0,dropped=0;
+ const nowMs=(v)=>Number.isFinite(v)?v:((typeof performance!=='undefined'&&performance.now)?performance.now():Date.now());
+ function reset(){if(gl)for(const fence of fences)try{gl.deleteSync(fence);}catch{}fences=[];submittedAt=[];gl=null;}
+ return {ready(context,now){if(!fences.length)return true;if(context!==gl){reset();return true;}
+  try{while(fences.length){const status=gl.clientWaitSync(fences[0],0,0);if(status===gl.TIMEOUT_EXPIRED)break;try{gl.deleteSync(fences[0]);}catch{}fences.shift();submittedAt.shift();}}catch{reset();return true;}
+  if(fences.length&&nowMs(now)-submittedAt[0]>pendingCapMs){dropped+=fences.length;reset();return true;}
   if(fences.length>=limit){skipped++;return false;}return true;},
- submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;if(context!==gl)reset();try{gl=context;const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence){fences.push(fence);gl.flush();}}catch{reset();}},
- reset,report:()=>({pending:fences.length>0,skipped})};
+ submitted(context,now){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;if(context!==gl)reset();try{gl=context;const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence){fences.push(fence);submittedAt.push(nowMs(now));gl.flush();}}catch{reset();}},
+ reset,report:()=>({pending:fences.length>0,skipped,dropped})};
 }
 // Warm only selected future effect shaders, one at a time. Browser/driver
 // owns program binaries; no unsupported persistent shader binary API.
@@ -1185,7 +1197,7 @@ function createSharedTextureRegistry(){
   * is unchanged (a duplicate adds no retained string, only a
   * number); refs()/report() still list distinct owners. */
  const addRef=(e,owner)=>{if(owner)e.refs.set(owner,(e.refs.get(owner)||0)+1);};
- function acquire(url,owner,load){
+ function acquire(url,owner,load,opts){ /* root243-earth: opts.onJoin fires when joining an in-flight entry, so a later essential consumer can promote the queued decode instead of silently inheriting the first caller's held priority */
   const key=sharedTextureKey(url).slice(0,512); /* deep-local-98 */
   /* deep-local-93: an empty key made every empty/null-url
    * consumer share one texture (wrong image, second load never
@@ -1193,7 +1205,7 @@ function createSharedTextureRegistry(){
    * dead entry no retry could heal. Reject, register nothing. */
   if(!key)return Promise.reject(TypeError('Shared texture url required'));
   if(typeof load!=='function'&&!byUrl.has(key))return Promise.reject(TypeError('Shared texture load must be a function'));
-  let e=byUrl.get(key);
+  let e=byUrl.get(key);const joined243=!!e;
   if(e&&refsFull(e,owner))return Promise.reject(Error('Shared texture owner limit')); /* deep-local-103 */
   if(!e&&byUrl.size>=4096)return Promise.reject(Error('Shared texture registry full')); /* deep-local-98: distinct urls retained without bound */
   if(!e){
@@ -1204,6 +1216,7 @@ function createSharedTextureRegistry(){
    },err=>{if(byUrl.get(key)===e)byUrl.delete(key);e.refs.clear();throw err;});
   }
   addRef(e,owner); /* deep-local-106 */
+  if(joined243&&!e.texture&&opts&&typeof opts.onJoin==='function'){try{opts.onJoin();}catch(_){/* join promotion is best-effort; the shared promise still settles this acquire */}}
   return e.promise;
  }
  function hold(tex,owner){

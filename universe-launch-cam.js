@@ -1234,16 +1234,25 @@ function ancestors98(o,fn,stats){
    *
    * Fix, all from real positions, chosen yaw/pitch/dist/fov never
    * rewritten:
-   * 1. Damped follow: the displayed target is a critically damped
-   *    spring (tau 0.20 s) toward the desired target with desired-
-   *    velocity feedforward, integrated exactly per frame. Steady
-   *    flight at any speed tracks with zero lag (prediction), a
-   *    target-redefinition step glides in over ~0.6 s with bounded
-   *    correction speed, and sustained 30 m/s^2 acceleration lags
-   *    ~2 m. Filter clock dtE = clamp(max(dtReal, dtSim), 1/240,
-   *    0.5): a stall cannot skip the glide in one frame, and above
-   *    8x warp the follow is rigid again (separation is sub-frame
-   *    there; framing continuity is what matters).
+   * 1. Anchored follow (root243): the displayed target translates
+   *    by the desired target's full displacement every frame — the
+   *    ship owns its motion, the camera never integrates a second,
+   *    lagging copy of the ship position. Only a caller-signalled
+   *    target redefinition (separation / follow switch, opts.
+   *    redefine) creates a residual offset, and that residual alone
+   *    decays through a critically damped spring (tau 0.20 s,
+   *    correction speed capped) while ship translation continues
+   *    underneath it, so the step glides in over ~0.6 s with no
+   *    teleport and no trailing lag. The previous damped follow
+   *    owned absolute position in wall time with a 120 m/s^2
+   *    velocity cap: ascent clock caps hold dtSim/dtReal <= 4
+   *    (never the >8 rigid branch), wall-frame ship acceleration
+   *    is rate^2 x sim acceleration, the caps were outrun, and the
+   *    displayed target lagged the ship by hundreds of metres —
+   *    dragon view at T+1:16 framed empty terrain, no spacecraft.
+   *    Filter clock dtE = wall dt clamped [1/240, 0.5]: a stall
+   *    cannot skip the glide in one frame, and above 8x warp (or a
+   *    far re-anchor) the follow is rigid-exact.
    * 2. Separation blend (4.5 s of filter time from a sep / sideSep
    *    / trunk / Dragon-sep transition or a followCore switch):
    *    the framed centre pulls smoothly toward the midpoint of the
@@ -1291,13 +1300,19 @@ function ancestors98(o,fn,stats){
     if (needed > limitMax * 1.5) return 1; /* cannot frame both: no pulse */
     return clamp(needed / dist, 1, 8);
   }
-  /* One damped-follow step, in place on s {x,xV,VF,prevDes,seededVel}
-     (arrays of 3, filter-time units). desired is [x,y,z]. Returns
-     the innovation residual magnitude before correction. */
-  function sepFollow229(s, desired, dtE, dtSim, dtReal, dist) {
+  /* One anchored-follow step, in place on s {x,xV,VF,prevDes,
+     seededVel,eV} (arrays of 3, filter-time units). desired is
+     [x,y,z]; opts.redefine signals that this frame's desired jump
+     includes a target-definition step (separation / follow switch)
+     on top of ship motion. Returns the residual magnitude before
+     correction. Ship motion is never smoothed here: pose smoothing
+     at the source (240) owns shake, and a camera bolted to the ship
+     by translation cannot lag it at any warp or frame rate. */
+  function sepFollow229(s, desired, dtE, dtSim, dtReal, dist, opts) {
     var i, disp = [0, 0, 0], dispLen = 0;
     for (i = 0; i < 3; i++) { disp[i] = desired[i] - s.prevDes[i]; dispLen += disp[i] * disp[i]; }
     dispLen = Math.sqrt(dispLen);
+    if (!s.eV) s.eV = [0, 0, 0]; /* residual (redefinition) velocity */
     var rate = dtReal > 0 ? dtSim / dtReal : 0;
     if (rate > SEP229.rigidRate || dispLen > Math.max(600, 10 * (dist || 0))) {
       /* High warp or a far re-anchor (handoff/return): rigid, exact
@@ -1305,38 +1320,54 @@ function ancestors98(o,fn,stats){
       for (i = 0; i < 3; i++) {
         s.x[i] = desired[i];
         s.VF[i] = disp[i] / dtE; s.xV[i] = s.VF[i]; s.prevDes[i] = desired[i];
+        s.eV[i] = 0;
       }
       s.seededVel = true;
       return 0;
     }
+    var redefine = !!(opts && opts.redefine);
+    /* Translate the displayed target with the ship. On a redefine
+       frame the displacement mixes ship motion with the definition
+       step, so translate by the predicted ship motion only
+       (VF = desired-velocity estimate, step-free) and let the step
+       land in the residual, which then glides out below. */
+    for (i = 0; i < 3; i++)
+      s.x[i] += redefine && s.seededVel ? s.VF[i] * dtE : disp[i];
     if (!s.seededVel) {
-      for (i = 0; i < 3; i++) { s.VF[i] = disp[i] / dtE; s.xV[i] = s.VF[i]; }
+      for (i = 0; i < 3; i++) s.VF[i] = disp[i] / dtE;
       s.seededVel = true;
-    } else {
+    } else if (!redefine) {
+      /* No wall-acceleration cap: at ascent rate 4 the ship's
+         wall-frame acceleration is 16x sim, and capping VF was
+         exactly what manufactured the ascent lag. VF only predicts
+         one frame of ship motion on a redefine frame, so a plain
+         exponential estimate is enough. */
       var aV = 1 - Math.exp(-dtE / SEP229.velTau);
-      var cap = SEP229.velAccelCap * dtE;
-      for (i = 0; i < 3; i++) {
-        var dv = (disp[i] / dtE - s.VF[i]) * aV;
-        s.VF[i] += clamp(dv, -cap, cap);
-      }
+      for (i = 0; i < 3; i++) s.VF[i] += (disp[i] / dtE - s.VF[i]) * aV;
     }
+    /* Residual decay: critically damped spring on e = desired - x.
+       Translation above preserves e, so this is the only place a
+       redefinition step is absorbed — bounded correction speed,
+       zero overshoot, exact settle. e is identically zero in
+       ordinary flight, so ascent/orbit framing is exact. */
     var u = dtE / SEP229.tau, E = Math.exp(-u);
     var move = [0, 0, 0], moveLen = 0, residLen = 0;
     for (i = 0; i < 3; i++) {
-      var xPred = s.x[i] + s.xV[i] * dtE;
-      var e0 = desired[i] - xPred, w0 = s.VF[i] - s.xV[i];
-      var e1 = E * ((1 + u) * e0 + dtE * w0);
-      var w1 = E * (-dtE / (SEP229.tau * SEP229.tau) * e0 + (1 - u) * w0);
-      move[i] = (desired[i] - e1) - xPred;
+      var e0 = desired[i] - s.x[i];
+      var e1 = E * ((1 + u) * e0 + dtE * s.eV[i]);
+      move[i] = e0 - e1;
       moveLen += move[i] * move[i]; residLen += e0 * e0;
-      s.x[i] = xPred; /* provisional; correction added below, capped */
-      s.xV[i] = s.VF[i] - w1;
+      s.eV[i] = E * (-dtE / (SEP229.tau * SEP229.tau) * e0 + (1 - u) * s.eV[i]);
       s.prevDes[i] = desired[i];
     }
     moveLen = Math.sqrt(moveLen);
     var moveCap = Math.max(8, dist || 0) * dtE;
     var k = moveLen > moveCap ? moveCap / moveLen : 1;
-    for (i = 0; i < 3; i++) s.x[i] += move[i] * k;
+    for (i = 0; i < 3; i++) {
+      s.x[i] += move[i] * k;
+      if (k < 1) s.eV[i] = -move[i] * k / dtE; /* capped: residual vel = -correction vel */
+      s.xV[i] = s.VF[i] - s.eV[i];
+    }
     return Math.sqrt(residLen);
   }
   var _sep229 = null;
@@ -1813,7 +1844,12 @@ function ancestors98(o,fn,stats){
         var followKey = m + '|' + ((st && st.followCore) || '');
         var followChanged = ss.seeded && ss.followKey != null &&
           ss.followKey !== followKey && ss.lastMode === m;
-        if (!sepKind && followChanged) sepKind = 'follow';
+        /* root255: a followCore assignment at ignite (''->'dragon')
+           is not a separation; pre-liftoff there is no departing
+           body, and the blend pulled the dragon target 9.6 m down
+           toward the stage midpoint then back (countdown dip in
+           trace). Follow blends only once flying. */
+        if (!sepKind && followChanged && simT != null && simT > 0) sepKind = 'follow';
         var modeChanged = ss.lastMode != null && ss.lastMode !== m;
         /* A separation noticed long after the fact (eye tap minutes
            later) is a plain chosen switch, not a blend. */
@@ -1828,6 +1864,7 @@ function ancestors98(o,fn,stats){
           ss.prevDes[0] = desired[0]; ss.prevDes[1] = desired[1]; ss.prevDes[2] = desired[2];
           ss.xV[0] = ss.xV[1] = ss.xV[2] = 0;
           ss.VF[0] = ss.VF[1] = ss.VF[2] = 0;
+          if (ss.eV) ss.eV[0] = ss.eV[1] = ss.eV[2] = 0;
           ss.seeded = true; ss.seededVel = false;
           ss.mult = 1; ss.glide = false; ss.upSeeded = false; ss.lagM = 0;
         } else {
@@ -1847,7 +1884,11 @@ function ancestors98(o,fn,stats){
             ss.glide = Math.hypot(ss.offDisp[0], ss.offDisp[1], ss.offDisp[2]) > 1e-6;
             ss.seededVel = false;
           }
-          ss.residM = sepFollow229(ss, desired, dtE, dtSim, dtReal, v.dist);
+          /* root243: only a separation/follow redefinition may
+             create a residual offset; ship motion translates the
+             displayed target exactly (see sepFollow229). */
+          ss.residM = sepFollow229(ss, desired, dtE, dtSim, dtReal, v.dist,
+            (sepKind && !staleSep) ? { redefine: true } : undefined);
           ss.lagM = Math.hypot(desired[0] - ss.x[0], desired[1] - ss.x[1], desired[2] - ss.x[2]);
         }
         /* Departing-body anchor points (real positions). */
@@ -2113,9 +2154,11 @@ function ancestors98(o,fn,stats){
       if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console).lerp(a.seats, 0.30); }
       else if (m === 'screens') { eye.copy(a.seats).lerp(a.console, 0.18); eye.y += 0.35; look.copy(a.console); }
       else {eye.copy(a.middle);look.copy(a.console);}
-      /*240 cabin shake: eye/look come from the stepped vehicle
-       * mesh (0.1s mission steps); smooth both through the same
-       * damped follow as orbit views, drag applied after, exact. */
+      /*240 cabin shake / root243 anchor: eye/look are bolted to
+       * the pose-smoothed vehicle (240 smoothing at the source owns
+       * shake); the anchored follow translates them with the ship
+       * exactly, so the cabin camera can never lag the capsule.
+       * Drag applied after, exact. */
       {
         var cs=_sepState();
         if(!cs._cabin240)cs._cabin240={eye:{x:[eye.x,eye.y,eye.z],xV:[0,0,0],VF:[0,0,0],prevDes:[eye.x,eye.y,eye.z],seededVel:false},

@@ -85,9 +85,11 @@ test('log227a warmup admission: created+pumped behind gate before ready, capped,
   const readyAt = seg.indexOf("setLaunchAssetGate('ready')");
   assert.ok(createAt > -1 && readyAt > createAt, 'warmup exists before ready');
   assert.match(seg, /warmup-gate227/);
-  assert.match(seg, /_wgCap227=\(qaMode\|\|\(typeof launchState!=='undefined'&&launchState\)\)\?0:/,
+  assert.match(seg, /_wgSkip250=\(qaMode\|\|\(typeof launchState!=='undefined'&&launchState\)\)/,
     'countdown/QA never wait behind gate');
-  assert.match(seg, /12000:4000/, 'bounded cap constrained/desktop');
+  assert.match(seg, /_wgCap227=_wgSkip250\?0:/, 'skip zeroes the gate cap');
+  assert.match(seg, /90000:45000/, 'root250 generous total cap constrained/desktop');
+  assert.match(seg, /_wgStall250/, 'root250 progress watchdog bounds a genuine stall');
   assert.match(seg, /shader warmup '\+_wr227\.compiled\+'\/'\+_wr227\.total/,
     'progress labelled compiled/total');
 });
