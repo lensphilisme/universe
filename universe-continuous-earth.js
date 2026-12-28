@@ -542,6 +542,7 @@ function makeState176(T,L,group,scene){
   atlasWidth:state.atlas?.texture?.image?.width||state.atlas?.width||null, /*root243-earth actual bound width*/
   cloudWidth:state.clouds?.material?.alphaMap?.image?.width||0,
   cloudAdmission:state.cloudAdmission243||null,
+  promotion264:state.promotion264?{inFlight:state.promotion264.inFlight,reservedMiB:state.promotion264.reservedMiB,seq:[...state.promotion264.seq]}:null, /*root264 sequencer self-report*/
   atmosphere:state.atmosphere?.report?.()||null,
   photo:{nightOn:state.photo.nightOn,
    maskOn:state.photo.maskOn,shadowOn:state.photo.shadowOn,
@@ -709,6 +710,29 @@ async function attachInner(T,L,group,scene,state){
   const wantSide=h>6500?T.FrontSide:T.BackSide; /*197orbit outward winding: orbit FrontSide lit top, pad inside BackSide underside*/
   if(clouds.material.side!==wantSide){clouds.material.side=wantSide;clouds.material.needsUpdate=true;}
  };
+ /* root264 promotion sequencer: atlas, clouds and night all
+  * trigger at h>25 km — the MAX-Q band where the owner's iPhone
+  * 262 died (T+97, 26 km, wider 421.8 MiB at liftoff). Each
+  * checked the same stale census separately (census age 18-40 s
+  * in that log) and night had no census guard at all, so three
+  * essential decode+upload loads stacked in one frame band.
+  * One promotion in flight at a time, priority atlas > clouds >
+  * night (updateAltitude order), reserve counted against the
+  * wider<500 gate until settle, next admission re-reads the
+  * census after the previous upload landed. Same textures, same
+  * distance gate — sequenced, not cut. A claim older than 180 s
+  * is stealable so a wedged load cannot block the deck forever. */
+ const promo264={inFlight:null,reservedMiB:0,claimedAt:0,seq:[]};
+ state.promotion264=promo264;
+ const gate264=(name,deltaMiB)=>{
+  const now=Date.now();
+  if(promo264.inFlight&&promo264.inFlight!==name&&now-promo264.claimedAt<=180000)return 'busy';
+  const wider=root.__census191?.residencyWiderTotalMiBEstimate;
+  if(Number.isFinite(wider)&&wider+deltaMiB>=500)return 'wider';
+  promo264.inFlight=name;promo264.reservedMiB=deltaMiB;promo264.claimedAt=now;
+  promo264.seq.push(name+'@'+Math.round(now/1000));if(promo264.seq.length>12)promo264.seq.shift();
+  return 'ok';};
+ const settle264=name=>{if(promo264.inFlight===name){promo264.inFlight=null;promo264.reservedMiB=0;}};
  const promoteAtlas=(h)=>{ /* batch183 atlas quality lazy: promotion only above 25 km */
   const a=state.atlas;
   if(a.high||a.pending||!(h>25000)||Date.now()-a.attemptedAt<=30000)return; /*240 quality-low (auto fps tier) silently blocked atlas all flight on slow devices; census headroom + angular admission below are the memory guards, detail is distance-decided*/
@@ -722,8 +746,9 @@ async function attachInner(T,L,group,scene,state){
   /*197 4K atlas +32 MiB and night +10.7 must not break the
    * close-zoom wider<500 gate (upper full adds ~96 over far):
    * admit only with published census headroom for all three. */
-  const wider197=root.__census191?.residencyWiderTotalMiBEstimate;
-  if(Number.isFinite(wider197)&&wider197+44>=500) /*202batchB reserve only the atlas+night delta (+33.5 4K atlas, +10.7 night): the +96 upper-stage reserve double-counted a capsule already inside the wider census, so 4K atlas never admitted in orbit and coast stayed 2K-blurry at 397 km; hard <500 unchanged*/{a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'197 wider headroom '+wider197};return;}
+  const gateA264=gate264('atlas',44); /*202batchB reserve atlas+night delta; root264 sequencer owns the wider<500 check*/
+  if(gateA264==='busy')return; /* retry next frame, attemptedAt untouched */
+  if(gateA264==='wider'){a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'264 wider headroom'};return;}
   a.pending=true;a.attemptedAt=Date.now();
   acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0) /*240 atlas is the surface under the ship: hires priority was held by constrained admission all flight (moon237 cloud pattern), coast stayed 2K patterned ocean at 254 km; census headroom gate above still guards memory*/.then(({tex:hi,shared:hiShared})=>{
    hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
@@ -731,10 +756,10 @@ async function attachInner(T,L,group,scene,state){
     * onCancel releases hi exactly once, pending clears on settle. */
    let settled=false;
    const assign=()=>{if(settled)return;settled=true;try{state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}if(state.globeFar){state.globeFar.material.map=hi;state.globeFar.material.needsUpdate=true;} /* deep-local-156 near surface and far globe share the one promoted atlas object */
-   const old=a.texture,oldShared=a.shared;a.texture=hi;a.shared=hiShared;a.high=true;a.width=Number.isFinite(hi.image?.width)&&hi.image.width>0?hi.image.width:a.width;if(old&&old!==hi)releaseShared(old,'continuous-earth',oldShared);}finally{a.pending=false;}};
-   const cancel=()=>{if(settled)return;settled=true;try{if(a.texture!==hi)releaseShared(hi,'continuous-earth',hiShared);}finally{a.pending=false;}};
+   const old=a.texture,oldShared=a.shared;a.texture=hi;a.shared=hiShared;a.high=true;a.width=Number.isFinite(hi.image?.width)&&hi.image.width>0?hi.image.width:a.width;if(old&&old!==hi)releaseShared(old,'continuous-earth',oldShared);}finally{a.pending=false;settle264('atlas');}};
+   const cancel=()=>{if(settled)return;settled=true;try{if(a.texture!==hi)releaseShared(hi,'continuous-earth',hiShared);}finally{a.pending=false;settle264('atlas');}};
    try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(hi,assign,{essential:true,tag:'continuous-earth-atlas',onCancel:cancel}) /*root243-earth essential surface atlas, was cancellable*/;else assign();}catch(e){cancel();console.warn('Earth atlas promotion deferred',e);}
-  }).catch(e=>{a.pending=false;console.warn('Earth atlas promotion deferred',e);});
+  }).catch(e=>{a.pending=false;settle264('atlas');console.warn('Earth atlas promotion deferred',e);});
  };
  /* root243-earth: hires cloud deck was only prepared on the
   * destination/approach route; a flown ascent never triggered it,
@@ -747,11 +772,12 @@ async function attachInner(T,L,group,scene,state){
  const promoteClouds=(h)=>{
   if(!(h>25000)||Date.now()-cloudAttemptedAt243<=60000)return;
   if((clouds.material.alphaMap?.image?.width||0)>2048)return;
-  const wider=root.__census191?.residencyWiderTotalMiBEstimate;
   const reserve=state.atlas?.high?32:76;
-  if(Number.isFinite(wider)&&wider+reserve>=500){cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'defer',reason:'wider headroom '+wider};return;}
+  const gateC264=gate264('clouds',reserve);
+  if(gateC264==='busy')return;
+  if(gateC264==='wider'){cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'defer',reason:'264 wider headroom'};return;}
   cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'admit',reserveMiB:reserve};
-  try{root.UniverseCloudAtlas?.prepare?.()?.catch?.(()=>{});}catch(_){}
+  try{const pr=root.UniverseCloudAtlas?.prepare?.();if(pr&&pr.then)pr.then(()=>settle264('clouds'),()=>settle264('clouds'));else settle264('clouds');}catch(_){settle264('clouds');}
  };
  /* deep-local-157 one altitude update: LOD/clouds/atlas/photo. */
  const admitNight=(h)=>{
@@ -760,6 +786,9 @@ async function attachInner(T,L,group,scene,state){
   const admit=root.UniverseAssetConditioning?.textureAdmission?.({projectedPx:photoState168(h).projectedPx});
   ph.nightAdmission=admit||null;
   if(admit&&admit.neededWidth<=512){ph.nightAttemptedAt=Date.now();return;}
+  const gateN264=gate264('night',11); /* root264: night was the unguarded third load at 25 km */
+  if(gateN264==='busy')return;
+  if(gateN264==='wider'){ph.nightAttemptedAt=Date.now();ph.nightAdmission={...(admit||{}),decision:'defer',reason:'264 wider headroom'};return;}
   ph.nightPending=true;ph.nightAttemptedAt=Date.now();
   acquireShared('assets/tex/earth_nightmap_2k.jpg','continuous-earth-night',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0) /*240 night lights same held-queue fault: night entry stayed black*/.then(({tex:nt,shared:ns})=>{
    nt.colorSpace=T.SRGBColorSpace;if((nt.anisotropy||1)<4){nt.anisotropy=4;nt.needsUpdate=true;}
@@ -768,12 +797,12 @@ async function attachInner(T,L,group,scene,state){
    let settled=false;
    const assign=()=>{if(settled)return;settled=true;
     photoU.uNight168.value=nt;photoU.uNightOn168.value=1;
-    ph.nightOn=true;ph.nightShared=ns;ph.nightPending=false;};
+    ph.nightOn=true;ph.nightShared=ns;ph.nightPending=false;settle264('night');};
    const cancel=()=>{if(settled)return;settled=true;
-    releaseShared(nt,'continuous-earth-night',ns);ph.nightPending=false;};
+    releaseShared(nt,'continuous-earth-night',ns);ph.nightPending=false;settle264('night');};
    try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(nt,assign,{essential:true,tag:'continuous-earth-night',onCancel:cancel}) /*root243-earth*/;else assign();}
    catch(e){cancel();console.warn('Earth night lights deferred',e);}
-  }).catch(e=>{ph.nightPending=false;console.warn('Earth night lights deferred',e);});};
+  }).catch(e=>{ph.nightPending=false;settle264('night');console.warn('Earth night lights deferred',e);});};
  state.updateAltitude=(h,simMs,shipH)=>{
   if(!Number.isFinite(h))return h;
   state.applyLod(h/1000);updateClouds(h,simMs);
@@ -782,7 +811,7 @@ async function attachInner(T,L,group,scene,state){
    * started promotion only after switching to dragon view. LOD and
    * clouds stay camera-distance decided. */
   const admitH=Math.max(h,Number.isFinite(shipH)?shipH:0);
-  promoteAtlas(admitH);admitNight(admitH);promoteClouds(admitH); /*root243-earth*/
+  promoteAtlas(admitH);promoteClouds(admitH);admitNight(admitH); /*root264 priority atlas>clouds>night, sequencer admits one*/
   const ps=photoState168(h);state.photo.strengths=ps;
   photoU.uGlint168.value=ps.glintStrength;
   photoU.uNightStr168.value=ps.nightStrength;

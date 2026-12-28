@@ -59,7 +59,8 @@ test('emergency separation after slew pushes trunk ahead, never through capsule'
  assert.ok(dot(P.sub(sep.velocityMps,s.v),[0,1,0])>0.89,'pushed further ahead');
 });
 test('painted-frame cap binds during attitude slew',()=>{
- assert.equal(EA.transitionFrameBudgetS({attitudeErrorRad:3}),2);
+ assert.equal(EA.transitionFrameBudgetS({attitudeErrorRad:3}),5); /*root265 large-error slew*/
+ assert.equal(EA.transitionFrameBudgetS({attitudeErrorRad:0.1}),2);
  assert.equal(EA.transitionFrameBudgetS({attitudeErrorRad:0}),null);
  const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
  assert.match(app,/capsuleAttitude261\?\.noseAxisM/);

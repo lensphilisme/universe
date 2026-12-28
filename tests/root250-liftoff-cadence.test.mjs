@@ -14,7 +14,7 @@ function loadRuntime() {
   return sandbox.UniverseRuntime || sandbox.window?.UniverseRuntime;
 }
 
-test('root250 fence gate: stalled fence drops after cap, cadence resumes', () => {
+test('root263 fence gate: pending fence never dropped for age, presented frame bounded', () => {
   const R = loadRuntime();
   assert.ok(R?.createGPUFrameGate, 'runtime exposes createGPUFrameGate');
   let deletes = 0;
@@ -26,10 +26,10 @@ test('root250 fence gate: stalled fence drops after cap, cadence resumes', () =>
   gate.submitted(gl, 16);
   assert.equal(gate.ready(gl, 32), false, 'queue depth bounded at two');
   assert.equal(gate.ready(gl, 200), false, 'still bounded inside cap');
-  assert.equal(gate.ready(gl, 300), true, 'stale fence dropped past 250ms cap, rendering resumes');
-  assert.equal(gate.report().dropped, 2);
-  assert.equal(gate.report().pending, false);
-  assert.ok(deletes >= 2);
+  assert.equal(gate.ready(gl, 300), false, 'root263: age never drops a pending fence (queue backlog = stale presented frame)');
+  assert.equal(gate.ready(gl, 60000), false, 'still bounded until the GPU signals');
+  assert.equal(gate.report().dropped, 0);
+  assert.equal(gate.report().pending, true);
 });
 
 test('root250 warmup: no compiles in terminal count, pad-idle only', () => {
@@ -42,7 +42,7 @@ test('root250 warmup: no compiles in terminal count, pad-idle only', () => {
 test('root250 fence: bounded pending in runtime source', () => {
   const rt = read('universe-runtime.js');
   assert.ok(rt.includes('maxPendingMs=5000'), 'pending cap is lost-fence recovery only');
-  assert.ok(rt.includes('dropped+=fences.length'), 'stale fences dropped, counted');
+  assert.ok(rt.includes('root263 presented-frame root'), 'pending fence never dropped for age');
 });
 
 test('root250 cadence: fence waits render submit only, never sim/camera', () => {

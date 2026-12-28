@@ -536,7 +536,18 @@ function create(T,scene,model,extraRoots){
    let reparented229=false;
    for(const g of groups){for(const o of g.items)if(itemParents229.get(o)!==(o.parent||null)){reparented229=true;break;}if(reparented229)break;}
    if(reparented229){updateWorldMatrix98(model,true,true);for(const r of extraRoots||[])updateWorldMatrix98(r,true,true);rebuildMatrixNodes229();}
-   else for(const n of matrixNodes229)_worldMatrixNode98(n);
+
+
+
+
+
+
+
+
+   const updated264=new Set();stats.matrixUpdated264=0;
+   const updateChain264=o=>{const chain=[];let p=o,_pd=0;
+    while(p&&_pd++<512&&!updated264.has(p)){chain.push(p);p=p.parent;}
+    for(let i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);updated264.add(chain[i]);stats.matrixUpdated264++;}};
    updateWorldMatrix98(scene,true,false);
    updateMatrixWorld98(camera);
    inverse.copy(scene.matrixWorld).invert();
@@ -567,6 +578,7 @@ function create(T,scene,model,extraRoots){
     if(group.sourceRevision!==sourceRevision){group.sourceRevision=sourceRevision;pairs.clear();}
     const reject=stats.rejected;
     let count=0;used.length=0;
+    const cand264=[];
     for(const o of items){
      if(!visible229(o)){reject.hidden++;continue;}
      if(!o.layers.test(camera.layers)){reject.layer++;continue;}
@@ -603,6 +615,11 @@ function create(T,scene,model,extraRoots){
       if(!proof.equal){reject.changed++;continue;}
      }
      if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask){reject.flags++;continue;}
+     cand264.push(o);
+    }
+    if(cand264.length<3){reject.smallGroup+=cand264.length;continue;}
+    for(const o of cand264)updateChain264(o);
+    for(const o of cand264){
      if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o)){reject.frustum++;continue;}
      if(inverseIdentity229)matrix.copy(o.matrixWorld);else matrix.copy(inverse).multiply(o.matrixWorld);
      const e=matrix.elements;

@@ -527,7 +527,7 @@
         ' phase=' + fmt229(c.statePhase) + ' missionT=' + fmt229(c.missionT, 's') +
         ' recorder@' + fmtS229(c.atMs) + ' contactAgeS=' + fmt229(c.contactAgeS) +
         ' peakG=' + fmt229(c.peakG) + ' shieldPct=' + fmt229(c.shieldPct) +
-        ' trunk=' + fmt229(c.trunk) + ' drogue=' + c.drogueReq + ' main=' + c.mainReq +
+        ' trunkJettisoned=' + fmt229(c.trunk) + ' drogue=' + c.drogueReq + ' main=' + c.mainReq +
         ' failure=' + fmt229(c.failure) + (c.chuteFailure ? ' chuteFailure=' + c.chuteFailure : '') +
         (sd.preContact ? ' preContactAltKm=' + fmt229(sd.preContact.altKm) + '@' + fmtS229(sd.preContact.atMs) +
           ' preRvPhase=' + fmt229(sd.preContact.rvPhase) : ''));
@@ -536,7 +536,7 @@
       else if (c.contactSpeedMps > 10) warn('splash-speed-high=' + c.contactSpeedMps + 'm/s>10 (nominal ~6.7-7.3)');
       if (c.altKm !== null && c.altKm > 1) warn('contact-altitude=' + c.altKm + 'km>1km at contact latch');
       if (c.altM !== null && c.altM > 100) warn('contact-altitude=' + c.altM + 'm>100m at contact latch');
-      if (c.trunk === true) warn('trunk-still-attached-at-contact');
+      if (c.trunk === false) warn('trunk-still-attached-at-contact'); /*root265 provider trunk=trunkJettisoned; was inverted*/
       if (c.failure) fail('return-failure=' + c.failure);
       if (c.chuteFailure) fail('chute-failure=' + c.chuteFailure);
       if (c.shieldPct !== null && c.shieldPct <= 0) fail('shield-exhausted shieldPct=' + c.shieldPct);
@@ -546,7 +546,7 @@
         ' guidance=' + fmt229(lr.guidancePhase) + ' altKm=' + fmt229(lr.altKm) +
         ' missionT=' + fmt229(lr.missionT, 's') + ' recorder@' + fmtS229(lr.atMs) +
         ' peakG=' + fmt229(lr.peakG) + ' shieldPct=' + fmt229(lr.shieldPct) +
-        ' trunk=' + fmt229(lr.trunk) + ' drogue=' + lr.drogueReq + ' main=' + lr.mainReq +
+        ' trunkJettisoned=' + fmt229(lr.trunk) + ' drogue=' + lr.drogueReq + ' main=' + lr.mainReq +
         ' failure=' + fmt229(lr.failure));
       if (lr.failure) fail('return-failure=' + lr.failure);
       if (lr.altKm !== null && lr.altKm < -1) warn('altitude-below-surface altKm=' + lr.altKm + ' without contact latch');

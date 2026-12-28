@@ -31,10 +31,12 @@ test('physics rates: attitude flip ~22 sim-s, frame sampling only',()=>{
  assert.ok(peak<=EA.ATTITUDE.maxRateRadS+1e-9,'rate limit');
  assert.equal(EA.attitudeStep(1,0,0).stepRad,0,'no sim time, no motion');
  /* Frame sampling bound: sim-s per painted frame, not a warp cap. */
- assert.equal(EA.transitionFrameBudgetS({stage2AgeS:30}),2);
- assert.equal(EA.transitionFrameBudgetS({trunkAgeS:10}),2);
+ assert.equal(EA.transitionFrameBudgetS({stage2AgeS:30}),10); /*root265 age ramp*/
+ assert.equal(EA.transitionFrameBudgetS({trunkAgeS:10}),5); /*root265*/
+ assert.equal(EA.transitionFrameBudgetS({trunkAgeS:1}),1);
  assert.equal(EA.transitionFrameBudgetS({stage2AgeS:90,trunkAgeS:90}),null);
- assert.equal(EA.transitionFrameBudgetS({entryCommitted:true,altitudeM:90000}),2);
+ assert.equal(EA.transitionFrameBudgetS({entryCommitted:true,altitudeM:135000}),2); /*root260 approach band*/
+ assert.equal(EA.transitionFrameBudgetS({entryCommitted:true,altitudeM:90000}),null);
  assert.equal(EA.transitionFrameBudgetS({entryCommitted:true,altitudeM:200000}),null);
  assert.equal(EA.transitionFrameBudgetS({}),null);
 });

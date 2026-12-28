@@ -113,9 +113,18 @@ function trunkTipOffRadS(){
  * first; this binds only when frames starve. */
 function transitionFrameBudgetS(input){
  const i=input||{};
- const young=a=>Number.isFinite(a)&&a>=0&&a<60;
- if(young(i.stage2AgeS)||young(i.trunkAgeS))return 2;
- if(Number.isFinite(i.attitudeErrorRad)&&i.attitudeErrorRad>0.02)return 2; /*root261 painted 180deg slew*/
+ /*root265 age-scaled separation sampling: flat 2 sim-s/frame for
+  * 60 sim-s read as frozen/stuck at low fps + high warp, then time
+  * jumped when the cap lifted. Disconnect itself is painted by the
+  * event break; first 3 sim-s stay tight (gap <=~1 m/frame at real
+  * 0.9 m/s drift), then the bound ramps smoothly with age so drift
+  * accelerates visibly, never stall-then-jump. Gap increment stays
+  * <=~9 m/painted frame at every age. */
+ const youngCap=a=>!Number.isFinite(a)||a<0||a>=60?null:a<3?1:a<10?2:a<30?5:10;
+ const _yc=[youngCap(i.stage2AgeS),youngCap(i.trunkAgeS)].filter(v=>v!==null);
+ if(_yc.length)return Math.min(..._yc);
+ if(Number.isFinite(i.attitudeErrorRad)&&i.attitudeErrorRad>0.02)
+  return i.attitudeErrorRad>0.5?5:2; /*root261 painted slew; root265 large-error slew not frozen*/
  /* root243-entry: bind in the approach band, not only below the
   * 130 km jettison/entry interface. Binding only below it let one
   * starved/skip frame starting above 130 km straddle the trunk

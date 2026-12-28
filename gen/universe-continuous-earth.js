@@ -542,6 +542,7 @@ function makeState176(T,L,group,scene){
   atlasWidth:state.atlas?.texture?.image?.width||state.atlas?.width||null,
   cloudWidth:state.clouds?.material?.alphaMap?.image?.width||0,
   cloudAdmission:state.cloudAdmission243||null,
+  promotion264:state.promotion264?{inFlight:state.promotion264.inFlight,reservedMiB:state.promotion264.reservedMiB,seq:[...state.promotion264.seq]}:null,
   atmosphere:state.atmosphere?.report?.()||null,
   photo:{nightOn:state.photo.nightOn,
    maskOn:state.photo.maskOn,shadowOn:state.photo.shadowOn,
@@ -709,6 +710,29 @@ async function attachInner(T,L,group,scene,state){
   const wantSide=h>6500?T.FrontSide:T.BackSide;
   if(clouds.material.side!==wantSide){clouds.material.side=wantSide;clouds.material.needsUpdate=true;}
  };
+
+
+
+
+
+
+
+
+
+
+
+
+ const promo264={inFlight:null,reservedMiB:0,claimedAt:0,seq:[]};
+ state.promotion264=promo264;
+ const gate264=(name,deltaMiB)=>{
+  const now=Date.now();
+  if(promo264.inFlight&&promo264.inFlight!==name&&now-promo264.claimedAt<=180000)return 'busy';
+  const wider=root.__census191?.residencyWiderTotalMiBEstimate;
+  if(Number.isFinite(wider)&&wider+deltaMiB>=500)return 'wider';
+  promo264.inFlight=name;promo264.reservedMiB=deltaMiB;promo264.claimedAt=now;
+  promo264.seq.push(name+'@'+Math.round(now/1000));if(promo264.seq.length>12)promo264.seq.shift();
+  return 'ok';};
+ const settle264=name=>{if(promo264.inFlight===name){promo264.inFlight=null;promo264.reservedMiB=0;}};
  const promoteAtlas=(h)=>{
   const a=state.atlas;
   if(a.high||a.pending||!(h>25000)||Date.now()-a.attemptedAt<=30000)return;
@@ -722,8 +746,9 @@ async function attachInner(T,L,group,scene,state){
 
 
 
-  const wider197=root.__census191?.residencyWiderTotalMiBEstimate;
-  if(Number.isFinite(wider197)&&wider197+44>=500)  {a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'197 wider headroom '+wider197};return;}
+  const gateA264=gate264('atlas',44);
+  if(gateA264==='busy')return;
+  if(gateA264==='wider'){a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'264 wider headroom'};return;}
   a.pending=true;a.attemptedAt=Date.now();
   acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0)  .then(({tex:hi,shared:hiShared})=>{
    hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
@@ -731,10 +756,10 @@ async function attachInner(T,L,group,scene,state){
 
    let settled=false;
    const assign=()=>{if(settled)return;settled=true;try{state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}if(state.globeFar){state.globeFar.material.map=hi;state.globeFar.material.needsUpdate=true;}
-   const old=a.texture,oldShared=a.shared;a.texture=hi;a.shared=hiShared;a.high=true;a.width=Number.isFinite(hi.image?.width)&&hi.image.width>0?hi.image.width:a.width;if(old&&old!==hi)releaseShared(old,'continuous-earth',oldShared);}finally{a.pending=false;}};
-   const cancel=()=>{if(settled)return;settled=true;try{if(a.texture!==hi)releaseShared(hi,'continuous-earth',hiShared);}finally{a.pending=false;}};
+   const old=a.texture,oldShared=a.shared;a.texture=hi;a.shared=hiShared;a.high=true;a.width=Number.isFinite(hi.image?.width)&&hi.image.width>0?hi.image.width:a.width;if(old&&old!==hi)releaseShared(old,'continuous-earth',oldShared);}finally{a.pending=false;settle264('atlas');}};
+   const cancel=()=>{if(settled)return;settled=true;try{if(a.texture!==hi)releaseShared(hi,'continuous-earth',hiShared);}finally{a.pending=false;settle264('atlas');}};
    try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(hi,assign,{essential:true,tag:'continuous-earth-atlas',onCancel:cancel})  ;else assign();}catch(e){cancel();console.warn('Earth atlas promotion deferred',e);}
-  }).catch(e=>{a.pending=false;console.warn('Earth atlas promotion deferred',e);});
+  }).catch(e=>{a.pending=false;settle264('atlas');console.warn('Earth atlas promotion deferred',e);});
  };
 
 
@@ -747,11 +772,12 @@ async function attachInner(T,L,group,scene,state){
  const promoteClouds=(h)=>{
   if(!(h>25000)||Date.now()-cloudAttemptedAt243<=60000)return;
   if((clouds.material.alphaMap?.image?.width||0)>2048)return;
-  const wider=root.__census191?.residencyWiderTotalMiBEstimate;
   const reserve=state.atlas?.high?32:76;
-  if(Number.isFinite(wider)&&wider+reserve>=500){cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'defer',reason:'wider headroom '+wider};return;}
+  const gateC264=gate264('clouds',reserve);
+  if(gateC264==='busy')return;
+  if(gateC264==='wider'){cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'defer',reason:'264 wider headroom'};return;}
   cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'admit',reserveMiB:reserve};
-  try{root.UniverseCloudAtlas?.prepare?.()?.catch?.(()=>{});}catch(_){}
+  try{const pr=root.UniverseCloudAtlas?.prepare?.();if(pr&&pr.then)pr.then(()=>settle264('clouds'),()=>settle264('clouds'));else settle264('clouds');}catch(_){settle264('clouds');}
  };
 
  const admitNight=(h)=>{
@@ -760,6 +786,9 @@ async function attachInner(T,L,group,scene,state){
   const admit=root.UniverseAssetConditioning?.textureAdmission?.({projectedPx:photoState168(h).projectedPx});
   ph.nightAdmission=admit||null;
   if(admit&&admit.neededWidth<=512){ph.nightAttemptedAt=Date.now();return;}
+  const gateN264=gate264('night',11);
+  if(gateN264==='busy')return;
+  if(gateN264==='wider'){ph.nightAttemptedAt=Date.now();ph.nightAdmission={...(admit||{}),decision:'defer',reason:'264 wider headroom'};return;}
   ph.nightPending=true;ph.nightAttemptedAt=Date.now();
   acquireShared('assets/tex/earth_nightmap_2k.jpg','continuous-earth-night',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0)  .then(({tex:nt,shared:ns})=>{
    nt.colorSpace=T.SRGBColorSpace;if((nt.anisotropy||1)<4){nt.anisotropy=4;nt.needsUpdate=true;}
@@ -768,12 +797,12 @@ async function attachInner(T,L,group,scene,state){
    let settled=false;
    const assign=()=>{if(settled)return;settled=true;
     photoU.uNight168.value=nt;photoU.uNightOn168.value=1;
-    ph.nightOn=true;ph.nightShared=ns;ph.nightPending=false;};
+    ph.nightOn=true;ph.nightShared=ns;ph.nightPending=false;settle264('night');};
    const cancel=()=>{if(settled)return;settled=true;
-    releaseShared(nt,'continuous-earth-night',ns);ph.nightPending=false;};
+    releaseShared(nt,'continuous-earth-night',ns);ph.nightPending=false;settle264('night');};
    try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(nt,assign,{essential:true,tag:'continuous-earth-night',onCancel:cancel})  ;else assign();}
    catch(e){cancel();console.warn('Earth night lights deferred',e);}
-  }).catch(e=>{ph.nightPending=false;console.warn('Earth night lights deferred',e);});};
+  }).catch(e=>{ph.nightPending=false;settle264('night');console.warn('Earth night lights deferred',e);});};
  state.updateAltitude=(h,simMs,shipH)=>{
   if(!Number.isFinite(h))return h;
   state.applyLod(h/1000);updateClouds(h,simMs);
@@ -782,7 +811,7 @@ async function attachInner(T,L,group,scene,state){
 
 
   const admitH=Math.max(h,Number.isFinite(shipH)?shipH:0);
-  promoteAtlas(admitH);admitNight(admitH);promoteClouds(admitH);
+  promoteAtlas(admitH);promoteClouds(admitH);admitNight(admitH);
   const ps=photoState168(h);state.photo.strengths=ps;
   photoU.uGlint168.value=ps.glintStrength;
   photoU.uNightStr168.value=ps.nightStrength;

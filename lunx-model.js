@@ -2365,6 +2365,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
   detailColdRoots=details.length;
   // GPU-only fine-grained paging is safe for animated interior meshes;
   // CPU eviction remains limited to validated source-addressable assemblies.
+  /* root263: in ascent the site/pad is subpixel and never a
+   * restore target until return; retire it so its evicted
+   * payload is not counted wantedCold (owner 858 at MAX-Q) and
+   * never queues a restore into powered flight. Cleared on
+   * return/reset (reset already clearRetired). */
+  if(missionT!==null&&missionT>30)geometryResidency?.retireAssemblies?.(['site','pad']);
   if(!frozen)coldManager.update([...roots,...details]);
   /* Corrective: detail CPU eviction off in production. Owner log:
    * wantedCold 578 site payload evicted in flight while assembly
@@ -2406,6 +2412,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   // returnSnap is the physics-driven capsule-only return state already
   // used by update() to hide the separated second stage.
   const retired=!!(st?.returnSnap&&!st?.snap?.escape&&stage2Visual&&stage2Only.size); /* deep-local-113 */
+  if(st?.returnSnap)geometryResidency?.clearRetired?.(); /* root263 landing needs site again */
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
   if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}const waitingIds=[];for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){/*181*/if(window.UniverseLaunchCam?.mode?.()!=='ground'){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}else a.o.visible=true;/*182 ground unhide*/const id=a.kind==='pad'?'site':a.kind;if(!waitingIds.includes(id))waitingIds.push(id);}streamLoading(gateDecision(waitingIds,()=>{if(hasColdPayload()){lastColdScan=performance.now();geometryResidency.scan([],false);}}),{demanded:waitingIds});renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}

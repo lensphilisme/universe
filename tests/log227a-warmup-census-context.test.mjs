@@ -109,7 +109,7 @@ test('log227a cutaway: no release into powered ascent, sep/coast do not pre-prep
 });
 
 test('log227a context restore: staged force requeue, extending window, census stashed', () => {
-  assert.match(app, /stageWarmupEnqueue189\(L,\[\.\.\.L\.effectWarmupObjects\],true\)/);
+  assert.match(app, /stageWarmupEnqueue189\(L,L\.effectWarmupObjects\.slice\(\),true\)/);
   assert.match(app, /function stageWarmupEnqueue189\(L,objs,force227\)/);
   assert.match(app, /enqueue\(part,force227\?\{force:true\}:undefined\)/);
   assert.match(app, /__contextRestoreStart227/);
