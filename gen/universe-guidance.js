@@ -4431,6 +4431,8 @@ function finitePropulsionCmd(s,target,points){
      }
     }
 
+    if(prop._daylightWait275?.waiting)prop._daylightWait275.waiting=false;
+
 
     if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
        !s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached){

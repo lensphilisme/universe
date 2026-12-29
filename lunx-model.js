@@ -805,6 +805,25 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   * assemblies excluded (breakup/inspection read originals);
   * instanced-batch originals excluded (shared geometry). Shared
   * geometry protection is the existing used-set deletion. */
+ // Preserve small site buffers needed again on restart. Charge the full
+ // backing store, even when an attribute is only a slice of a large GLB.
+ const restartBuffers=new WeakSet(),siteRestartBudget=opts.siteRestartBudget||0;
+ let restartBytes=0;
+ function retainSite(g){
+  const buffers=new Set();
+  for(const a of [...Object.values(g.attributes),g.index]){
+   if(!a)continue;
+   const buf=a.array?.buffer||a.data?.array?.buffer;
+   if(!buf)return false;
+   if(!restartBuffers.has(buf))buffers.add(buf);
+  }
+  let bytes=0;
+  for(const buf of buffers)bytes+=buf.byteLength;
+  if(restartBytes+bytes>siteRestartBudget)return false;
+  for(const buf of buffers)restartBuffers.add(buf);
+  restartBytes+=bytes;
+  return true;
+ }
  const mergedCold192=new Set();let mergedColdBytes192=0;
  let lastWantedGeometries=new Set(),lastWantedImages=new Set();
  /* deep-local-91: isCold/coldIn are called per frame from
@@ -843,7 +862,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  let evictQueuedBytes=0,wantedColdCount=0,wantedColdDirty=true,oldestPendingSince=0;
  const coldCounts=new Map();
  const coldCountAdd=(id,delta)=>{const n=(coldCounts.get(id)||0)+delta;if(n>0)coldCounts.set(id,n);else coldCounts.delete(id);};
- function recomputeWantedCold(){let n=0;for(const [g,e] of cold)if(lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly))n++;for(const [src,e] of coldImages)if(lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly))n++;wantedColdCount=n;wantedColdDirty=false;return n;}
+ function recomputeWantedCold(){let n=0;for(const [g,e] of cold)if(!mergedCold192.has(g)&&lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly))n++;for(const [src,e] of coldImages)if(lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly))n++;wantedColdCount=n;wantedColdDirty=false;return n;}
  function recordEvict(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'geometry-eviction',action,queued:evictSize(),evictBudget:evictBudget===Infinity?null:evictBudget,...extra},true);}catch(e){}}
  /* Perf audit, same mirror as pumpDispose above: head index not
   * shift(), cancellations count toward the pump bound, one
@@ -959,7 +978,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map(),assemblyWantedGeometry=new Set(),assemblyWantedImages=new Set(),mergedWanted192=new Set();
   walk98(scope,o=>{
    const isCold=coldNodes.has(o)||detailNodes.has(o);
-   if(o.geometry){const merged192=!!(o.userData?.rigidMerged&&o.geometry.userData?.v60StreamSource?.assembly==='site');if(merged192)mergedWanted192.add(o.geometry);(isCold||merged192?wanted:used).add(o.geometry);if(coldNodes.has(o))assemblyWantedGeometry.add(o.geometry);} /*192 merged site original wanted-cold; used-set deletion below protects shared geometry*/
+   if(o.geometry){const merged192=!!(!opts.restoreMerged&&o.userData?.rigidMerged&&o.geometry.userData?.v60StreamSource?.assembly==='site');if(merged192)mergedWanted192.add(o.geometry);(isCold||merged192?wanted:used).add(o.geometry);if(coldNodes.has(o))assemblyWantedGeometry.add(o.geometry);} /*192 merged site original wanted-cold; used-set deletion below protects shared geometry*/
    if(imageEligible.size)imageUses(o,(source,texture)=>{
     if(texture.isCompressedTexture)for(const m of texture.mipmaps||[]){const buf=m.data?.buffer;if(!buf)continue;let owners=mipOwners.get(buf);if(!owners)mipOwners.set(buf,owners=new Set());owners.add(source);}
     if(isCold){if(!wantedImages.has(source))wantedImages.set(source,new Set());wantedImages.get(source).add(texture);if(coldNodes.has(o))assemblyWantedImages.add(source);}
@@ -968,7 +987,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   });
   for(const g of used)wanted.delete(g);
   for(const source of wantedImages.keys())if(usedImages.has(source)||usedData.has(source.data))wantedImages.delete(source);
-  lastWantedGeometries=wanted;lastWantedImages=new Set(wantedImages.keys());coldVersion++;
+  lastWantedGeometries=wanted;lastWantedImages=new Set(wantedImages.keys());wantedColdDirty=true;coldVersion++;
   const restores=new Map();
   const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map(),compressed:new Map()});return restores.get(id);};
   /* A DEMANDED assembly's cold payload restores even if it also sits
@@ -979,7 +998,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
      end with nothing loading. Undemanded payload stays kept-cold. */
   /*c*/
   const wantedDemand=id=>(demanded?.get(id)||0)>=20;
-  for(const [g,entry] of cold)if(!wanted.has(g)||wantedDemand(entry.assembly))bucket(entry.assembly).geometries.set(entry.key,g);
+  for(const [g,entry] of cold)if(!wanted.has(g)||(wantedDemand(entry.assembly)&&!mergedCold192.has(g)))bucket(entry.assembly).geometries.set(entry.key,g);
   for(const [source,entry] of coldImages)if(!wantedImages.has(source)||wantedDemand(entry.address.assembly)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
   for(const [id,payload] of restores){
    if(retiredAssemblies.has(id))continue; /* anticipate-3: retired site/booster cold payload stays cold after handoff */
@@ -995,7 +1014,8 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
    const source=g.userData?.v60StreamSource;
    if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||Date.now()-(restoredAt.get(g)||0)<30000||!g.attributes?.position||!allowSource(g,source))continue;
    if(detailAssemblies&&!detailAssemblies.has(source.assembly)&&!assemblyWantedGeometry.has(g))continue;
-   const merged192=mergedWanted192.has(g)&&!assemblyWantedGeometry.has(g);
+   const merged192=mergedWanted192.has(g);
+   if(siteRestartBudget&&source.assembly==='site'&&!mergedWanted192.has(g)&&retainSite(g))continue;
    if(enqueueEvict(g,()=>{
     if(cold.has(g)||pending.has(source.assembly)||!g.attributes?.position)return;
     if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
@@ -1080,11 +1100,11 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // resident — that cold payload must never gate/hide the capsule.
  function coldIn(root,excludeGeometries=null,excludeImages=null,excludeWanted=false){return coldMemoised(root,'coldIn',excludeGeometries,excludeImages,excludeWanted);}
  function coldByAssembly(){return Object.fromEntries(coldCounts);} /* deep-local-89 O(assemblies), maintained counters */
- async function restoreAll(){evictQueue=[];evictHead=0;evictQueued.clear();evictQueuedBytes=0;retiredAssemblies.clear();wantedColdDirty=true;retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
+ async function restoreAll(){evictQueue=[];evictHead=0;evictQueued.clear();evictQueuedBytes=0;retiredAssemblies.clear();wantedColdDirty=true;retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false,null,{restoreMerged:true});await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
  function retireAssemblies(ids){for(const id of ids||[])retiredAssemblies.add(id);wantedColdDirty=true;
    for(let i=restoreQueue.length-1;i>=0;i--)if(retiredAssemblies.has(restoreQueue[i].id)){const j=restoreQueue.splice(i,1)[0];pending.delete(j.id);const _was=pendingSince.get(j.id);pendingSince.delete(j.id);if(_was&&_was===oldestPendingSince){oldestPendingSince=0;for(const v of pendingSince.values())if(!oldestPendingSince||v<oldestPendingSince)oldestPendingSince=v;}}
    return [...retiredAssemblies];}
- return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,clearRetired(){retiredAssemblies.clear();wantedColdDirty=true;},pumpEvict,report:()=>({...stats,mergedCold192:{geometries:mergedCold192.size,bytesReleased:mergedColdBytes192},evictQueued:evictSize(),evictQueuedBytes,evictCancelled,evictErrors,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:oldestPendingSince?Date.now()-oldestPendingSince:0,wantedCold:wantedColdDirty?recomputeWantedCold():wantedColdCount,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,clearRetired(){retiredAssemblies.clear();wantedColdDirty=true;},pumpEvict,report:()=>({...stats,siteRestartBytes:restartBytes,mergedCold192:{geometries:mergedCold192.size,bytesReleased:mergedColdBytes192},evictQueued:evictSize(),evictQueuedBytes,evictCancelled,evictErrors,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:oldestPendingSince?Date.now()-oldestPendingSince:0,wantedCold:wantedColdDirty?recomputeWantedCold():wantedColdCount,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
 }
 function named(root,name){return find98(root,name);} /* deep-local-98: first preorder match, early exit */
 
@@ -1394,7 +1414,31 @@ function applyTransmissionGate(root,allowed){
  return {materials,changed,allowed:!!allowed};
 }
 
-window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,coldPoseKey220,clipFractions,boosterPitchAngle,createStage2Separation,stage2SeparationDist,splashRadius,splashState,applyCanopyCount204,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid,walkStats98};
+// Three keys every lit program by the number of visible lights.
+// A hidden ancestor removes even a selected lamp. Keep exactly the same
+// number of slots on layer zero without illuminating a culled assembly.
+function createSurfaceLightBudget276(T,root,lights,scope=root){
+ const spare=[];
+ const target=Math.min(6,lights.length);
+ for(let i=0;i<target;i++){
+  const slot=new T.PointLight(0xffffff,0,1,2);
+  slot.name='Surface light reserve '+i;
+  slot.visible=false;
+  root.add(slot);spare.push(slot);
+ }
+ return function balance(){
+  let active=0;
+  for(const lamp of lights){
+   if(!lamp.visible||!(lamp.layers.mask&1))continue;
+   let p=lamp.parent,depth=0;
+   while(p&&p!==scope&&p.visible&&depth++<128)p=p.parent;
+   if(p===scope)active++;
+  }
+  for(let i=0;i<spare.length;i++)spare[i].visible=i<target-active;
+  return Math.max(0,target-active);
+ };
+}
+window.LunxModel={createSurfaceLightBudget276,freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,coldPoseKey220,clipFractions,boosterPitchAngle,createStage2Separation,stage2SeparationDist,splashRadius,splashState,applyCanopyCount204,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid,walkStats98};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -2274,8 +2318,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // propulsion-only policy, so Dragon, heatshield and parachutes stay intact.
  const streamImages=new Set(stage2Images);
  for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource&&['site','booster'].includes(s.v60StreamSource.assembly))streamImages.add(s);}
- const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images,compressed)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images,compressed),stage2Policy,streamImages,{evictBudget:productionConstrained?48:Infinity,evictMaxMs:productionConstrained?4:Infinity} /* deep-local-73 maxMs */):null;
- const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images,compressed)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images,compressed),stage2Policy,streamImages,{siteRestartBudget:productionConstrained?1048576:0,evictBudget:productionConstrained?48:Infinity,evictMaxMs:productionConstrained?4:Infinity} /* deep-local-73 maxMs */):null;
+ const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries>r.mergedCold192.geometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),separation:s2Sep.report(),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
  let lastColdScan=0,streamGate=false,streamDismissed=false,streamSince=0,streamPaintedAt=0,prefetchAssembly=null,prefetchUntil=0,prefetchRequests=0;
@@ -2332,7 +2376,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(row.style)row.style.display='flex';
  }
 
- let missionT=null;
+ let missionT=null,returningToSite276=false;
  function coldScan(now,force=false,demanded=null){
   /* Terminal-count freeze (owner liftoff kill, 2026-12-13): no GPU
      release/restore churn from T-10 through liftoff+10 s. The recorder
@@ -2370,7 +2414,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    * payload is not counted wantedCold (owner 858 at MAX-Q) and
    * never queues a restore into powered flight. Cleared on
    * return/reset (reset already clearRetired). */
-  if(missionT!==null&&missionT>30)geometryResidency?.retireAssemblies?.(['site','pad']);
+  if(!returningToSite276&&missionT!==null&&missionT>30)geometryResidency?.retireAssemblies?.(['site','pad']);
   if(!frozen)coldManager.update([...roots,...details]);
   /* Corrective: detail CPU eviction off in production. Owner log:
    * wantedCold 578 site payload evicted in flight while assembly
@@ -2412,7 +2456,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   // returnSnap is the physics-driven capsule-only return state already
   // used by update() to hide the separated second stage.
   const retired=!!(st?.returnSnap&&!st?.snap?.escape&&stage2Visual&&stage2Only.size); /* deep-local-113 */
-  if(st?.returnSnap)geometryResidency?.clearRetired?.(); /* root263 landing needs site again */
+  returningToSite276=!!st?.returnSnap;
+  if(returningToSite276)geometryResidency?.clearRetired?.(); /* root263 landing needs site again */
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
   if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}const waitingIds=[];for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){/*181*/if(window.UniverseLaunchCam?.mode?.()!=='ground'){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;}else a.o.visible=true;/*182 ground unhide*/const id=a.kind==='pad'?'site':a.kind;if(!waitingIds.includes(id))waitingIds.push(id);}streamLoading(gateDecision(waitingIds,()=>{if(hasColdPayload()){lastColdScan=performance.now();geometryResidency.scan([],false);}}),{demanded:waitingIds});renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
@@ -2979,6 +3024,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
  function registerCloneLights190(cloneRoot){let added=0;walk98(cloneRoot,o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light'&&!lights.includes(o)){lights.push(o);added++;}});if(added)lightBudget190.total=lights.length;return added;}
  function updateLighting(cam,force=false){if(!lights.length)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const eye=cam?.position||L.padPos||new T.Vector3();const sorted=lights.map(o=>({o,d:getWorldPosition98(o,p).distanceToSquared(eye)})).sort((a,b)=>a.d-b.d);let vis=0;sorted.forEach(({o},i)=>{o.visible=i<6;if(o.visible)vis++;});lightBudget190={total:lights.length,visible:vis,budget:6};}
  updateLighting(null,true); /*190 selection before first paint*/
+ const balanceLights276=createSurfaceLightBudget276(T,root,lights,parent);
+ function balanceSurfaceLights(){
+  lightBudget190.reserve=balanceLights276();
+  return lightBudget190.reserve;
+ }
  /* deep-local-158 one flown capsule: the wrapper group is created
  * once at model setup and permanently parents the flown upper
  * stack. There is no adoption, no second parse for a flight, no
@@ -3018,7 +3068,7 @@ function resetFlownCapsule(){flownCapsuleActive=false;flownPoseKey=null;flownNos
   precompileObjects:()=>[splashRing,aeroRig?.mesh,severCapRig?.mesh,...(cutawayRig?.precompileObjects||[]),...(returnVisual?.precompileObjects||[]),...(returnVisual?.draco?.precompileObjects||[])].filter(Boolean), /*161 aero + 162 cutaway + 166 sever caps pad-settle*/
   entryAeroReport:()=>aeroReport,prepareCutaway,cutawayReport:()=>cutawayReport, /*162*/
   severCapReport:()=>severCapReport, /*166*/
-  flameAligned,batchStats,updateLighting,lightBudgetReport:()=>({...lightBudget190}),detailReport,cabinHeroReport,returnVisual,
+  flameAligned,batchStats,updateLighting,balanceSurfaceLights,lightBudgetReport:()=>({...lightBudget190}),detailReport,cabinHeroReport,returnVisual,
   /* deep-local-44: separation watched in launch scene before handoff */
   stage2SeparationLaunch(ageS){return s2Sep.apply(ageS,'separating');}, /* deep-local-113 */
   stage2SeparationReport(){return s2Sep.report();},

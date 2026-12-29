@@ -298,18 +298,16 @@
   function trackPhase229(sd, stream, name, tMs, missionT) {
     if (!name) return;
     name = String(name).slice(0, 64);
-    if (!sd.phases[stream]) { sd.phases[stream] = {}; sd.phaseOrder[stream] = []; }
-    var map = sd.phases[stream], order = sd.phaseOrder[stream];
-    if (!map[name]) {
-      if (Object.keys(map).length >= 24) name = 'other';
-      if (!map[name]) map[name] = { firstMs: tMs, lastMs: tMs, firstMissionT: missionT, visits: 0 };
-    }
-    if (order[order.length - 1] !== name) {
-      map[name].visits++;
-      if (order.length < 40) order.push(name);
+
+    var visits = sd.phaseOrder[stream] || (sd.phaseOrder[stream] = []);
+    var last = visits[visits.length - 1];
+    if (!last || last.name !== name) {
+      last = { name: name, firstMs: tMs, firstMissionT: missionT };
+      visits.push(last);
+      if (visits.length > 40) visits.shift();
       if (SEP229_RE.test(name)) latchSep229(sd, stream + ':' + name, tMs, missionT, null);
     }
-    map[name].lastMs = tMs;
+    last.lastMs = tMs;
   }
   function latchSep229(sd, name, tMs, missionT, detail) {
     name = String(name).slice(0, 72);
@@ -448,6 +446,8 @@
     } else if (kind === 'context-lost') {
       r.contextLostAtMs = tMs;
     } else if (kind === 'context-restored') {
+
+      if (r.contextLostAtMs === null && r.contextRestores > 0) return;
       var cdur = durationMs !== null && durationMs !== undefined ? durationMs
         : (r.contextLostAtMs !== null ? Math.max(0, tMs - r.contextLostAtMs) : null);
       r.contextRestores++;
@@ -500,8 +500,10 @@
       var order = sd.phaseOrder[stream] || [], map = sd.phases[stream] || {};
       if (!order.length) return;
       var shown = order.slice(-10).map(function (name, i, arr) {
-        var e = map[name] || {};
-        var nextName = arr[i + 1], next = nextName ? map[nextName] : null;
+
+        var e = typeof name === 'string' ? map[name] || {} : name;
+        if (e.name) name = e.name;
+        var nextName = arr[i + 1], next = typeof nextName === 'string' ? map[nextName] : nextName;
         var durMs = next && next.firstMs > e.firstMs ? next.firstMs - e.firstMs
           : (e.lastMs > e.firstMs ? e.lastMs - e.firstMs : null);
         return name + '@' + fmtS229(e.firstMs) + (durMs !== null ? '(' + fmtS229(durMs) + ')' : '') +

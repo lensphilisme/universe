@@ -724,15 +724,31 @@ async function attachInner(T,L,group,scene,state){
   * is stealable so a wedged load cannot block the deck forever. */
  const promo264={inFlight:null,reservedMiB:0,claimedAt:0,seq:[]};
  state.promotion264=promo264;
+ // Count completed uploads until a scan STARTED after their assignment.
+ // A census still walking the scene could have visited the atlas already.
+ const pendingMiB276={};
  const gate264=(name,deltaMiB)=>{
   const now=Date.now();
   if(promo264.inFlight&&promo264.inFlight!==name&&now-promo264.claimedAt<=180000)return 'busy';
-  const wider=root.__census191?.residencyWiderTotalMiBEstimate;
+  const census=root.__census191;
+  let wider=census?.residencyWiderTotalMiBEstimate;
+  if(root.UniverseRuntime?.constrained){
+   if(!Number.isFinite(wider))return 'busy';
+   for(const key in pendingMiB276){
+    const done=pendingMiB276[key];
+    if(census.scanStartMs276>done.at)delete pendingMiB276[key];
+    else if(key!==name)wider+=done.mib;
+   }
+   // Allow for the transient decoded RGBA alongside mipmapped texture storage.
+   wider+=name==='night'?8:32;
+  }
   if(Number.isFinite(wider)&&wider+deltaMiB>=500)return 'wider';
   promo264.inFlight=name;promo264.reservedMiB=deltaMiB;promo264.claimedAt=now;
   promo264.seq.push(name+'@'+Math.round(now/1000));if(promo264.seq.length>12)promo264.seq.shift();
   return 'ok';};
- const settle264=name=>{if(promo264.inFlight===name){promo264.inFlight=null;promo264.reservedMiB=0;}};
+ const settle264=name=>{if(promo264.inFlight===name){
+  if(root.UniverseRuntime?.constrained)pendingMiB276[name]={at:performance.now(),mib:name==='night'?11:43};
+  promo264.inFlight=null;promo264.reservedMiB=0;}};
  const promoteAtlas=(h)=>{ /* batch183 atlas quality lazy: promotion only above 25 km */
   const a=state.atlas;
   if(a.high||a.pending||!(h>25000)||Date.now()-a.attemptedAt<=30000)return; /*240 quality-low (auto fps tier) silently blocked atlas all flight on slow devices; census headroom + angular admission below are the memory guards, detail is distance-decided*/

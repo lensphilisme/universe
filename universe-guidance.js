@@ -4430,6 +4430,8 @@ function finitePropulsionCmd(s,target,points){
        predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
      }
     }
+    // A decaying orbit may leave the wait envelope before daylight.
+    if(prop._daylightWait275?.waiting)prop._daylightWait275.waiting=false;
     /* root261 real sequence: claw/trunk separation first, short
      * drift, then forward-Draco deorbit burn nose-prograde. */
     if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
