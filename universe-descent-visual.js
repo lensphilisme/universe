@@ -86,12 +86,21 @@ function patchData(id,dem,lat,lon,span=100000,n=65){
  for(let j=0;j<n-1;j++)for(let i=0;i<n-1;i++){const a=j*n+i,b=a+1,c=a+n,d=c+1;indices[ii++]=a;indices[ii++]=c;indices[ii++]=b;indices[ii++]=b;indices[ii++]=c;indices[ii++]=d;}
  return {center,positions,uv,indices,span,n,lat,lon};
 }
-function makeTerrain(T,data,sourceMaterial){
+function makeTerrain(T,data,sourceMaterial,id){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));g.setIndex(data.indices);g.computeVertexNormals();g.computeBoundingSphere();
  // Local regolith is diffuse, not the globe's specular/normal-map shader.
  // Retain the actual measured global albedo; avoid a glossy or emissive
  // cloned globe material at metre-scale magnification.
- const m=new T.MeshLambertMaterial({color:0xffffff,side:T.FrontSide,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
+ /* root285: Earth is the exception — the close patch IS the same
+  * Earth surface as the tiles/globe and must shade in the same
+  * family. Diffuse-only Lambert over near-black satellite ocean
+  * albedo rendered daylight splashdown uniform (0,0,18): no ocean
+  * skylight/Fresnel/glint/aerial haze, while the photo-shaded
+  * tiles underneath read daylight. Standard material here, photo
+  * patch applied by the caller with the Earth-group uniforms. */
+ const m=id==='earth'
+  ?new T.MeshStandardMaterial({color:0xffffff,roughness:1,metalness:0,side:T.FrontSide,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,fog:false})
+  :new T.MeshLambertMaterial({color:0xffffff,side:T.FrontSide,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
  let sourceMap=null,boundShared=false,boundId=null;
  /* Polish32: the patch used to CLONE the globe/destination atlas —
   * a second full GPU copy of the same hires map (42.7 MiB at the

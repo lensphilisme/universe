@@ -84,8 +84,8 @@ test('arrival step is destination-aware, never Moon-only', () => {
     assert.ok(wt.includes(frag), 'destination-aware: ' + frag);
   // Honest per-destination status, no fake capability.
   for (const frag of ['upper-stage TLI on Falcon Heavy', '~61,000 kg declared, beyond Heavy lift',
-    'capture is proven headless from transfer state', '~49,100 kg declared — beyond Heavy lift',
-    'no Mars return guidance', 'no departure or capture burn',
+    'capture is proven headless from transfer state', 'capture-only price is date-dependent', 'return Δv is not in it',
+    'Mars return guidance is modelled', 'no departure or capture burn',
     'guidance will not capture for you', 'manual arrival — guidance will not capture',
     'no departure burn needed'])
     assert.ok(wt.includes(frag), 'honest status: ' + frag);

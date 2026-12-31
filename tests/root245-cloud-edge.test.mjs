@@ -14,10 +14,10 @@ test('cloud alpha uses edge-blended coverage, ramp unchanged',()=>{
 test('cloud thickness and relief shade daylight tops only',()=>{
  assert.match(ce,/thick245=mix\(\.84,1\.05,smoothstep\(uCloudRamp202\.x,uCloudRamp202\.y,cov198\)\)/);
  assert.match(ce,/relief245=clamp\(1\.\+2\.6\*rel245,\.76,1\.14\)/);
- assert.match(ce,/boost198=mix\(1\.,\(1\.\+.*thick245\*relief245,smoothstep\(-\.05,\.25,muOut242\)\*\(1\.-underFace242\)\)/);
+ assert.match(ce,/boost198=mix\(1\.,\(1\.\+.*relief245,smoothstep\(-\.05,\.25,muOut242\)\*\(1\.-underFace242\)\)/); /*root286 de-clipped boost, relief preserved*/
 });
 test('fine taps sample the shared real cloud texture, cache key bumped',()=>{
  assert.match(ce,/fx245=vec2\(\.00049,\.00098\)/);
  assert.match(ce,/texture2D\(uCloudTex170,guv198\+vec2\(fx245\.x,0\.\)\)/);
- assert.match(ce,/earth-photo-root257/);
+ assert.match(ce,/earth-photo-root289/);
 });

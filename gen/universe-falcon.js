@@ -600,9 +600,25 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   var PITCH_TABLE = [
     [0, 0], [150, 5], [300, 14], [500, 26], [750, 38], [1050, 49],
-    [1400, 58], [1750, 65], [2100, 71], [2500, 76], [3200, 80]
+    [1400, 58], [1750, 65], [2100, 71], [2500, 76], [3000, 80],
+    [3800, 88], [4800, 92]
   ];
   function pitchProgrammeDeg(speed) {
     if (!Number.isFinite(speed)) speed = 0;
@@ -2582,9 +2598,20 @@
 
 
 
+
+
+
+
+
+
+
+
+
         var overshootCutoff = !elementsOnTarget &&
           el.periapsisAltitude > 60000 &&
-          el.apoapsisAltitude > targetAlt + 80000;
+          el.apoapsisAltitude > targetAlt + 80000 &&
+          (el.apoapsisAltitude > targetAlt + 180000 ||
+           el.periapsisAltitude > targetAlt - 25000);
         if (elementsOnTarget || overshootCutoff || s2Prop <= 0) {
           phase = 'orbit'; secoTime = t; main.throttle = 0;
           secoSuccess = elementsOnTarget;
@@ -3533,7 +3560,7 @@
               Math.abs(d.vrRel) / Math.max(5, profileBrake));
             var vtCap = Math.min(45, 2.4 * tGoLand);
             var vtDes = clamp(clamp(isCentre
-                ? arcError / Math.max(6, tGoLand * 0.25)
+                ? arcError / Math.max(5, tGoLand * 0.25)
                 : arcError * 0.4, -45, 45),
               -vtCap, vtCap);
             var aDesUp = clamp(profileBrake +
@@ -3543,7 +3570,7 @@
               Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax);
             aDesEast = clamp(aDesEast, -tiltLimit, tiltLimit);
             var vnDes = clamp(clamp(isCentre
-                ? northErr / Math.max(6, tGoLand * 0.25)
+                ? northErr / Math.max(5, tGoLand * 0.25)
                 : northErr * 0.4, -45, 45),
               -vtCap, vtCap);
             var aDragNorth = d.speedRel > 1
@@ -4474,8 +4501,20 @@
           var tGoLand = Math.max(1,
             Math.abs(b.vrRel) / Math.max(5, profileBrake));
           var vtCap = Math.min(45, 2.4 * tGoLand);
+
+
+
+
+
+
+
+
+
+
+
+
           var vtDes = clamp(clamp(
-              arcError / Math.max(6, tGoLand * 0.25), -45, 45),
+              arcError / Math.max(5, tGoLand * 0.25), -45, 45),
             -vtCap, vtCap);
 
 
@@ -4492,7 +4531,7 @@
             Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax);
           aDesEast = clamp(aDesEast, -tiltLimit, tiltLimit);
           var vnDes = clamp(clamp(
-              northErrC / Math.max(6, tGoLand * 0.25), -45, 45),
+              northErrC / Math.max(5, tGoLand * 0.25), -45, 45),
             -vtCap, vtCap);
           var aDragNorth = b.speedRel > 1
             ? aDrag * (-b.vnRel / b.speedRel) : 0;

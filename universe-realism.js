@@ -306,6 +306,126 @@ function sampleGlobalDem(dem,lat,lon){
  const out=survey?global+(survey.heightM-global)*survey.weight:global;
  return Number.isFinite(out)?out:null;
 }
+/* root277 water/land classification for surface contact.
+ * The Earth DEM stores ocean as exactly 0 m (sea-level
+ * surface, no bathymetry) and land >0, but bilinear
+ * elevation near a coast mixes land nodes into ocean
+ * points: 28.6,-80.2 (Atlantic off Kennedy) sampled
+ * +9.0 m and classified land, so a coastal splashdown
+ * reported water=false/floating=false. Classification is
+ * therefore by the nearest DEM node (the cell the point
+ * falls in), while clearance height keeps the bilinear
+ * elevation. Coarse (0.5 deg Earth cells): kind is a
+ * candidate, verified stays false. A dominant local
+ * survey (weight>=0.5) classifies by its own height. */
+function surfaceClass(dem,lat,lon){
+ if(!dem||!dem.heights||!Number.isFinite(lat)||!Number.isFinite(lon))
+  return {kind:'unknown',water:false,verified:false,
+   elevationM:null,nodeElevationM:null,source:null};
+ const w=dem.width,h=dem.height,spacing=dem.spacingDegrees;
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<2||h<2||
+    dem.heights.length<w*h)
+  return {kind:'unknown',water:false,verified:false,
+   elevationM:null,nodeElevationM:null,source:dem.source||null};
+ const elevationM=sampleGlobalDem(dem,lat,lon);
+ const survey=localSurveyCoverage(dem,lat,lon);
+ if(survey&&survey.weight>=0.5&&Number.isFinite(survey.heightM)){
+  const water=survey.heightM<=0;
+  return {kind:water?'water':'land',water,verified:false,
+   elevationM,nodeElevationM:survey.heightM,
+   source:survey.source||dem.source||null,cellDegrees:spacing||null};}
+ const cellCentred=spacing>0&&Math.abs(h*spacing-180)<1e-6;
+ const clat=Math.max(-90,Math.min(90,lat));
+ const u=((lon+180)%360+360)%360/360*w-(cellCentred?0.5:0);
+ const v=cellCentred?(90-clat)/spacing-0.5:(90-clat)/180*(h-1);
+ const ni=((Math.round(u)%w)+w)%w;
+ const nj=Math.max(0,Math.min(h-1,Math.round(v)));
+ const nodeElevationM=dem.heights[nj*w+ni];
+ if(!Number.isFinite(nodeElevationM))
+  return {kind:'unknown',water:false,verified:false,
+   elevationM,nodeElevationM:null,source:dem.source||null};
+ const water=nodeElevationM<=0;
+ return {kind:water?'water':'land',water,verified:false,
+  elevationM,nodeElevationM,source:dem.source||null,
+  cellDegrees:spacing||null};
+}
+/* root278 CONTACT DATUM: the one local surface datum every
+ * contact consumer (physics clearance, capsule visual, chase
+ * camera, terrain patch, altitude report) must share.
+ * Root fault (root277 product splash): contact lat 27.483,
+ * lon -113.300 (Baja land) reported altitudeM -1021 and the
+ * frame was terrain-patch interior with no capsule visible.
+ * Mean radius is NOT the surface: at that point the local
+ * datum (reference-ellipsoid radius along the geocentric
+ * direction + DEM elevation, ocean clamped to 0) sits
+ * ~+2.94 km above the mean sphere, at the equator/ocean
+ * +7.14 km, at Kansas (39,-98) -0.94 km. Any consumer that
+ * places capsule/camera/patch or reports altitude against
+ * mean radius therefore buries or floats the capsule by
+ * that offset and puts the eye inside the patch. Physics
+ * clearance (app clearanceInto) and the descent patch
+ * (UniverseDescentVisual.surface) already use
+ * ellipsoid+DEM; this helper makes that datum explicit,
+ * single-sourced and reportable so the remaining
+ * mean-radius consumers can be wired to it in one line.
+ * No teleport: datumRadiusM is a continuous function of
+ * lat/lon (bilinear DEM, smooth ellipsoid), so altitude
+ * above datum decreases continuously through descent and
+ * reaches ~0 exactly at DEM contact. */
+function ellipsoidRadiusM(bodyId,lat,dir){
+ const b=ownBody(bodyId);if(!b||!(b.radiusKm>0))return null;
+ const eq=(Number.isFinite(b.equatorialRadiusKm)&&b.equatorialRadiusKm>0?
+  b.equatorialRadiusKm:b.radiusKm)*1000;
+ const pol=(Number.isFinite(b.polarRadiusKm)&&b.polarRadiusKm>0?
+  b.polarRadiusKm:b.radiusKm)*1000;
+ let ux,uy,uz;
+ if(Array.isArray(dir)&&dir.length>=3&&dir.slice(0,3).every(Number.isFinite)){
+  const n=Math.hypot(dir[0],dir[1],dir[2]);if(!(n>0))return null;
+  ux=dir[0]/n;uy=dir[1]/n;uz=dir[2]/n;
+ }else{
+  if(!Number.isFinite(lat))return null;
+  const a=Math.max(-90,Math.min(90,lat))*Math.PI/180;
+  ux=Math.cos(a);uy=Math.sin(a);uz=0;
+ }
+ const axes=Array.isArray(b.axesKm)&&b.axesKm.length>=3&&
+  b.axesKm.slice(0,3).every(v=>Number.isFinite(v)&&v>0)?b.axesKm:null;
+ const r=axes?1/Math.sqrt((ux/(axes[0]*1000))**2+(uy/(axes[2]*1000))**2+
+   (uz/(axes[1]*1000))**2)
+  :1/Math.sqrt((ux*ux+uz*uz)/(eq*eq)+uy*uy/(pol*pol));
+ return Number.isFinite(r)&&r>0?r:null;
+}
+function contactDatum(dem,lat,lon,bodyId,rangeM){
+ bodyId=bodyId||'earth';
+ const b=ownBody(bodyId);
+ if(!b||!Number.isFinite(lat)||!Number.isFinite(lon))return null;
+ const ellipsoidM=ellipsoidRadiusM(bodyId,lat);
+ if(ellipsoidM==null)return null;
+ const cls=bodyId==='earth'?surfaceClass(dem,lat,lon):null;
+ const raw=sampleGlobalDem(dem,lat,lon);
+ /* Earth ocean is stored 0 and never below sea level in
+  * this DEM; clamp so a coastal bilinear dip cannot put
+  * the datum under the water surface. Other bodies keep
+  * signed relief (Moon/Mars basins are real). No DEM:
+  * terrain unknown, datum is the bare ellipsoid and the
+  * caller must say so (terrainM null, verified false). */
+ const terrainM=Number.isFinite(raw)?(bodyId==='earth'?Math.max(0,raw):raw):null;
+ const datumRadiusM=ellipsoidM+(terrainM??0);
+ const meanRadiusM=b.radiusKm*1000;
+ const out={bodyId,lat,lon,kind:cls?cls.kind:'unknown',
+  water:cls?cls.water:false,verified:false,
+  terrainM,nodeElevationM:cls?cls.nodeElevationM:null,
+  ellipsoidRadiusM:ellipsoidM,datumRadiusM,
+  surfaceRadiusKm:datumRadiusM/1000,meanRadiusM,
+  meanOffsetM:datumRadiusM-meanRadiusM,
+  source:cls?cls.source:(dem?.source||null)};
+ if(Number.isFinite(rangeM)){
+  out.rangeM=rangeM;
+  out.altitudeM=rangeM-datumRadiusM; /* ~0 at contact */
+  out.meanAltitudeM=rangeM-meanRadiusM; /* the faulty datum */
+  out.buriedM=Math.max(0,-out.altitudeM);
+ }
+ return out;
+}
 // Shared geodesic registration for local relief AND global imagery.
 // Keep longitude unwrapped near the site so a patch straddling the
 // antimeridian does not interpolate across the entire planet.
@@ -335,7 +455,16 @@ function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
   if(sampled==null)return null;
   heights[j*n+i]=sampled-base;
  }
- return{lat:lat,lon:lon,spanM:spanM,n:n,bodyId,radiusM,baseElevationM:base,heights:heights,
+ /* root278: heights are relative to base elevation, so the
+  * patch centre sits ON the contact datum; a placer that
+  * anchors the patch on the mean sphere buries/floats it
+  * by datum.meanOffsetM. Carry the datum so placement is
+  * datumRadiusM from body centre, never mean radius. */
+ const datum=contactDatum(dem,lat,lon,bodyId);
+ return{lat:lat,lon:lon,spanM:spanM,n:n,bodyId,radiusM,baseElevationM:base,
+  datumRadiusM:datum?datum.datumRadiusM:null,
+  ellipsoidRadiusM:datum?datum.ellipsoidRadiusM:null,
+  meanOffsetM:datum?datum.meanOffsetM:null,heights:heights,
   sample:function(x,z){
    if(!Number.isFinite(x)||!Number.isFinite(z))return NaN;
    const u=Math.max(0,Math.min(n-1,(x/spanM+0.5)*(n-1))),v=Math.max(0,Math.min(n-1,(z/spanM+0.5)*(n-1)));
@@ -350,7 +479,7 @@ const api={BODIES:BODIES,AU_KM:AU_KM,destinations:destinations,
  illuminatedFraction:illuminatedFraction,
  maxRadiusKm:maxRadiusKm,orbitBounds:orbitBounds,orbitState:orbitState,
  clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,
- sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,
+ sampleGlobalDem:sampleGlobalDem,surfaceClass:surfaceClass,ellipsoidRadiusM:ellipsoidRadiusM,contactDatum:contactDatum,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,
  /* deep-local-81/85: PLACES/collision/phaseAngleDeg/travelPlan in
     universe-realism-observation.js (Observation only; sole app caller
     startRealTravel is @world:observation-marked). */

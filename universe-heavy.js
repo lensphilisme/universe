@@ -756,6 +756,15 @@ function ancestors98(o,fn,stats){
      * shared attribute is never double-freed. */
     for (var i = 0; i < cloneNodes.length; i++) {
       var s = sourceNodes[i], c = cloneNodes[i];
+      /* root291: Object3D.clone copies userData, so a core cloned
+       * after the centre booster froze would carry the census282
+       * marker on its point lights and freezeLightCensus282 would
+       * skip them as already-frozen — unfrozen clone lights in
+       * the scene, nearest-6 toggling them per frame (lit-set
+       * variant axis). A clone light is a new light: strip the
+       * marker so its own freeze decides kept/culled. */
+      if (c && c.isPointLight && c.userData && c.userData.census282)
+        delete c.userData.census282;
       if (s && c && s.isInstancedMesh && c.isInstancedMesh) {
         c.instanceMatrix = s.instanceMatrix;
         if (s.instanceColor) c.instanceColor = s.instanceColor;

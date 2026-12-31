@@ -382,7 +382,7 @@ async function apply(T,renderer,scene,group,L){
  // Direct sun and soft ambient fill, only in high-quality mode.
  {const _sky=group.userData?.sky;const _lights=_sky?[_sky.sunLight,_sky.hemiLight,_sky.ambientLight].filter(Boolean):group.children;for(const o of _lights){if(o.isDirectionalLight)o.intensity=2.65;else if(o.isHemisphereLight){o.intensity=.57;o.groundColor.set(0x77715f);}else if(o.isAmbientLight)o.intensity=.055;}} /* deep-local-157 one light rig */
  // Real shadow maps on a bounded launch complex. Avoid all-scene point-light shadows.
- if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+ if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap; /* root282: r186 removed PCFSoft; re-arming it after warmup recompiles the lit set under type 2 then again under PCF at shadow render */
   const sun=group.userData?.sky?.sunLight||group.children.find(o=>o.isDirectionalLight); /* deep-local-157 one sun */
   if(sun){sun.castShadow=true;sun.shadow.autoUpdate=false;sun.shadow.intensity=1;sun.shadow.needsUpdate=true; /* deep-local-157 constant shadow state, intensity carries on/off */sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.4);if(!sun.target.parent)group.add(sun.target); /* deep-local-157 rig target stays under worldRoot */sun.shadow.mapSize.set(innerWidth>=1920?8192:4096,innerWidth>=1920?8192:4096);Object.assign(sun.shadow.camera,{left:-155,right:155,top:155,bottom:-155,near:1,far:480});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00008;sun.shadow.normalBias=.035;sun.shadow.radius=3;L.shadowPass={mapSize:sun.shadow.mapSize.x,bounds:155,contactGrounding:true};
    for(const r of roots)walk98(r,o=>{if(o.isMesh){o.castShadow=shadowCaster(o,sun.shadow.mapSize.x);o.receiveShadow=true;}});
@@ -475,6 +475,21 @@ function applyCasters(st,shadowSize){
 // such control); the material gate itself applies on both backends.
 // Gated off, the scale returns to 1 so no other scene inherits it.
 function reconcileTransmission(renderer,L){
+ /* root287 program-burst diagnostics, ?prog287=1 only (zero cost
+  * otherwise): renderer is not otherwise exposed, and the pad
+  * +51..60 burst (root286) needs a program cacheKey diff plus
+  * gate-flip timing to attribute transmission-RT variants vs
+  * detail-reveal first-use. Read-only; no render state touched. */
+ if(!window.__prog287&&/[?&]prog287=1(?:&|$)/.test(location.search)){
+  window.__prog287={gateLog:[],
+   keys:()=>{try{return (renderer.info?.programs||[]).map(p=>p.cacheKey||String(p.id));}catch(e){return[];}},
+   info:()=>{try{return {programs:renderer.info?.programs?.length??null,
+    geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null,
+    calls:renderer.info?.render?.calls??null,toneMapping:renderer.toneMapping??null,
+    outputColorSpace:renderer.outputColorSpace??null,shadowEnabled:!!renderer.shadowMap?.enabled,
+    shadowType:renderer.shadowMap?.type??null,localClipping:!!renderer.localClippingEnabled,
+    transmissionResolutionScale:renderer.transmissionResolutionScale??null};}catch(e){return null;}}};
+ }
  const st=L?.liveSiteLighting;if(!st)return;
  const q=window.UniverseRuntime?.effects();if(!q)return;
  const allowed=q.transmission!==false;
@@ -501,6 +516,8 @@ function reconcileTransmission(renderer,L){
  let materials=0,changed=0;
  for(let ri=0;ri<2;ri++){const root=ri?L.importedPad:L.lunxRoot;if(!root||!gate)continue;const r=gate(root,allowed);materials+=r.materials;changed+=r.changed;}
  L.transmissionGate={materials,changed,allowed,scale};
+ try{window.__prog287?.gateLog.push({at:Math.round(performance.now()),allowed,materials,changed,scale,
+  programs:renderer.info?.programs?.length??null,preset:q.preset??null});}catch(e){}
 }
 // Live mode keeps the dynamic sky. Desktop PBR reflections and bounded
 // shadows; phones keep the cheaper tuned Earth direct lighting.
@@ -526,7 +543,7 @@ async function live(T,renderer,scene,group,L){
   st.shadowState={mapSize:[sun.shadow.mapSize.x,sun.shadow.mapSize.y],bias:sun.shadow.bias,normalBias:sun.shadow.normalBias,radius:sun.shadow.radius,camera:{left:sun.shadow.camera.left,right:sun.shadow.camera.right,top:sun.shadow.camera.top,bottom:sun.shadow.camera.bottom,near:sun.shadow.camera.near,far:sun.shadow.camera.far}};
   st.casters=new Map();st.casterRoots=[L.importedPad,L.lunxRoot,L.siteGrade?.realism?.layer].filter(Boolean);st.group=group;
   st.applied={shadows:q?q.shadows:true,size};
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap; /* root282: PCF is the only type r186 renders */
   sun.castShadow=true; /* deep-local-157 cast state constant once live, intensity carries governor */sun.shadow.intensity=st.applied.shadows?1:0;sun.shadow.needsUpdate=!!st.applied.shadows;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.35);if(st.added&&!sun.target.parent)group.add(sun.target);
   sun.shadow.mapSize.set(size,size);Object.assign(sun.shadow.camera,{left:-140,right:140,top:140,bottom:-140,near:1,far:450});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00009;sun.shadow.normalBias=.035*2048/size;sun.shadow.radius=2;
   applyCasters(st,size);
@@ -577,6 +594,24 @@ async function live(T,renderer,scene,group,L){
  }catch(e){console.warn('Live site reflection fallback',e.message);}
 }
 function updateLiveShadows(renderer,L,now,auto,moving){
+ /* root287 pad burst root cause: an async job that binds a render
+  * target and awaits between batches (geometry force-upload 197:
+  * 4x4 RT bound, await setTimeout(0) per 48 geometries, restore
+  * only in finally) leaks the target into the main loop — every
+  * surface frame in the gap rendered the whole pad into the 4x4
+  * target, compiling srgb-linear/NoToneMapping RT variants of
+  * 54 drawn programs in one burst (cacheKey diff, probe287) and
+  * leaving the canvas stale. The surface frame always draws to
+  * canvas; shadow/transmission RTs are bound inside render()
+  * itself, and every legitimate RT user here rebinds per batch
+  * or restores synchronously. A target still bound at frame
+  * start is leaked: drop it before the passes. */
+ try{
+  if(renderer.getRenderTarget&&renderer.getRenderTarget()!==null){
+   renderer.setRenderTarget(null);
+   window.__rtLeak287=(window.__rtLeak287||0)+1;
+  }
+ }catch(e){}
  // Transmission gate first: it must reconcile even when shadows are
  // absent (small screens return from live() before shadow setup).
  reconcileTransmission(renderer,L);

@@ -667,7 +667,11 @@ function create(T,scene,model,extraRoots){
 
 
 
- return {prepare,restore,dispose(){restore();for(const {mesh,proxy} of groups){mesh.dispose?.();proxy?.geometry.dispose();proxy?.material.dispose();}groups.length=0;},report:()=>({...stats,savedDrawsScope:'per-opaque-pass',prepared})};
+
+
+
+
+ return {prepare,restore,precompileObjects:()=>groups.map(g=>g.mesh),dispose(){restore();for(const {mesh,proxy} of groups){mesh.dispose?.();proxy?.geometry.dispose();proxy?.material.dispose();}groups.length=0;},report:()=>({...stats,savedDrawsScope:'per-opaque-pass',prepared})};
 }
 root.UniverseVehicleBatch={create,key,exactGeometry,walkStats98};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseVehicleBatch;

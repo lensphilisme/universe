@@ -763,7 +763,14 @@ function stepPoseFilter229b(st,targetPos,targetQuat,dtSim,active,wn){
   stalled};}
 function applySeparationContinuity229b(L,st){
  if(!L||!st||!(st.t>=0)){if(L)L._sep229b=null;return null;}
- const simT=Number.isFinite(st.snap?.t)?st.snap.t:st.t;
+ /*root286 abort float/disappear: during standalone return the
+  * capsule is posed by the return solver and st.t follows it
+  * (root284), but this filter read the Falcon ghost snap.t —
+  * frozen once the booster mission resolved — so dtSim=0 held
+  * the s2 anchor at a stale pose while solver/HUD descended to
+  * contact (capsule floated, then left the chosen frame).
+  * Return pose filter runs on the return mission clock. */
+ const simT=st.returnSnap&&Number.isFinite(st.t)?st.t:(Number.isFinite(st.snap?.t)?st.snap.t:st.t);
  const store=L._sep229b??={filters:{},lastSimT:null};
  const dtSim=store.lastSimT===null?0:simT-store.lastSimT;
  store.lastSimT=simT;
@@ -776,7 +783,7 @@ function applySeparationContinuity229b(L,st){
   {id:'side-right',obj:L.heavyAnchors?.['side-right'],
    active:!!st.sideSep,wn:2.2},
   {id:'centre',obj:L.s1,active:!!st.sep,wn:landedWn},
-  {id:'upper',obj:L.s2,active:!!st.sep,wn:2.2}];
+  {id:'upper',obj:L.s2,active:!!st.sep,wn:st.returnSnap?.surfaceContact?8:2.2}]; /*root286 contact pose settles like landed booster, not 2.7 sim-s float*/
  const report={simT,dtSim,bodies:{}};
  for(const b of bodies){
   if(!b.obj?.position||!b.obj?.quaternion)continue;

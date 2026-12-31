@@ -491,7 +491,9 @@ function returnAerodynamicsInto(s,air,dt,out){
   r.chuteStatus='failed';
   r.chuteFailure='main canopy destroyed over its envelope ('+
    Math.round(air.speed)+' m/s, '+Math.round(air.q/100)/10+
-   ' kPa; cap 80 m/s, 3.5 kPa)';}
+   ' kPa; cap 80 m/s, 3.5 kPa)';
+  r.chuteEvent302={kind:'main-destroyed',speedMps:air.speed,
+   qPa:air.q,altM:air.h,phaseTimeS:r.phaseTime};}
  if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;r.mainStartCdA=baseArea;}
  if(air.id==='earth'&&r.phase==='capsule'&&!r.drogueDestroyed&&!r.drogueSpent&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&air.h<=12000&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;}
 
@@ -515,10 +517,17 @@ function returnAerodynamicsInto(s,air,dt,out){
 
 
 
+
+
+
+
+
+
+
 function entryStepCapS(o){
  const phase=o&&typeof o.phase==='string'?o.phase:null;
  const h=o&&Number.isFinite(o.altM)?o.altM:null;
- if(o&&o.canopy)return 0.5;
+ if(o&&o.canopy)return 0.1;
  if(phase==='earth-entry')return 0.5;
  if(phase&&phase.indexOf('return-')===0&&phase!=='return-mars')
   return h!==null&&h>130000?5:0.5;
@@ -859,6 +868,11 @@ function jettisonTrunk(s){const r=s&&s.returnVehicle;if(!r||r.kitAttached)return
 
 
 
+
+
+
+
+
 const VENT_RESERVE_FUEL_KG=1500;
 const VENT_TRIGGER_ENTRY_MASS_KG=Math.floor(
  .85*dragonReturn.drogueMaxQM2*dragonReturn.capsuleCdA/G0);
@@ -871,9 +885,11 @@ function entryVentPlan(s){
   Math.max(0,VENT_TRIGGER_ENTRY_MASS_KG-capsuleDry));
  return {capsuleDryKg:capsuleDry,entryMassKg,
   triggerKg:VENT_TRIGGER_ENTRY_MASS_KG,
+  overEnvelope:entryMassKg>VENT_TRIGGER_ENTRY_MASS_KG,
   targetEntryMassKg:capsuleDry+targetFuelKg,
-  ventKg:entryMassKg>VENT_TRIGGER_ENTRY_MASS_KG?
-   Math.max(0,prop.fuelKg-targetFuelKg):0};}
+
+
+  ventKg:Math.max(0,prop.fuelKg-targetFuelKg)};}
 function ventExcessPropellant(s){
  const prop=s&&s.propulsion,r=s&&s.returnVehicle;
  if(!prop||r?.kitAttached||r?.failure)return 0;
@@ -887,9 +903,12 @@ function ventExcessPropellant(s){
  prop._entryVentDone=true;
  if(r){r.ventedKg=(Number.isFinite(r.ventedKg)?r.ventedKg:0)+plan.ventKg;
   r.entryMassWarning='Entry mass '+Math.round(plan.entryMassKg)+
+   (plan.overEnvelope?
    ' kg exceeds the parachute envelope (drogue gate 180 m/s, '+
    '12 kPa; terminal q approaches the cap and never decays '+
-   'to it before the ground) — vented '+
+   'to it before the ground) — vented ':
+   ' kg carries excess residual propellant for splashdown '+
+   '(mains terminal rises with entry mass) — vented ')+
    Math.round(plan.ventKg)+' kg of propellant to '+
    Math.round(plan.targetEntryMassKg)+' kg entry mass. '+
    'Hold venting to fly it heavy: physics decides.';
@@ -955,7 +974,7 @@ function commandDragonReturn(s,action){
   if(!(vented>0))r.entryMassWarning=s.propulsion?._entryVentDone?
    'Already vented '+Math.round(s.propulsion.ventedKg||0)+
    ' kg for entry — nothing left to vent.':
-   'Entry mass inside the parachute envelope — nothing to vent.';
+   'Residual propellant at or below the 1,500 kg entry reserve — nothing to vent.';
   return true;}
  if(action==='chutes-auto'){r.autoChutes=true;r.chutesArmed=true;return true;}
  if(action==='chutes-manual'){r.autoChutes=false;return true;}
@@ -1702,7 +1721,15 @@ function moonPredictor(earth,moon){
 
 
 
+ let _memoT=null;const _memoP=[0,0,0],_memoV=[0,0,0];
+
+
+
+
  const atInto=(t,out)=>{
+  if(t===_memoT){out.p[0]=_memoP[0];out.p[1]=_memoP[1];
+   out.p[2]=_memoP[2];out.v[0]=_memoV[0];out.v[1]=_memoV[1];
+   out.v[2]=_memoV[2];return out;}
   const h=Math.floor(t/3600),f=t/3600-h;
   if(h!==lastH){lastH=h;lastA=atHour(h);lastB=atHour(h+1);}
   const a=lastA,b=lastB;
@@ -1721,6 +1748,8 @@ function moonPredictor(earth,moon){
   out.v[0]=d00*a.p[0]+d10*a.v[0]+d01*b.p[0]+d11*b.v[0];
   out.v[1]=d00*a.p[1]+d10*a.v[1]+d01*b.p[1]+d11*b.v[1];
   out.v[2]=d00*a.p[2]+d10*a.v[2]+d01*b.p[2]+d11*b.v[2];
+  _memoT=t;_memoP[0]=out.p[0];_memoP[1]=out.p[1];_memoP[2]=out.p[2];
+  _memoV[0]=out.v[0];_memoV[1]=out.v[1];_memoV[2]=out.v[2];
   return out;};
  return {dist0,atInto,at(t){return atInto(t,{p:[0,0,0],v:[0,0,0]});}};
 }
@@ -1886,7 +1915,16 @@ function predictMoonApproachInto(s,earth,moon,finalBurn,dvAlong,opts,out,sharedP
 
   if(done&&best.dist<3e8&&md>best.dist+5e7&&t>best.t+86400)break;
   if(!done&&fuel<=0)break;
-  const dt=md<8e7?20:r<3e7?2:120;
+
+
+
+
+
+  const _pf303=(prop&&prop._planner303&&!finalBurn)?2:1;
+
+
+
+  const dt=md<8e7?20:r<3e7?2:120*_pf303;
   const cosNu=e>1e-6?dot(eVec,p)/(e*r):1,vr=dot(p,v)/r;
 
 
@@ -2114,6 +2152,39 @@ function lunarOrbitTargetKm(prop){
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const LUNAR_SHAPE_PERI_CEIL304_M=3e5;
+const LUNAR_SHAPE_PERI_FLOOR304_M=2.5e5;
+function lunarShape304(prop){
+ return !!(prop&&prop._lunarDegraded304&&
+  lunarOrbitTargetKm(prop)<=300&&
+  !prop._lunarShapeSkipped304);}
+
+
+
+
+
+
+
+
+
+
+
+
 const LUNAR_ORBITS_MIN=1,LUNAR_ORBITS_MAX=30,
  LUNAR_ORBIT_MAINT_MPS=15;
 function parseLunarOrbitsBeforeReturn(value,customValue){
@@ -2173,8 +2244,18 @@ function updateLunarOrbitCounter(prop,sample){
  const apoM=Number.isFinite(sample.apoM)?sample.apoM:
   Number.isFinite(aM)&&Number.isFinite(sample.eM)?
    aM*(1+sample.eM):sample.rM;
- if(prop._lunarOrbitCountArmedAt===undefined)
+ if(prop._lunarOrbitCountArmedAt===undefined){
   prop._lunarOrbitCountArmedAt=sample.elapsed;
+
+
+
+
+
+
+
+  prop._lunarOrbitArmedNearApo=!!(Number.isFinite(apoM)&&
+   Number.isFinite(periM)&&apoM>1.5*periM&&
+   sample.rM>=periM+0.7*(apoM-periM));}
  const sinceRef=sample.elapsed-Math.max(
   prop._lunarOrbitCountArmedAt,
   Number.isFinite(prop._lunarOrbitLastCountAt)?
@@ -2184,8 +2265,10 @@ function updateLunarOrbitCounter(prop,sample){
  const crossed=Number.isFinite(prop._lunarOrbitPrevVrM)&&
   prop._lunarOrbitPrevVrM<0&&sample.vrM>=0;
  let counted=false;
+ const _guard291=(prop._lunarOrbitsCompleted===0&&
+   prop._lunarOrbitArmedNearApo)?0.35:0.6;
  if(bound&&nearPeri&&crossed&&periodS&&
-    sinceRef>=0.6*periodS&&!prop.returnToEarth){
+    sinceRef>=_guard291*periodS&&!prop.returnToEarth){
   prop._lunarOrbitsCompleted+=1;counted=true;
   prop._lunarOrbitLastCountAt=sample.elapsed;}
  prop._lunarOrbitPrevVrM=sample.vrM;
@@ -2213,13 +2296,33 @@ function updateLunarOrbitCounter(prop,sample){
  prop._lunarOrbitLive=live;
  root.__universeLunarOrbitLive=live;
  return live;}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function captureDvEstMps(prop,m){
  if(!m||!m.vRelMoon||!(m.dist>0)||!Number.isFinite(norm(m.vRelMoon)))
   return Infinity;
  const muM=bodies.moon[1];
  const rp=prop&&prop.lunarOrbitAltKm>0?bodies.moon[0]+
-  lunarOrbitTargetKm(prop)*1000:3e6;
- const apoM=prop&&prop.lunarOrbitAltKm>0?rp:2.8e7;
+  lunarOrbitTargetKm(prop)*1000+600000:3e6;
+ const apoM=2.8e7;
  const epsM=norm(m.vRelMoon)*norm(m.vRelMoon)/2-muM/m.dist;
  const vPeri=Math.sqrt(Math.max(0,2*(epsM+muM/rp)));
  const vEll=Math.sqrt(muM*(2/rp-2/(rp+apoM)));
@@ -2382,7 +2485,11 @@ function predictEarthReturnInto(s,earth,moon,dv,opts,out,sharedPred){
 
 
 
-  const dt=r<3e7?20:stage==='burn'&&rM<2e7?10:rM<2e7?20:rM<8e7?90:180;
+
+
+
+  const _pf303=(prop&&prop._planner303)?2:1;
+  const dt=r<3e7?20:stage==='burn'&&rM<2e7?10:rM<2e7?20*_pf303:rM<8e7?90*_pf303:180*_pf303;
   thrustMag=0;
 
 
@@ -4120,8 +4227,18 @@ function upperStageTliCmd(s,earth,moon){
  if(prop.guidancePhase==='upper-stage-tli'){
   if(!(us.fuelKg>0.5)){
    separateUpperStage(s,'tli-cutoff');
-   prop.guidancePhase=null;prop._apsisDir=null;
+   prop._apsisDir=null;
    prop._phaseChecked=false;prop._alignChecked=false;
+
+
+
+
+
+
+   if(prop._directTli){prop.guidancePhase='final';
+    prop._directFinal=true;prop._directFinalStartS=s.elapsed;
+    startBurn(prop,'_directFinal');}
+   else prop.guidancePhase=null;
    return _cmdZero();
   }
   prop._tliBurning=true;
@@ -4146,9 +4263,57 @@ function upperStageTliCmd(s,earth,moon){
  }else{prop._tliWaitWarning=null;us.waitWarning=null;us.tliWaitDaysEst=0;}
  const perigeeSide=e<0.1||dot(rVec,eVec)>0;
  const vr=dot(rVec,vVec)/r;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ const _moonDist291=norm(moonVec);
+ let _direct291=false,_lead291=null,_leadTarget291=null;
+ if(planeDeg<=2.9&&_moonDist291>0&&norm(h)>0){
+  const _sn291=unit(h),_rh291=unit(rVec),_mh291=unit(moonVec);
+  let _lead=Math.atan2(dot(cross(_rh291,_mh291),_sn291),
+   dot(_rh291,_mh291));if(_lead<0)_lead+=2*Math.PI;
+  const _a291=(Math.max(rPeri,bodies.earth[0]+100000)+
+   0.98*_moonDist291)/2;
+  const _tTr291=Math.PI*Math.sqrt(_a291*_a291*_a291/mu);
+  const _nMoon291=Math.sqrt((mu+bodies.moon[1])/
+   (_moonDist291*_moonDist291*_moonDist291));
+  _leadTarget291=Math.PI-_nMoon291*_tTr291+
+   (Number.isFinite(prop._directLeadBiasDeg)?
+    prop._directLeadBiasDeg*Math.PI/180:0);
+  _lead291=_lead;
+  const _prev291=prop._directPrevLeadRad;
+  _direct291=Math.abs(_lead-_leadTarget291)<0.02||
+   (Number.isFinite(_prev291)&&_prev291>_leadTarget291&&
+    _lead<=_leadTarget291&&_prev291-_lead<0.1);
+  prop._directPrevLeadRad=_lead;
+  prop._directLeadDeg=_lead*180/Math.PI;
+  prop._directLeadTargetDeg=_leadTarget291*180/Math.PI;
+  us.directLeadDeg=prop._directLeadDeg;
+  us.directLeadTargetDeg=prop._directLeadTargetDeg;
+ }
+ const _directWait291=planeDeg<=2.9&&!_direct291;
  if(planeDeg<=35&&nodeArc&&perigeeSide&&Math.abs(vr)<600&&
-    rPeri>bodies.earth[0]+100000&&us.fuelKg>0.5){
+    rPeri>bodies.earth[0]+100000&&us.fuelKg>0.5&&!_directWait291){
   prop.guidancePhase='upper-stage-tli';us.ignitionAtS=s.elapsed;
+  prop._directTli=_direct291;us.directTli=_direct291;
+  if(_direct291){us.ignitionLeadDeg=_lead291*180/Math.PI;
+   us.ignitionLeadTargetDeg=_leadTarget291*180/Math.PI;}
 
 
   us.ignitionPlaneDeg=planeDeg;prop._tliBurning=true;
@@ -4160,7 +4325,640 @@ function upperStageTliCmd(s,earth,moon){
   return parkingMaintenanceCmd(s,earth);
  return _cmdZero();
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+let _splashSurfaceClassifier278=null;
+function setSplashSurfaceClassifier278(fn){
+ _splashSurfaceClassifier278=typeof fn==='function'?fn:null;
+ return !!_splashSurfaceClassifier278;}
+function getSplashSurfaceClassifier278(){
+ return _splashSurfaceClassifier278;}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const _SPLASH_ARC278=[[6501,131.9,2354],[6568,161.8,2808],
+ [6671,185.0,3188],[6771,199.8,3448],[6921,216.5,3768],
+ [7071,230.2,4052],[7271,246.0,4406],[7471,260.2,4748]];
+function predictSplashArc278(aM,incDeg){
+ const aKm=Number.isFinite(aM)&&aM>0?aM/1000:6568;
+ const T=_SPLASH_ARC278;let aheadDeg,arcS;
+ if(aKm<=T[0][0]){aheadDeg=T[0][1];arcS=T[0][2];}
+ else if(aKm>=T[T.length-1][0]){
+  aheadDeg=T[T.length-1][1];arcS=T[T.length-1][2];}
+ else for(let i=1;i<T.length;i++)if(aKm<=T[i][0]){
+  const f=(aKm-T[i-1][0])/(T[i][0]-T[i-1][0]);
+  aheadDeg=T[i-1][1]+f*(T[i][1]-T[i-1][1]);
+  arcS=T[i-1][2]+f*(T[i][2]-T[i-1][2]);break;}
+ const inc=Number.isFinite(incDeg)?
+  Math.max(0,Math.min(90,incDeg)):0;
+ return{aheadDeg:aheadDeg+Math.min(14,0.22*inc),
+  arcS:arcS+Math.min(240,4*inc)};}
+function _classifySplash278(ctx){
+ if(!_splashSurfaceClassifier278)return null;
+ let out=null;
+ try{out=_splashSurfaceClassifier278(ctx);}catch(e){return null;}
+ if(!out||typeof out!=='object')return null;
+ const kind=out.kind==='water'||out.kind==='land'||
+  out.kind==='unknown'?out.kind:
+  out.water===true?'water':out.water===false?'land':'unknown';
+ return{kind,water:kind==='water',
+  lat:Number.isFinite(out.lat)?out.lat:null,
+  lon:Number.isFinite(out.lon)?out.lon:null};}
+
+
+
+
+
+
+
+
+
+
+
+
+function _elem291(rVec,vVec,mu,radM){
+ const r=norm(rVec),v=norm(vVec);if(!(r>0)||!(v>0))return null;
+ const h=cross(rVec,vVec),eVec=sub(mul(cross(vVec,h),1/mu),
+  mul(rVec,1/r)),e=norm(eVec),eps=v*v/2-mu/r;
+ const a=eps<0?-mu/(2*eps):Infinity;
+ const peri=eps<0?a*(1-e):norm(h)*norm(h)/(mu*(1+e));
+ const apo=eps<0?a*(1+e):Infinity;
+ return {altKm:(r-radM)/1000,periAltKm:(peri-radM)/1000,
+  apoAltKm:Number.isFinite(apo)?(apo-radM)/1000:null,
+  periodH:Number.isFinite(a)?2*Math.PI*Math.sqrt(a*a*a/mu)/3600:null,
+  speedKmh:v*3.6,
+  periSpeedKmh:peri>0&&Number.isFinite(a)?
+   Math.sqrt(Math.max(0,mu*(2/peri-1/a)))*3.6:null,
+  apoSpeedKmh:Number.isFinite(apo)&&apo>0?
+   Math.sqrt(Math.max(0,mu*(2/apo-1/a)))*3.6:null};}
+function _r291(x,d){return Number.isFinite(x)?
+ Math.round(x*Math.pow(10,d||0))/Math.pow(10,d||0):null;}
+function updateFlightDetail291(s,earth,moon,cmd){
+ const prop=s&&s.propulsion;if(!prop||!earth||!moon)return null;
+ const phase=prop.guidancePhase||null,el=s.elapsed;
+ const burning=!!(cmd&&norm(cmd)>0);
+
+ const us=prop.upperStage||null;
+ const usedDv=prop.usedDeltaVMps||0,usDv=us?us.usedDvMps||0:0;
+ const moonDistKm=_dist(s.p,moon.p)/1000;
+ let act=prop._burnActive291||null;
+ if(act&&( !burning||act.phase!==phase)){
+  prop._lastBurn291={startS:_r291(act.startS),endS:_r291(el),
+   phase:act.phase,dvMps:_r291((usedDv-act.startUsedDv)+
+    (usDv-act.startUsDv),1),
+   fuelStartKg:_r291(act.fuelStartKg),
+   fuelEndKg:_r291(prop.fuelKg),
+   usFuelStartKg:act.usFuelStartKg,usFuelEndKg:us?_r291(us.fuelKg):null,
+   moonDistKm:act.moonDistKm};
+  prop._burnCount291=(prop._burnCount291||0)+1;
+  prop._lastBurnEndS291=el;act=null;prop._burnActive291=null;}
+ if(burning&&!act){act={startS:el,phase,startUsedDv:usedDv,
+   startUsDv:usDv,fuelStartKg:prop.fuelKg,
+   usFuelStartKg:us?_r291(us.fuelKg):null,
+   moonDistKm:_r291(moonDistKm)};
+  prop._burnActive291=act;}
+ if(phase==='return-tei-armed'&&
+    prop._prevPhase291!=='return-tei-armed')
+  prop._teiArmedAt291=el;
+ prop._prevPhase291=phase;
+ const eEl=_elem291(sub(s.p,earth.p),
+  sub(s.v,earth.v||[0,0,0]),bodies.earth[1],bodies.earth[0]);
+ const mEl=_elem291(sub(s.p,moon.p),
+  sub(s.v,moon.v||[0,0,0]),bodies.moon[1],bodies.moon[0]);
+ const live=prop._lunarOrbitLive||null;
+ const price=prop._captureTeiPrice||null;
+ const rd=prop._retDiag||null;
+ const predMiss=Number.isFinite(prop._phaseAdjustMissKm)?
+  prop._phaseAdjustMissKm:(Number.isFinite(prop._finalMissKm)?
+  prop._finalMissKm:(Number.isFinite(prop._phaseMissKm)?
+  prop._phaseMissKm:null));
+ const predAsOf=Number.isFinite(prop._phaseAdjustAsOfS)?
+  prop._phaseAdjustAsOfS:(Number.isFinite(prop._finalMissAsOfS)?
+  prop._finalMissAsOfS:(Number.isFinite(prop._phaseMissAsOfS)?
+  prop._phaseMissAsOfS:null));
+ const predStale=predMiss!==null&&
+  !(phase==='phasing'||phase==='final'||phase==='departure');
+ const d={phase,elapsedS:_r291(el),fuelKg:_r291(prop.fuelKg),
+  usedDvMps:_r291(usedDv,1),
+  availDvMps:_r291(availDvMps(prop,prop.fuelKg),1),
+  planeDeg:_r291(prop._planeAngleDeg,2),planeAsOfPhase:phase,
+  moonDistKm:_r291(moonDistKm),earthAltKm:eEl?_r291(eEl.altKm):null,
+  burning,burnPhase:burning?phase:null,
+  lastBurnAgoS:burning?0:(Number.isFinite(prop._lastBurnEndS291)?
+   _r291(el-prop._lastBurnEndS291):null),
+  burnCount:prop._burnCount291||0,
+  activeBurn:act?{startS:_r291(act.startS),phase:act.phase,
+   moonDistKm:act.moonDistKm}:null,
+  lastBurn:prop._lastBurn291||null,
+  usAttached:us?!!us.attached:null,
+  usFuelKg:us?_r291(us.fuelKg):null,
+  usUsedDvMps:us?_r291(us.usedDvMps,1):null,
+  tliIgnitionPlaneDeg:us?_r291(us.ignitionPlaneDeg,2):null,
+  tliIgnitionLeadDeg:us?_r291(us.ignitionLeadDeg,1):null,
+  directTli:prop._directTli!=null?!!prop._directTli:null,
+  directLeadDeg:_r291(prop._directLeadDeg,1),
+  directLeadTargetDeg:_r291(prop._directLeadTargetDeg,1),
+  directFinal:prop._directFinal?true:null,
+  directFinalBurnedMps:_r291(prop._directFinalBurned,1),
+  directFinalFailedS:_r291(prop._directFinalFailedS),
+  tliWaitWarning:prop._tliWaitWarning||null,
+  parkingPeriAltKm:us?_r291(us.parkingPeriAltKm):null,
+  parkingApoAltKm:us?_r291(us.parkingApoAltKm):null,
+  earthPeriAltKm:eEl?_r291(eEl.periAltKm):null,
+  earthApoAltKm:eEl?_r291(eEl.apoAltKm):null,
+  earthPeriodH:eEl?_r291(eEl.periodH,2):null,
+  moonPeriAltKm:mEl?_r291(mEl.periAltKm):null,
+  moonApoAltKm:mEl?_r291(mEl.apoAltKm):null,
+  missionPeriBody:(moonDistKm<120000||phase==='lunar-orbit'||
+   phase==='arrival'||(phase&&phase.indexOf('return-')===0))?
+   'moon':'earth',
+  predMissKm:predStale?null:_r291(predMiss),
+  predMissStaleKm:predStale?_r291(predMiss):null,
+  predMissAsOfS:_r291(predAsOf),
+  predMissAsOfPhase:prop._phaseAdjustAsOfPhase||null,
+  predCaptureAvailMps:_r291(Number.isFinite(
+   prop._phaseAdjustCaptureAvailMps)?
+   prop._phaseAdjustCaptureAvailMps:prop._predCaptureAvailMps,1),
+  predPeriluneAltKm:predMiss!==null?
+   _r291(predMiss-bodies.moon[0]/1000):null,
+  phaseAdjustOrbits:prop._phaseAdjustOrbits!=null?
+   prop._phaseAdjustOrbits:null,
+  phasingSinceS:_r291(prop._phasingSince),
+  phasingWarning:prop._phasingWarning||null,
+  corrTotalDvMps:_r291(prop._corrTotalDv,1),
+  corrBaseMissKm:_r291(prop._corrBaseKm),
+  lastCorrDvMps:_r291(prop._lastCorrDvMps,1),
+  capturePeriAltKm:price?_r291(price.periAltKm):
+   (live?_r291(live.periAltKm):null),
+  captureApoAltKm:live?_r291(live.apoAltKm):null,
+  captureIncDeg:price?_r291(price.incDeg,2):
+   _r291(prop._retIncDeg,2),
+  captureDvMps:price?_r291(price.captureDvMps,1):null,
+  teiNeedMps:price?_r291(price.teiNeedMps,1):
+   (rd?_r291(rd.teiNeedMps,1):null),
+  teiMarginMps:price?_r291(price.marginMps,1):null,
+  lunarTarget:live?live.target:
+   (prop._lunarOrbitsTarget!=null?prop._lunarOrbitsTarget:null),
+  lunarCompleted:live?live.completed:
+   (prop._lunarOrbitsCompleted!=null?
+    prop._lunarOrbitsCompleted:null),
+  lunarRemaining:live?live.remaining:null,
+  lunarPeriodH:live&&live.periodS?_r291(live.periodS/3600,2):
+   (mEl?_r291(mEl.periodH,2):null),
+  lunarPeriAltKm:live?_r291(live.periAltKm):
+   (mEl?_r291(mEl.periAltKm):null),
+  lunarApoAltKm:live?_r291(live.apoAltKm):
+   (mEl?_r291(mEl.apoAltKm):null),
+  lunarAltKm:live?_r291(live.altKm):(mEl?_r291(mEl.altKm):null),
+  lunarSpeedKmh:live?_r291(live.speedKmh):
+   (mEl?_r291(mEl.speedKmh):null),
+  lunarPeriSpeedKmh:live?_r291(live.periSpeedKmh):
+   (mEl?_r291(mEl.periSpeedKmh):null),
+  lunarApoSpeedKmh:live?_r291(live.apoSpeedKmh):
+   (mEl?_r291(mEl.apoSpeedKmh):null),
+  lunarMaintBurnedMps:_r291(prop._lunarMaintBurned,1),
+
+  lunarCircTargetKm:prop.lunarOrbitAltKm>0?
+   lunarOrbitTargetKm(prop):null,
+  lunarCircDegraded:prop._lunarDegraded304?true:null,
+  lunarCircPeriAltKm:prop._lunarDegraded304?
+   prop._lunarDegraded304.periAltKm:null,
+  lunarCircApoAltKm:prop._lunarDegraded304?
+   prop._lunarDegraded304.apoAltKm:null,
+  lunarCircMarginMps:_r291(prop._lunarCircMarginMps304,1),
+  lunarCircTeiNeedMps:_r291(prop._lunarCircTeiNeedMps304,1),
+  returnArmedBy:prop._lunarReturnArmedByAutopilot?'autopilot':
+   (lunarOrbitManual(prop)?'manual':
+   (prop.returnToEarth?'press':null)),
+  retWaitSinceS:_r291(Number.isFinite(prop._retFirstWait)?
+   prop._retFirstWait:prop._retWaitSince),
+  teiArmedS:_r291(prop._teiArmedAt291),
+  teiDvMps:_r291(prop._teiDv,1),
+  teiBurnedMps:_r291(prop._teiBurned,1),
+  retMaintBurnedMps:_r291((prop._retMaintBurned||0)+
+   (prop._retApoMaintBurned||0),1),
+  bestPerigeeKm:rd?_r291(rd.bestPerigeeKm):null,
+  reservePerigeeKm:rd?_r291(rd.reservePerigeeKm):null,
+  entryGammaDeg:_r291(prop._retBest?prop._retBest.gammaDeg:
+   (prop._teiPred?prop._teiPred.coastGamma:null),2),
+  corrBurnedMps:_r291(prop._retCorrBurned,1)};
+ prop._flight291=d;return d;}
+
+
+
+
+
+
+
+
+
+
+
+
+function planMoonMission291(input,opts){
+ opts=opts||{};
+ if(!input||!input.state||!input.earth||!input.moon)
+  return {ok:false,warnings:['planner needs state+earth+moon']};
+ const P=root.UniversePhysics;
+ if(!P||typeof P.step!=='function'||typeof P.start!=='function')
+  return {ok:false,warnings:['physics step unavailable']};
+ const src=input.state;
+ const s=P.start([src.p[0],src.p[1],src.p[2]],
+  [src.v[0],src.v[1],src.v[2]]);
+ s.elapsed=Number.isFinite(src.elapsed)?src.elapsed:0;
+ s.propulsion=JSON.parse(JSON.stringify(src.propulsion||{}));
+ const prop=s.propulsion,epochMs=input.epochMs||null;
+
+
+
+ prop._planner303=1;
+ const moonAtFn=typeof input.moonAt==='function'?input.moonAt:null;
+ const pred=moonAtFn?null:moonPredictor(input.earth,input.moon);
+ const earth={id:'earth',p:input.earth.p.slice(),
+  v:(input.earth.v||[0,0,0]).slice(),mu:bodies.earth[1],
+  radius:bodies.earth[0],pole:input.earth.pole,
+  omega:input.earth.omega};
+ const moonAt=(t)=>{if(moonAtFn){const m=moonAtFn(t);
+   return {id:'moon',p:m.p,v:m.v,mu:bodies.moon[1],
+    radius:bodies.moon[0]};}
+  const st=pred.at(t);
+  return {id:'moon',p:[st.p[0]+earth.p[0],st.p[1]+earth.p[1],
+   st.p[2]+earth.p[2]],v:[st.v[0]+earth.v[0],st.v[1]+earth.v[1],
+   st.v[2]+earth.v[2]],mu:bodies.moon[1],radius:bodies.moon[0]};};
+ const horizonS=(opts.horizonDays||90)*86400;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ const maxCoastDt=opts.coastDtS||600;
+ let t=s.elapsed;const t0=t;
+ let lastPhase=null;const phases=[],burns=[],burnSeen={};
+ let minMoon=Infinity,minMoonT=null,capture=null,entry=null,
+  splash=null,tei=null,ignition=null,parkingWaitS=0;
+ const startFuel=prop.fuelKg,startUsFuel=prop.upperStage?
+  prop.upperStage.fuelKg:null;
+ let steps=0,polls=0,coastSkips=0,wallBudgetHit=false;
+
+
+ const _fires303={},_phasePolls303={};
+ const wall0=Date.now();
+ const _searchTimers=[['_retCheckAt',7200],['_retFreeAt',21600],
+  ['_corrAt',10800],['_retCorrAt',10800]];
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ const _stretchCadence={_retCheckAt:10800,_retFreeAt:21600,
+  _corrAt:10800};
+ const _stretchCap={_retCheckAt:16,_retFreeAt:16,_corrAt:2};
+ const _stretchMinFrac={_corrAt:0.25};
+ const _stretchSeen={};
+ let searchStretch=1,searchStretchDay=null;
+
+
+
+
+
+
+
+
+ const _stretchFactor=()=>{
+  if(!(opts.maxWallMs>0)||!capture)return 1;
+  const ageD=(t-capture.atS)/86400,scale=opts.maxWallMs/1000;
+
+
+
+
+  return ageD>scale*0.32?16:ageD>scale*0.16?8:
+   ageD>scale*0.08?4:ageD>scale*0.05?2:1;};
+ while(t-t0<horizonS&&!splash&&steps<(opts.maxSteps||400000)){
+  if(opts.maxWallMs>0&&Date.now()-wall0>opts.maxWallMs){
+   wallBudgetHit=true;break;}
+  const moon=moonAt(t);
+  const md=_dist(s.p,moon.p),rE=_dist(s.p,earth.p),
+   eAlt=rE-bodies.earth[0];
+  if(md<minMoon){minMoon=md;minMoonT=t;}
+  const ph0=prop.guidancePhase;
+  const burning=prop.actualThrustN>0||!!prop._tliBurning;
+  const tau=Math.min(Math.sqrt(rE*rE*rE/bodies.earth[1]),
+   Math.sqrt(md*md*md/bodies.moon[1]));
+  let dt;
+  if(!capture){
+
+
+
+
+
+
+
+
+   dt=md<8e7?10:rE<3e7?5:240;
+   if(eAlt<300000&&ph0==='earth-entry')dt=0.5;
+   if(eAlt<20000)dt=0.5;
+  }
+  else if(eAlt<20000||(eAlt<300000&&ph0==='earth-entry'))dt=0.5;
+  else if(burning)dt=Math.max(2,Math.min(10,0.01*tau));
+  else{
+
+
+
+
+
+   const _coarse=searchStretch>=4&&
+    (ph0==='return-wait'||ph0==='lunar-orbit');
+   dt=Math.max(5,Math.min(_coarse?1800:maxCoastDt,
+    (_coarse?0.03:0.01)*tau));
+   if(ph0==='upper-stage-tli-wait'||ph0==='parking')
+    dt=Math.min(dt,20);
+   else if(ph0==='return-tei-armed')dt=Math.min(dt,120);
+   else if(ph0==='arrival'||ph0==='transfer')dt=Math.min(dt,60);
+   else if(ph0==='lunar-circularise')dt=Math.min(dt,60);
+   else if(ph0==='lunar-orbit')dt=Math.min(dt,120);
+
+
+   const vrE=((s.p[0]-earth.p[0])*(s.v[0]-earth.v[0])+
+    (s.p[1]-earth.p[1])*(s.v[1]-earth.v[1])+
+    (s.p[2]-earth.p[2])*(s.v[2]-earth.v[2]))/Math.max(1,rE);
+   if(vrE<0&&eAlt<3e6)
+    dt=Math.min(dt,Math.max(0.5,eAlt/(4*-vrE)));
+   const vrM=((s.p[0]-moon.p[0])*(s.v[0]-moon.v[0])+
+    (s.p[1]-moon.p[1])*(s.v[1]-moon.v[1])+
+    (s.p[2]-moon.p[2])*(s.v[2]-moon.v[2]))/Math.max(1,md);
+   if(vrM<0&&md<3e6)
+    dt=Math.min(dt,Math.max(2,(md-bodies.moon[0])/(4*-vrM)));
+   for(const [field,cadence] of _searchTimers){
+    const last=prop[field];
+    if(Number.isFinite(last)){
+     const due=last+cadence-t;
+     if(due>0&&due<dt)dt=Math.max(10,due);}}
+  }
+  if(ph0==='upper-stage-tli-wait'||ph0==='parking')
+   parkingWaitS+=dt;
+  if(capture&&dt>20&&typeof P.coast==='function'){
+
+
+
+   P.step(s,10,{p:moon.p,v:moon.v},[earth,moon],G0,30000);
+   polls++;
+   if(!(prop.actualThrustN>0||prop._tliBurning)&&
+      prop.guidancePhase!=='earth-entry'){
+    const moon2=moonAt(t+10);
+    P.coast(s,dt-10,[earth,moon2]);coastSkips++;
+   }else{
+    const moon2=moonAt(t+10);
+    P.step(s,dt-10,{p:moon2.p,v:moon2.v},[earth,moon2],
+     G0,30000);polls++;
+   }
+  }else{
+   P.step(s,dt,{p:moon.p,v:moon.v},[earth,moon],G0,30000);
+   polls++;
+  }
+  t+=dt;steps++;
+
+
+
+
+  {const _rc=prop._retCorrAt;
+   if(Number.isFinite(_rc)&&_rc!==_stretchSeen._retCorrAt&&
+      _stretchSeen._retCorrAt!==undefined)
+    _fires303._retCorrAt=(_fires303._retCorrAt||0)+1;
+   _stretchSeen._retCorrAt=_rc;
+   const _f=_stretchFactor();
+   for(const _field in _stretchCadence){
+    const _v=prop[_field];
+    if(Number.isFinite(_v)&&_v!==_stretchSeen[_field]&&
+       _stretchSeen[_field]!==undefined)
+     _fires303[_field]=(_fires303[_field]||0)+1;
+    const _ff=Math.min(_f,_stretchCap[_field]);
+    if(_ff>1&&_field!=='_corrAt'&&Number.isFinite(_v)&&
+       _v!==_stretchSeen[_field]){
+     prop[_field]=_v+_stretchCadence[_field]*(_ff-1);
+     if(_ff>searchStretch){searchStretch=_ff;
+      if(searchStretchDay===null)
+       searchStretchDay=_r291((t-t0)/86400,2);}}
+    _stretchSeen[_field]=prop[_field];}}
+  const ph=prop.guidancePhase,d=prop._flight291||{};
+  _phasePolls303[ph||'none']=(_phasePolls303[ph||'none']||0)+1;
+  if(ph!==lastPhase){
+   phases.push({phase:ph,day:_r291((t-t0)/86400,3),
+    fuelKg:_r291(prop.fuelKg),usedDvMps:_r291(prop.usedDeltaVMps,1),
+    availDvMps:d.availDvMps!=null?d.availDvMps:null,
+    planeDeg:d.planeDeg!=null?d.planeDeg:null,
+    moonDistKm:_r291(md/1000),earthApoAltKm:d.earthApoAltKm,
+    predMissKm:d.predMissKm,predMissAsOfS:d.predMissAsOfS,
+    predCaptureAvailMps:d.predCaptureAvailMps});
+   if(ph==='upper-stage-tli'&&!ignition)ignition={atS:t,
+    parkingPeriodH:d.earthPeriodH,
+    parkingPeriAltKm:d.parkingPeriAltKm,parkingApoAltKm:d.parkingApoAltKm,
+    planeDeg:d.planeDeg,leadDeg:d.directLeadDeg,
+    leadTargetDeg:d.directLeadTargetDeg,directTli:d.directTli};
+   if(ph==='lunar-orbit'&&!capture)capture={atS:t,
+    day:_r291((t-t0)/86400,3),periAltKm:d.lunarPeriAltKm,
+    apoAltKm:d.lunarApoAltKm,periodH:d.lunarPeriodH,
+    periSpeedKmh:d.lunarPeriSpeedKmh,
+    apoSpeedKmh:d.lunarApoSpeedKmh,fuelKg:_r291(prop.fuelKg),
+    availDvMps:d.availDvMps,teiNeedMps:d.teiNeedMps,
+    teiMarginMps:d.teiMarginMps,captureIncDeg:d.captureIncDeg};
+   if(ph==='return-tei'&&!tei)tei={atS:t,
+    day:_r291((t-t0)/86400,3),dvMps:d.teiDvMps,
+    armedS:d.teiArmedS};
+   lastPhase=ph;}
+  const lb=d.lastBurn;
+  if(lb&&lb.startS!=null&&!burnSeen[lb.startS+':'+lb.phase]){
+   burnSeen[lb.startS+':'+lb.phase]=1;burns.push(lb);}
+  if(!entry&&capture&&eAlt<130000&&ph==='earth-entry')
+   entry={atS:t,day:_r291((t-t0)/86400,3),
+    speedMps:_r291(norm(sub(s.v,earth.v)))};
+  const rv=s.returnVehicle;
+  if(rv&&rv.surfaceContact)splash={atS:t,
+   day:_r291((t-t0)/86400,3),speedMps:_r291(rv.contactSpeedMps,1),
+   fuelKg:_r291(prop.fuelKg),usedDvMps:_r291(prop.usedDeltaVMps,1),
+   shieldPct:_r291(rv.shieldRemaining*100),failure:rv.failure||null};
+ }
+ const d=prop._flight291||{};
+ const warnings=[];
+ if(prop._tliWaitWarning)warnings.push(prop._tliWaitWarning);
+ if(d.phasingWarning)warnings.push(d.phasingWarning);
+ const phasing=phases.find(x=>x.phase==='phasing');
+ const final=phases.find(x=>x.phase==='final');
+ if(phasing&&final&&final.day-phasing.day>7)
+  warnings.push('phasing '+(final.day-phasing.day).toFixed(1)+
+   ' d before final burn (plane/lead geometry; direct '+
+   'departure needs plane <=2.9 deg)');
+ if(d.directFinalFailedS!=null)
+  warnings.push('direct final burn fell short of transfer '+
+   'energy; plan fell back to phasing');
+ if(capture&&capture.teiMarginMps!=null&&capture.teiMarginMps<0)
+  warnings.push('capture TEI margin '+capture.teiMarginMps+
+   ' m/s (return may not close; physics decides)');
+
+ if(prop._lunarDegraded304)warnings.push(
+  'circular lunar orbit '+prop._lunarDegraded304.targetKm+
+  ' km round trip infeasible on remaining delta-v — best '+
+  'achievable orbit accepted (peri '+
+  prop._lunarDegraded304.periAltKm+'/apo '+
+  prop._lunarDegraded304.apoAltKm+' km, TEI need '+
+  prop._lunarDegraded304.teiNeedMps+' m/s, margin '+
+  prop._lunarDegraded304.marginMps+
+  ' m/s preserved'+(prop._lunarDegraded304.shaped304?
+   '; periapsis shaped at apoapsis to <=300 km, Earth '+
+   'perturbation swings actual perilune lower, '+
+   'maintenance floor 250 km osculating, lunar terrain '+
+   'rises ~10.8 km':'')+
+  '); warn-and-allow, physics decides');
+ if(!capture&&!wallBudgetHit)warnings.push(
+  'no lunar capture within '+(opts.horizonDays||90)+' d horizon');
+ if(capture&&!tei&&!wallBudgetHit)warnings.push(
+  'no TEI window within horizon '+
+  '(lunar orbit count / geometry pushes return out)');
+ if(splash&&splash.fuelKg<100)
+  warnings.push('splash fuel margin thin: '+splash.fuelKg+' kg');
+ if(splash&&splash.failure)
+  warnings.push('planned splash failure: '+splash.failure);
+ if(searchStretch>1)warnings.push('planner search sampling '+
+  'coarsened x'+searchStretch+' from day '+searchStretchDay+
+  ' to close within wall budget — capture/TEI/splash are '+
+  'estimates at reduced search cadence, warnings only');
+ warnings.push('planner predictor coast sampling x2 '+
+  '(planner clone only; flown guidance sampling unchanged) — '+
+  'capture/TEI/splash are estimates, warnings only');
+ if(wallBudgetHit)warnings.push('planner wall budget '+
+  Math.round(opts.maxWallMs/1000)+' s reached at day '+
+  ((t-t0)/86400).toFixed(1)+' — plan incomplete, warnings '+
+  'only (geometry/search cost, choice unaffected)');
+ const epoch=(atS)=>epochMs!=null&&atS!=null?
+  new Date(epochMs+(atS-t0)*1000).toISOString():null;
+ return {ok:true,moonModel:moonAtFn?(input.moonModelLabel||
+   'ephemeris-callback'):
+   'kepler-predictor (same as guidance search)',
+  wallMs:Date.now()-wall0,steps,polls,coastSkips,
+  profile303:{searchFires:_fires303,phasePolls:_phasePolls303},
+  wallBudgetHit,searchStretch,searchStretchDay,
+  parking:{waitS:_r291(parkingWaitS),
+   orbits:ignition&&ignition.parkingPeriodH?_r291(parkingWaitS/3600/ignition.parkingPeriodH,2):null,
+   periodH:ignition?ignition.parkingPeriodH:null,
+   periAltKm:ignition?ignition.parkingPeriAltKm:d.parkingPeriAltKm,
+   apoAltKm:ignition?ignition.parkingApoAltKm:d.parkingApoAltKm},
+  tli:ignition?{atS:_r291(ignition.atS),epoch:epoch(ignition.atS),
+   planeDeg:ignition.planeDeg,leadDeg:ignition.leadDeg,
+   leadTargetDeg:ignition.leadTargetDeg,
+   directTli:ignition.directTli,
+   usFuelStartKg:startUsFuel,usUsedDvMps:d.usUsedDvMps}:null,
+  transfer:{daysToCapture:capture&&ignition?
+    _r291((capture.atS-ignition.atS)/86400,2):null,
+   predMissKm:d.predMissStaleKm!=null?d.predMissStaleKm:
+    (d.predMissKm!=null?d.predMissKm:d.corrBaseMissKm),
+   predMissAsOfS:d.predMissAsOfS,
+   predPeriluneAltKm:d.predPeriluneAltKm!=null?d.predPeriluneAltKm:
+    (d.corrBaseMissKm!=null?_r291(d.corrBaseMissKm-bodies.moon[0]/1000):null),
+   minMoonDistKm:_r291(minMoon/1000),
+   minMoonDay:_r291((minMoonT-t0)/86400,2),
+   corrTotalDvMps:d.corrTotalDvMps},
+  capture,lunarCircular:{targetKm:prop.lunarOrbitAltKm>0?
+   lunarOrbitTargetKm(prop):null,
+   achieved:!!prop._lunarOrbitAchieved,
+   degraded:prop._lunarDegraded304||null},
+  lunarOrbits:{chosen:d.lunarTarget,
+   completed:d.lunarCompleted,remaining:d.lunarRemaining,
+   periodH:d.lunarPeriodH,returnArmedBy:d.returnArmedBy},
+  tei:tei?{...tei,epoch:epoch(tei.atS)}:null,
+  entry,splash:splash?{...splash,epoch:epoch(splash.atS)}:null,
+  margins:{startFuelKg:_r291(startFuel),
+   splashFuelKg:splash?splash.fuelKg:null,
+   totalUsedDvMps:_r291(prop.usedDeltaVMps,1),
+   availAtCaptureMps:capture?capture.availDvMps:null,
+   teiMarginAtCaptureMps:capture?capture.teiMarginMps:null},
+  phases,burns:burns.filter(b=>b.dvMps>=2),
+  maintBurnSegments:burns.filter(b=>b.dvMps<2).length,
+  maintBurnedMps:_r291(burns.filter(b=>b.dvMps<2)
+   .reduce((a,b)=>a+(b.dvMps||0),0),1),warnings,
+
+
+
+
+  verdict:(capture&&tei&&splash&&!splash.failure)?'closes':
+   wallBudgetHit?'incomplete-budget':'does-not-close',
+  feasible:!!(capture&&tei&&splash&&!splash.failure)};}
 function finitePropulsionCmd(s,target,points){
+ const cmd=_finitePropulsionCmdInner291(s,target,points);
+ try{let earth=null,moon=null;
+  for(const b of points||[]){
+   if(!earth&&b.id==='earth')earth=b;
+   else if(!moon&&b.id==='moon')moon=b;}
+  if(earth&&moon)updateFlightDetail291(s,earth,moon,cmd);
+ }catch(e){ }
+ return cmd;}
+function _finitePropulsionCmdInner291(s,target,points){
  const prop=s.propulsion;if(!prop)return null;
 
 
@@ -4393,10 +5191,20 @@ function finitePropulsionCmd(s,target,points){
 
 
 
+
+
+
+
+
+
+
+
+
+
     if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
        !s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached&&
        periAlt>120000&&(rApo-bodies.earth[0])<1200000&&
-       (rApo-rPeri)<400000){
+       (rApo-rPeri)<150000){
      const _sun275=Array.isArray(points)?
       points.find(b=>b?.id==='sun'&&b.p):null;
      if(_sun275&&earth){
@@ -4408,26 +5216,77 @@ function finitePropulsionCmd(s,target,points){
        _hz=rVec[0]*vVec[1]-rVec[1]*vVec[0];
       const _hl=Math.hypot(_hx,_hy,_hz)||1;
       const _ux=rVec[0]/r,_uy=rVec[1]/r,_uz=rVec[2]/r;
-      const _th=2.79,_c=Math.cos(_th),_sn=Math.sin(_th);
+
 
       const _cx=(_hy*_uz-_hz*_uy)/_hl,_cy=(_hz*_ux-_hx*_uz)/_hl,
        _cz=(_hx*_uy-_hy*_ux)/_hl;
-      const _px=_ux*_c+_cx*_sn,_py=_uy*_c+_cy*_sn,_pz=_uz*_c+_cz*_sn;
-      const _pred=(_px*_sd[0]+_py*_sd[1]+_pz*_sd[2])/_sl;
+      const _pole=earth.pole&&Math.hypot(earth.pole[0],
+       earth.pole[1],earth.pole[2])>0.5?earth.pole:null;
+      const _incDeg=_pole?Math.acos(Math.max(-1,Math.min(1,
+       (_hx*_pole[0]+_hy*_pole[1]+_hz*_pole[2])/
+       (_hl*Math.hypot(_pole[0],_pole[1],_pole[2])))))*180/Math.PI
+       :0;
+      const _arc278=predictSplashArc278(a,_incDeg);
+      const _dirAt=deg=>{const t=deg*Math.PI/180,c=Math.cos(t),
+       sn=Math.sin(t);return[_ux*c+_cx*sn,_uy*c+_cy*sn,
+       _uz*c+_cz*sn];};
+      const _pDir=_dirAt(_arc278.aheadDeg);
+      const _pred=(_pDir[0]*_sd[0]+_pDir[1]*_sd[1]+
+       _pDir[2]*_sd[2])/_sl;
+      const _n278=a>0?Math.sqrt(mu/(a*a*a)):0.0012;
+      const _classifyAt=marginDeg=>_classifySplash278({
+       direction:_dirAt(_arc278.aheadDeg+marginDeg),
+       elapsedS:s.elapsed||0,
+       splashElapsedS:(s.elapsed||0)+_arc278.arcS+
+        marginDeg*Math.PI/180/_n278,
+       arcS:_arc278.arcS,sunDot:_pred,
+       aheadDeg:_arc278.aheadDeg,marginDeg});
+      const _surf=_classifyAt(0);
+      const _marginLand=_surf?.kind==='water'&&
+       [_classifyAt(-7),_classifyAt(7)]
+        .some(q=>q?.kind==='land');
+      const _oceanTargeted=!!_surf&&_surf.kind!=='unknown';
+      const _night=_pred<0.25;
+      const _land=_surf?.kind==='land'||_marginLand;
       const _wait=prop._daylightWait275;
-      const _since=_wait?.waiting?_wait.since:(s.elapsed||0);
-      const _waited=(s.elapsed||0)-_since;
-      if(_pred<0.25&&_waited<6000){
-       prop._daylightWait275={waiting:true,since:_since,
-        predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
-       prop._returnWarning='waiting for daylight splash window '+
+      const _since=_wait?.waiting&&_wait.since<=(s.elapsed||0)?
+       _wait.since:(s.elapsed||0);
+      const _waited=Math.max(0,(s.elapsed||0)-_since);
+      const _reason=_night&&_land?'night+land':
+       _night?'night':_surf?.kind==='land'?'land':
+       _marginLand?'coast-margin':null;
+      const _state278={since:_since,
+       predictedSunDot:+_pred.toFixed(3),
+       waitedS:Math.round(_waited),
+       predictedSurfaceKind:_surf?_surf.kind:null,
+       predictedLat:_surf?_surf.lat:null,
+       predictedLon:_surf?_surf.lon:null,
+       oceanTargeted:_oceanTargeted,marginLand:!!_marginLand,
+       aheadDeg:+_arc278.aheadDeg.toFixed(1),
+       arcS:Math.round(_arc278.arcS),reason:_reason};
+      if(_reason&&_waited<6000){
+       prop._daylightWait275={waiting:true,..._state278};
+       prop._returnWarning='waiting for daylight '+
+        (_oceanTargeted?'ocean ':'')+'splash window '+
         '(predicted splash Sun '+
-        Math.round(Math.asin(Math.max(-1,Math.min(1,_pred)))*180/Math.PI)+
-        ' deg, trunk attached, deorbit when sunlit)';
+        Math.round(Math.asin(Math.max(-1,Math.min(1,_pred)))*
+         180/Math.PI)+' deg'+
+        (_surf&&_surf.lat!==null?', surface '+_surf.kind+
+         ' at '+_surf.lat.toFixed(1)+', '+_surf.lon.toFixed(1):
+         _oceanTargeted?', surface '+_surf.kind:
+         ', ocean unverified: no surface classifier')+
+        (_marginLand?', coast within 7 deg':'')+
+        ', trunk attached, deorbit when daylight'+
+        (_oceanTargeted?' ocean':'')+')';
        return _cmdZero();
       }
-      prop._daylightWait275={waiting:false,since:_since,
-       predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
+      prop._daylightWait275={waiting:false,..._state278,
+       releasedReason:_reason?'cap':
+        _oceanTargeted?'daylight-ocean':'daylight-only'};
+      if(_reason)prop._returnWarning=
+       'daylight ocean splash window cap (6000 s) reached — '+
+       'deorbiting anyway; predicted splash '+_reason+
+       ', physics decides.';
      }
     }
 
@@ -4488,7 +5347,12 @@ function finitePropulsionCmd(s,target,points){
 
     const periM=aM*(1-eM);
     if(prop.guidancePhase==='return-wait'&&
-       periM<bodies.moon[0]+1.2e6&&rM>0.92*apoM&&
+       periM<bodies.moon[0]+(lunarShape304(prop)?
+        LUNAR_SHAPE_PERI_FLOOR304_M:1.2e6)&&rM>0.92*apoM&&
+
+
+
+
        cosNuM<-Math.cos(0.5)&&prop.fuelKg>250){
      if(prop._retMaintBurned===undefined){
       startBurn(prop,'_retMaint');}
@@ -5010,8 +5874,10 @@ function finitePropulsionCmd(s,target,points){
    if(rv&&rv.phase==='capsule'&&!rv.bankManual){
     const gammaDeg=Math.asin(Math.max(-1,Math.min(1,vr/Math.max(1,v))))*180/Math.PI;
     const altM=r-bodies.earth[0];
-    if(rv.entryBankDeg===undefined&&v>9000&&altM<122000)
+    if(rv.entryBankDeg===undefined&&v>9000&&altM<122000){
      rv.entryBankDeg=Math.max(0,Math.min(105,65+(gammaDeg+6.3)*65));
+     rv.entryGammaDeg302=Math.round(gammaDeg*100)/100;
+     rv.entryAltM302=Math.round(altM);rv.entrySpeedMps302=Math.round(v);}
     if(v<3500)rv.bankCommandRad=0;
     else{
      let bankDeg=rv.entryBankDeg===undefined?(v>9000?65:30):rv.entryBankDeg;
@@ -5437,6 +6303,7 @@ function finitePropulsionCmd(s,target,points){
     const pred=predictMoonApproachInto(s,earth,moon,true,0,
      {horizonS:24*86400},_moonBestBase,_moonPred);
     prop._phaseMissKm=pred.dist/1000;
+    prop._phaseMissAsOfS=s.elapsed;
     const periAngle=(pred.err&&pred.moonDir&&pred.dist>0)?
      Math.acos(Math.max(-1,Math.min(1,
       -_dotUnit(pred.err,pred.moonDir)))):0;
@@ -5534,6 +6401,11 @@ function finitePropulsionCmd(s,target,points){
 
 
 
+     prop._phaseAdjustAsOfS=s.elapsed;
+     prop._phaseAdjustAsOfPhase=prop.guidancePhase;
+
+
+
 
 
 
@@ -5602,6 +6474,7 @@ function finitePropulsionCmd(s,target,points){
    const _finalPred=predictMoonApproachInto(s,earth,moon,true,0,
     {horizonS:24*86400},_moonBestBase,moonPredictor(earth,moon));
    prop._finalMissKm=_finalPred.dist/1000;
+   prop._finalMissAsOfS=s.elapsed;
 
 
 
@@ -5634,8 +6507,23 @@ function finitePropulsionCmd(s,target,points){
 
 
   if(eps>=epsTarget||(captureMarginFloorApplies(prop)&&
-      eps<0&&rApo>=0.9*moonDist&&vr>0&&shipMoonDist<1.8e8))
-   prop.guidancePhase='transfer';
+      eps<0&&rApo>=0.9*moonDist&&vr>0&&shipMoonDist<1.8e8)){
+   prop.guidancePhase='transfer';prop._directFinal=false;}
+  else if(prop._directFinal){
+
+
+
+
+
+
+
+
+   if(vr>0&&r<1.8e8&&trackBurn(prop,'_directFinal')<450)
+    return _cmdUnitScaled(vVec,1e6);
+   prop._directFinal=false;prop._directFinalFailedS=s.elapsed;
+   prop.guidancePhase='phasing';prop._phasingSince=s.elapsed;
+   return _cmdZero();
+  }
   else if(perigeeBurnNow(e,cosNu,rPeri,vr))
     return _cmdUnitScaled(vVec,1e6);
   else return _cmdZero();
@@ -5690,9 +6578,23 @@ function finitePropulsionCmd(s,target,points){
     const aimDist=prop.lunarOrbitAltKm>0?
      bodies.moon[0]+lunarOrbitTargetKm(prop)*1000+600000
      :3000000;
-    if(base.err&&(prop.lunarOrbitAltKm>0?
-        (base.dist>aimDist*1.2||base.dist<aimDist*0.85):
-        (base.dist>3300000||base.dist<2700000)  )){
+
+
+
+
+
+
+
+
+
+    const _basePrice291=base.dist<4.5e6?teiCapturePriceInto(
+     base,prop,0,{apoM:2.8e7},{}):null;
+    const _bPlaneBad291=!!(_basePrice291&&
+     ((_basePrice291.incDeg>=25&&_basePrice291.incDeg<=155)||
+      Math.abs(_basePrice291.outPlaneM)>7.5e5));
+    if(base.err&&(_bPlaneBad291||(prop.lunarOrbitAltKm>0?
+        (base.dist>aimDist*1.1||base.dist<aimDist*0.9):
+        (base.dist>3300000||base.dist<2700000)  ))){
 
 
 
@@ -5734,11 +6636,16 @@ function finitePropulsionCmd(s,target,points){
 
 
      const priceOf=(m,vec,wide,out)=>m.dist<(wide?8e6:4.5e6)?teiCapturePriceInto(m,prop,
-      vec?norm(vec):0,{apoM:prop.lunarOrbitAltKm>0?
-       bodies.moon[0]+lunarOrbitTargetKm(prop)*1000:2.8e7},out||{}):null;
+      vec?norm(vec):0,{apoM:2.8e7},out||{}):null;
+
+
+
+
+
+
+
      const scoreOld=(m,vec)=>Math.abs(m.dist-aimDist)+
-      (prop.lunarOrbitAltKm>0?0:5e5*periAngleOf(m))+
-      (vec?5e4*norm(vec):0);
+      5e5*periAngleOf(m)+(vec?5e4*norm(vec):0);
      const scorePriced=(m,vec)=>{
       let score=scoreOld(m,vec);
       if(m.dist<8e6){
@@ -5861,8 +6768,62 @@ function finitePropulsionCmd(s,target,points){
 
 
 
-     if(best.vec&&best.miss<2e7&&best.score<baseScore*0.9&&
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+     const _planeDist306=inc=>Math.min(inc,180-inc);
+     const _deepPolar306=prop._teiPriceBase&&
+      _planeDist306(prop._teiPriceBase.incDeg)>=40;
+     const _planeFix306=!!(best.vec&&best.price&&
+      prop._teiPriceBase&&teiInfeasible(prop._teiPriceBase)&&
+      best.miss<4.5e6&&
+      best.price.marginMps-prop._teiPriceBase.marginMps>=
+       (_deepPolar306?10:20)&&
+      _planeDist306(prop._teiPriceBase.incDeg)-
+       _planeDist306(best.price.incDeg)>=
+       (_deepPolar306?5:10));
+     const _planeFixMiss306=_planeFix306&&
+      (prop.lunarOrbitAltKm>0||
+       _planeDist306(prop._teiPriceBase.incDeg)>=70);
+
+
+
+
+
+
+
+     if(best.vec&&best.miss<2e7&&(best.score<baseScore*0.9||
+        _planeFix306)&&
         (Math.abs(best.miss-aimDist)<Math.abs(base.dist-aimDist)||
+         _planeFixMiss306||
          (best.price&&best.price.feasible&&prop._teiPriceBase&&
           !prop._teiPriceBase.feasible))){
 
@@ -5893,6 +6854,7 @@ function finitePropulsionCmd(s,target,points){
         best.vec=[best.vec[0]*_k,best.vec[1]*_k,best.vec[2]*_k];
        }
        prop._corrVec=best.vec;prop._corrDv=norm(best.vec);
+       prop._lastCorrDvMps=prop._corrDv;
        prop._corrTotalDv=(prop._corrTotalDv||0)+prop._corrDv;
        prop._corrTeiPrice=best.price;
        startBurn(prop,'_corr');prop._corrLast=undefined;
@@ -5970,7 +6932,23 @@ function finitePropulsionCmd(s,target,points){
 
 
 
-  if(prop.lunarOrbitAltKm>0&&epsM<0){
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  if(prop.lunarOrbitAltKm>0&&epsM<0&&
+     !prop._lunarDegraded304){
    const rtM=bodies.moon[0]+
     lunarOrbitTargetKm(prop)*1000;
    const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
@@ -5982,6 +6960,47 @@ function finitePropulsionCmd(s,target,points){
    if(Math.abs(periM-rtM)<40000&&Math.abs(apoM-rtM)<80000&&eM<0.04){
     prop._lunarOrbitAchieved=true;
     prop.guidancePhase='lunar-orbit';return _cmdZero();}
+   if(apoM<2.8e7){
+   const _circPrice304=teiCapturePrice(
+    {err:rMVec,dist:rM,vRelMoon:vMVec,
+     moonDir:_unitInto(moonVec,_guidTmp),
+     moonVelDir:_unitInto(_moonVelVec,_guidTmp2),
+     moonVel:_moonVelVec,moonDist},
+    prop,0,{alreadyCaptured:true,periM,apoM});
+   const _avail304=availDvMps(prop,prop.fuelKg);
+   const _teiNeed304=_circPrice304?_circPrice304.teiNeedMps:
+    Math.max(0,Math.sqrt(840*840+2*muM/Math.max(1,periM))-
+     Math.sqrt(Math.max(0,muM*(2/Math.max(1,periM)-1/aM))));
+   const _margin304=_circPrice304?_circPrice304.marginMps:
+    _avail304-_teiNeed304-20;
+   prop._lunarCircMarginMps304=_margin304;
+   prop._lunarCircTeiNeedMps304=_teiNeed304;
+   if(_margin304<=130){
+    prop._lunarDegraded304={
+     targetKm:lunarOrbitTargetKm(prop),
+     periAltKm:Math.round((periM-bodies.moon[0])/1000),
+     apoAltKm:Math.round((apoM-bodies.moon[0])/1000),
+     availDvMps:Math.round(_avail304*10)/10,
+     teiNeedMps:Math.round(_teiNeed304*10)/10,
+     marginMps:Math.round(_margin304*10)/10,
+     elapsedS:Math.round(s.elapsed),
+     reason:'circular target round trip infeasible on '+
+      'remaining delta-v; best achievable orbit accepted, '+
+      'TEI margin preserved'};
+
+
+
+
+
+
+
+
+    prop.guidancePhase=(periM>bodies.moon[0]+2e5&&
+     periM<=bodies.moon[0]+(lunarOrbitTargetKm(prop)<=300?
+      LUNAR_SHAPE_PERI_CEIL304_M:1.2e6))?
+     'lunar-orbit':'arrival';
+      }
+   else{
    prop.guidancePhase='lunar-circularise';
 
 
@@ -6009,7 +7028,7 @@ function finitePropulsionCmd(s,target,points){
    const dvVec=_subInto(vDes,vMVec,_guidTmp3);
    if(norm(dvVec)<3||rM>5e6)return _cmdZero();
    return _cmdUnitScaled(dvVec,1e6);
-  }
+   }}}
   if(epsM<0){
    const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
 
@@ -6029,8 +7048,37 @@ function finitePropulsionCmd(s,target,points){
 
 
 
+
+
+
+
+
+
+   if(lunarShape304(prop)&&apoM<2.8e7&&
+      periM>bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M&&
+      periM<bodies.moon[0]+1.2e6&&
+      prop._lunarShapeBurned304===undefined){
+    const _rpS=bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M;
+    const _vApo=Math.sqrt(Math.max(0,muM*(2/apoM-1/aM)));
+    const _vApoS=Math.sqrt(Math.max(0,
+     muM*(2/apoM-2/(apoM+_rpS))));
+    const _shapeDv=Math.max(0,_vApo-_vApoS)*1.8;
+    const _teiS=teiCapturePrice(
+     {err:rMVec,dist:rM,vRelMoon:vMVec,
+      moonDir:_unitInto(moonVec,_guidTmp),
+      moonVelDir:_unitInto(_moonVelVec,_guidTmp2),
+      moonVel:_moonVelVec,moonDist},
+     prop,0,{alreadyCaptured:true,periM:_rpS,apoM});
+    if(_teiS&&availDvMps(prop,prop.fuelKg)-_shapeDv-
+       _teiS.teiNeedMps-20<50){
+     prop._lunarShapeSkipped304=true;
+     prop._lunarDegraded304.shaped304=false;
+     prop._lunarDegraded304.reason+='; periapsis shaping '+
+      'skipped, margin after shaping would fall under '+
+      '50 m/s';}}
    if(apoM<2.8e7&&periM>bodies.moon[0]+2e5&&
-      periM<bodies.moon[0]+1.2e6){
+      periM<bodies.moon[0]+(lunarShape304(prop)?
+       LUNAR_SHAPE_PERI_CEIL304_M:1.2e6)){
 
 
 
@@ -6046,6 +7094,33 @@ function finitePropulsionCmd(s,target,points){
       moonVelDir:_unitInto(_moonVelVec,_guidTmp2),
       moonVel:_moonVelVec,moonDist},
      prop,0,{alreadyCaptured:true,periM,apoM});
+
+
+
+
+
+
+
+    if(prop._lunarDegraded304&&prop._captureTeiPrice&&
+       !prop._lunarDegradedAccepted304){
+     prop._lunarDegradedAccepted304=true;
+     prop._lunarDegraded304.shaped304=
+      lunarShape304(prop)&&periM<=
+       bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M;
+     prop._lunarCircMarginMps304=
+      prop._captureTeiPrice.marginMps;
+     prop._lunarCircTeiNeedMps304=
+      prop._captureTeiPrice.teiNeedMps;
+     prop._lunarDegraded304.periAltKm=
+      Math.round((periM-bodies.moon[0])/1000);
+     prop._lunarDegraded304.apoAltKm=
+      Math.round((apoM-bodies.moon[0])/1000);
+     prop._lunarDegraded304.availDvMps=
+      Math.round(prop._captureTeiPrice.availDvMps*10)/10;
+     prop._lunarDegraded304.teiNeedMps=
+      Math.round(prop._captureTeiPrice.teiNeedMps*10)/10;
+     prop._lunarDegraded304.marginMps=
+      Math.round(prop._captureTeiPrice.marginMps*10)/10;}
     prop.guidancePhase='lunar-orbit';return _cmdZero();}
 
 
@@ -6077,9 +7152,21 @@ function finitePropulsionCmd(s,target,points){
 
 
 
-   if(periM>=bodies.moon[0]+1.2e6&&rM>0.75*apoM&&
-      cosNuM<-Math.cos(0.5))
-    return _cmdUnitScaled(vMVec,-1e6);
+   if(periM>=(lunarShape304(prop)?
+      bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M:
+      bodies.moon[0]+1.2e6)&&
+      rM>(lunarShape304(prop)?0.85:0.75)*apoM&&
+      cosNuM<-Math.cos(lunarShape304(prop)?0.45:0.5)){
+
+
+
+
+
+
+    if(lunarShape304(prop))
+     prop._lunarShapeBurned304=
+      (prop._lunarShapeBurned304||0)+1;
+    return _cmdUnitScaled(vMVec,-1e6);}
    if(periM<=bodies.moon[0]+2e5&&rM>0.75*apoM&&
       cosNuM<-Math.cos(0.5))
     return _cmdUnitScaled(vMVec,1e6);
@@ -6188,8 +7275,37 @@ function surfaceContactStep(s,rv,points){
  }
  if(!rv.surfaceContact){
   rv.surfaceContact=true;rv.contactSpeedMps=air.speed;
+  rv.contactElapsedS=s.elapsed;
+  if(Array.isArray(air.relative)&&Array.isArray(air.up)){
+   rv.impactVerticalMps=Math.abs(dot(air.relative,air.up));
+   rv.impactHorizontalMps=Math.sqrt(Math.max(0,
+    air.speed*air.speed-rv.impactVerticalMps**2));}
   rv.contactLowSpeed=air.speed<=15;
-  if(rv.waterContact===undefined)rv.waterContact=air.speed<=15;
+
+
+
+
+  if(rv.waterContact===undefined){
+   let _cls302=null;
+   if(earth){const _rel302=sub(s.p,earth.p),_r302=norm(_rel302);
+    if(_r302>0)_cls302=_classifySplash278({
+     direction:mul(_rel302,1/_r302),elapsedS:s.elapsed,
+     splashElapsedS:s.elapsed});}
+   if(_cls302&&_cls302.kind!=='unknown'){
+    rv.surfaceClass=_cls302;rv.waterUnverified=false;
+    rv.waterContact=!!(rv.contactLowSpeed&&_cls302.water);
+   }else{
+    rv.surfaceClass=_cls302||{kind:'unknown',water:false};
+    rv.waterUnverified=true;
+    rv.waterContact=rv.contactLowSpeed;
+   }
+  }
+
+
+
+  try{const _fl302=root.UniverseDragonReturn?.
+    flotationEquilibrium?.(rv.massKg||dragonReturn.massKg);
+   if(_fl302)rv.flotation302=_fl302;}catch(e){}
   if(air.speed>15&&!rv.failure){
    rv.failure='impact-destruction';rv.failedAt=s.elapsed;
    rv.phase='impact';rv.destroyed=true;
@@ -6263,7 +7379,7 @@ return {hooks:{
     _ctlRel[1]=_ctlRel[1]*cb+_ctlDir[1]*sb;
     _ctlRel[2]=_ctlRel[2]*cb+_ctlDir[2]*sb;}}},
  controlledPost(s,dt,rv,points){surfaceContactStep(s,rv,points);stepComponentAssemblies(s,dt);
-  if(rv){rv.peakG=Math.max(Number.isFinite(rv.peakG)?rv.peakG:0,Number.isFinite(s.load)?s.load:0);const heat=s.air?.id==='earth'&&Number.isFinite(s.air.heat)&&s.air.heat>0?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0;if(!Number.isFinite(rv.heatLoadJm2))rv.heatLoadJm2=0;rv.heatLoadJm2+=doseHeat*(Number.isFinite(dt)&&dt>0?dt:0);rv.peakHeatWm2=Math.max(Number.isFinite(rv.peakHeatWm2)?rv.peakHeatWm2:0,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed,s.air);if(rv.kitAttached&&rv.kitThermal){for(const k of _KIT_THERMAL_KEYS)rv.kitThermal[k]=rv[k];}
+  if(rv){if(Number.isFinite(s.load)&&s.load>(Number.isFinite(rv.peakG)?rv.peakG:0)){rv.peakBankDeg302=rv.bankCommandRad!=null?Math.round(rv.bankCommandRad*180/Math.PI*10)/10:null;rv.peakLoadAltM302=s.air&&Number.isFinite(s.air.h)?Math.round(s.air.h):null;}  rv.peakG=Math.max(Number.isFinite(rv.peakG)?rv.peakG:0,Number.isFinite(s.load)?s.load:0);const heat=s.air?.id==='earth'&&Number.isFinite(s.air.heat)&&s.air.heat>0?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0;if(!Number.isFinite(rv.heatLoadJm2))rv.heatLoadJm2=0;rv.heatLoadJm2+=doseHeat*(Number.isFinite(dt)&&dt>0?dt:0);rv.peakHeatWm2=Math.max(Number.isFinite(rv.peakHeatWm2)?rv.peakHeatWm2:0,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed,s.air);if(rv.kitAttached&&rv.kitThermal){for(const k of _KIT_THERMAL_KEYS)rv.kitThermal[k]=rv[k];}
    if(rv.failure&&rv.failure!=='impact-destruction'&&!rv.debris)rv.debris=breakupDebris(s.p,s.v,rv.massKg||dragonReturn.massKg,s.elapsed);
     }
   updateDragonXThermal(s,dt);
@@ -6309,6 +7425,6 @@ return {hooks:{
      prop,'aft',ambient).actualThrustN;
    }
    if(s.returnVehicle&&!s.returnVehicle.kitAttached){const _capDry=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?Math.max(dragonReturn.massKg,(prop.dryKg||0)-6185):dragonReturn.massKg;s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?_capDry+prop.fuelKg:prop.massKg;}}}
-},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,advanceSeparatedComponentBodies,SEPARATED_BODY258,separatedCdA258,stepSeparatedRotation258,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,ensureCapsuleAttitude261,stepCapsuleAttitude261,maybeSeparateTrunkForEntry261,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,entryHeatPrice,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,lunarOrbitTargetKm,parseLunarOrbitsBeforeReturn,lunarOrbitsTarget,updateLunarOrbitCounter,LUNAR_ORBITS_MIN,LUNAR_ORBITS_MAX,LUNAR_ORBIT_MAINT_MPS,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep}};
+},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,advanceSeparatedComponentBodies,SEPARATED_BODY258,separatedCdA258,stepSeparatedRotation258,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,ensureCapsuleAttitude261,stepCapsuleAttitude261,maybeSeparateTrunkForEntry261,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,entryHeatPrice,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,lunarOrbitTargetKm,parseLunarOrbitsBeforeReturn,lunarOrbitsTarget,updateLunarOrbitCounter,LUNAR_ORBITS_MIN,LUNAR_ORBITS_MAX,LUNAR_ORBIT_MAINT_MPS,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep,setSplashSurfaceClassifier278,getSplashSurfaceClassifier278,predictSplashArc278,updateFlightDetail291,planMoonMission291}};
 });
 })(typeof window==='undefined'?globalThis:window);

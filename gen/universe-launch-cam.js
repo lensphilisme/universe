@@ -1804,7 +1804,30 @@ function ancestors98(o,fn,stats){
           getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,tmp);
           if(!(st&&st.returnSnap))tmp.add(_applyRel.set(0,20.3,0).applyQuaternion(q));
 
-          if(!(st&&st.returnSnap))target.copy(tmp);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+          var _capsule294=!!(body&&L.model.returnVisual.capsuleCenter);
+          var _dragonSep294=_capsule294&&st&&Number.isFinite(st.dragonSepT)&&
+            Number.isFinite(st.t)&&st.t>=st.dragonSepT&&
+            target.distanceTo(tmp)<=60;
+          if(!(st&&st.returnSnap)){if(!_dragonSep294)target.copy(tmp);}
           else if(target.distanceTo(tmp)>15)target.copy(tmp);
         }
       }
@@ -1940,21 +1963,25 @@ function ancestors98(o,fn,stats){
             ss.otherRadius = rad + 14;
           }
         }
-        var env = blendActive ? sepEnvelope229(ss.blendT / SEP229.blendS) : 0;
+
+
+
+
+
+
+
+
+
+
         var lim = DIST_LIMITS[m] || [1, 2000];
         var multTarget = 1, pullScale = 0;
-        if (blendActive && ss.otherCount) {
-          var needed = sepNeededDist229(v.fov, cam.aspect, ss.otherRadius);
-          multTarget = 1 + (sepFrameMult229(v.dist, v.fov, cam.aspect, ss.otherRadius, lim[1]) - 1) * env;
-          pullScale = SEP229.pull * env * clamp(lim[1] / Math.max(needed, 1e-6), 0, 1);
-        }
 
 
         var aMult = 1 - Math.exp(-dtE / SEP229.multTau);
         var dLog = clamp((Math.log(multTarget) - Math.log(ss.mult)) * aMult,
           -SEP229.multRate * dtE, SEP229.multRate * dtE);
         ss.mult = clamp(ss.mult * Math.exp(dLog), 1, 8);
-        _sepDistEff = Math.min(lim[1], v.dist * ss.mult);
+        _sepDistEff = Math.min(lim[1], v.dist * ss.mult); ss.effDistM = _sepDistEff; ss.chosenDistM = v.dist;
 
 
         target.set(
@@ -2372,7 +2399,8 @@ function ancestors98(o,fn,stats){
       blendU: _sep229.blendT >= 0 ? _sep229.blendT / SEP229.blendS : null,
       mult: _sep229.mult, lagM: _sep229.lagM, residM: _sep229.residM,
       glide: _sep229.glide, otherCount: _sep229.otherCount,
-      otherRadius: _sep229.otherRadius } : null; },
+      otherRadius: _sep229.otherRadius, effDistM: _sep229.effDistM ?? null,
+      chosenDistM: _sep229.chosenDistM ?? null } : null; },
     apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect,
     GROUND_TRACK: GROUND_TRACK, groundTrackFov: groundTrackFov,
 

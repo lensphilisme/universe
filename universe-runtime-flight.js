@@ -42,7 +42,7 @@ function geometrySignature(geometry){
  }
  return sig;
 }
-const PROGRAM_MAP_SLOTS=['map','matcap','alphaMap','lightMap','aoMap','bumpMap','normalMap','displacementMap','roughnessMap','metalnessMap','emissiveMap','envMap','clearcoatMap','clearcoatNormalMap','clearcoatRoughnessMap','iridescenceMap','iridescenceThicknessMap','sheenColorMap','sheenRoughnessMap','specularMap','specularColorMap','specularIntensityMap','transmissionMap','thicknessMap','gradientMap'];
+const PROGRAM_MAP_SLOTS=['map','matcap','alphaMap','lightMap','aoMap','bumpMap','normalMap','displacementMap','roughnessMap','metalnessMap','emissiveMap','envMap','anisotropyMap','clearcoatMap','clearcoatNormalMap','clearcoatRoughnessMap','iridescenceMap','iridescenceThicknessMap','sheenColorMap','sheenRoughnessMap','specularMap','specularColorMap','specularIntensityMap','transmissionMap','thicknessMap','gradientMap']; /* root291: anisotropyMap was the one getParameters map slot missing — an anisotropic rep deduped against a plain one and first-used at draw */
 /* fps219 key alignment (owner iPhone 219: 2.5 fps, 295 programs,
  * 334 MiB peak, context 0 — compile/program-switch bound, not
  * memory): the old key split on state Three r180
@@ -82,6 +82,22 @@ function shaderProgramKey(o,m){
   maps,m.normalMapType??'',m.envMap?.mapping??'',m.vertexColors?1:0,
   (m.vertexColors&&colorAttr&&colorAttr.itemSize===4)?1:0,m.flatShading?1:0,
   m.clippingPlanes?.length||0,m.clipIntersection?1:0,m.clipShadows?1:0,
+  /* root291 key completeness vs vendored three getParameters
+   * (material/object terms only; scene terms stay fixed by
+   * compiling in the one scene state): precision, glslVersion,
+   * instancingMorph, index0AttributeName, extensions
+   * clipCullDistance/multiDraw, decodeVideoTexture(+emissive),
+   * envMapCubeUVHeight (CubeUV mapping 306), morph presence
+   * (empty morph array still sets morphTargets in three).
+   * Each was an under-split: distinct programs deduped away in
+   * warmup, compiled at first use. Over-splitting stays safe. */
+  m.precision??'',m.glslVersion??'',o.isInstancedMesh&&o.morphTexture?'instMorph':'',
+  m.index0AttributeName??'',
+  m.extensions?.clipCullDistance?1:0,m.extensions?.multiDraw?1:0,
+  (m.map?.isVideoTexture&&m.map.colorSpace==='srgb')?1:0,
+  (m.emissiveMap?.isVideoTexture&&m.emissiveMap.colorSpace==='srgb')?1:0,
+  m.envMap?.mapping===306?(m.envMap.image?.height||0):'',
+  morph.position!==undefined?1:0,morph.normal!==undefined?1:0,morph.color!==undefined?1:0,
   geometrySignature(o.geometry),morphSig,
   m.isShaderMaterial?cachedKeyHash(m,'v',String(m.vertexShader||''))+':'+cachedKeyHash(m,'f',String(m.fragmentShader||'')):'',
   custom?cachedKeyHash(m,'c',custom):'',
@@ -96,6 +112,17 @@ function shaderProgramKey(o,m){
  * (295 programs) whether or not the session ever returns.
  * Returns null = release all (desktop / return / abort). */
 function warmupReleaseFamilies219(why,constrained){
+ /* root286 pad-idle: detail/depth families are drawn at the pad
+  * (detail reveal, first shadow render on shadow-capable
+  * viewports), so they stage at pad idle after the gate warmup
+  * drains — on every device, not only constrained, and never
+  * the sky/earth/vent/return families the pad frame does not
+  * draw. Cutaway clones are not a deferred family (prepared on
+  * demand); the caller stages them at the same pad-idle point
+  * instead of at cutaway entry, where the first cutaway frame
+  * drew them before the queue could drain (SwiftShader pad:
+  * cutaway +41 programs, owner 275 +35). */
+ if(why==='pad-idle')return ['detail','depth'];
  if(!constrained)return null;
  if(why==='sep'||why==='handoff'||why==='coast')return ['sky','earth','vent'];
  return null;
@@ -398,6 +425,42 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
       nextPumpAt219=nowMs()+Math.min(1000,ms*2);metrics.backoffs++;
      }
     };
+    /* root282 exact-state compile: Three program parameters bake
+     * the light census selected by the CAMERA layer mask
+     * (compile() gathers traverseVisible lights testing
+     * camera.layers) and numClippingPlanes only when
+     * renderer.localClippingEnabled. Warmup pumped with the
+     * restored mask 7 (dir2 incl. celestial globeSun) while the
+     * surface pass draws mask 1 (dir1), atmosphere mask 4
+     * (dir0), and cutaway clones draw with local clipping on —
+     * so a complete 77/77 warmup still first-used 147-188
+     * programs at first draw (owner 275; SwiftShader pad:
+     * warmup 78/78, programs 136 at ready). Compile each rep
+     * under its own draw state: its single layer bit (surface
+     * 1 / celestial 2 / atmosphere 4; destination mask-7 draw
+     * has the same census as mask 1 once the census is frozen
+     * rig-resident, see freezeLightCensus282) and local
+     * clipping on iff the material carries planes. Restored
+     * after every compile; compileAsync captures parameters
+     * synchronously inside compile(), so restore is safe. */
+    const _mask282=(o.layers&&Number.isInteger(o.layers.mask)&&(o.layers.mask&(o.layers.mask-1))===0&&o.layers.mask>0)?o.layers.mask:1;
+    const _clip282=!!(o.material&&o.material.clippingPlanes&&o.material.clippingPlanes.length);
+    const _camMask282=camera&&camera.layers?camera.layers.mask:null;
+    const _locClip282=renderer.localClippingEnabled;
+    /* root282 shadow type: vendored three r186 removed
+     * PCFSoftShadowMap (2); WebGLShadowMap.render flips it to
+     * PCF (1) inside the first shadow render, before the main
+     * pass reads it — so a warmup compile under type 2 builds a
+     * program set the draw never uses, and the whole lit set
+     * first-uses under type 1 (synthetic real-Three: 40 of 42
+     * first-use from this axis alone). Normalize to PCF before
+     * compiling, permanently: it is the type every main pass
+     * already saw. Setters in app/cinematic now use PCF too;
+     * this guard covers any path that re-arms the removed
+     * type between warmup batches. */
+    if(renderer.shadowMap&&renderer.shadowMap.type===2){renderer.shadowMap.type=1;metrics.shadowTypeNormalized282=(metrics.shadowTypeNormalized282||0)+1;}
+    const _enter282=()=>{if(_camMask282!==null)camera.layers.mask=_mask282;if(_clip282)renderer.localClippingEnabled=true;metrics.exactStateCompiles=(metrics.exactStateCompiles||0)+1;};
+    const _exit282=()=>{if(_camMask282!==null)camera.layers.mask=_camMask282;renderer.localClippingEnabled=_locClip282;};
     if(depth229){
      /* Sync under a 4x4 RT (see addObjects): compileAsync would capture
       * whatever target state exists when it resolves, not the shadow
@@ -411,16 +474,27 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
       if(THREE?.WebGLRenderTarget&&renderer.setRenderTarget){
        if(!depthRT229){depthRT229=new THREE.WebGLRenderTarget(4,4);metrics.depthRTAllocations++;}
        renderer.setRenderTarget(depthRT229);}
-      renderer.compile(o,camera,scene);done(true);
+      _enter282();try{renderer.compile(o,camera,scene);}finally{_exit282();}done(true);
      }catch(e){done(false);}
      finally{if(depthRT229){try{renderer.setRenderTarget(oldRT);}catch(e){}}noteCompile219(_t219);}
      break;
     }
     else if(metrics.parallel){
      entry.timer=setTimeout(()=>done(false,'timeout'),timeoutMs);entry.timer?.unref?.();
-     Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>done(true),()=>done(false));
+     /* root287: compile parameters bake the bound render target
+      * (srgb-linear/NoToneMapping RT variants). A target leaked
+      * by an async batch job (geometry force-upload) must not
+      * turn a canvas warmup compile into an RT variant the draw
+      * never uses. compileAsync captures parameters
+      * synchronously, so restore immediately after the call. */
+     const _oldRT287=renderer.getRenderTarget?renderer.getRenderTarget():null;
+     if(_oldRT287)renderer.setRenderTarget(null);
+     _enter282();let _pa282;try{_pa282=renderer.compileAsync(o,camera,scene);}catch(e){_pa282=Promise.reject(e);}finally{_exit282();if(_oldRT287)renderer.setRenderTarget(_oldRT287);}
+     Promise.resolve(_pa282).then(()=>done(true),()=>done(false));
     }
-    else{const _t219=nowMs();try{renderer.compile(o,camera,scene);done(true);}catch(e){done(false);}noteCompile219(_t219);break;}
+    else{const _t219=nowMs();const _oldRT287=renderer.getRenderTarget?renderer.getRenderTarget():null;
+     if(_oldRT287)renderer.setRenderTarget(null);
+     _enter282();try{renderer.compile(o,camera,scene);done(true);}catch(e){done(false);}finally{_exit282();if(_oldRT287)renderer.setRenderTarget(_oldRT287);}noteCompile219(_t219);break;}
    }
   }finally{burstWall229+=Math.max(0,nowMs()-pumpT0);pumping=false;}
  },report:()=>({...metrics})};
@@ -475,6 +549,167 @@ function createShadowCadence(){
   return due;
  },report:()=>({requests,reuses,mode})};
 }
-return {createPoseSmoother,createShaderWarmup,shaderProgramKey,warmupReleaseFamilies219,shadowDepthKey,shadowDepthMaterial,shadowDepthProxies,volumeResidency,prefetchScore,boundedStep,createShadowCadence};
+
+/* root282 light-census freeze. Three counts only effectively
+ * visible lights in program parameters, so any reveal/hide of
+ * a light-bearing subtree (cabin/detail/site GLB point lights:
+ * pad census point9 effVisible, 25 more hidden in the stack/
+ * site) recompiles every lit material in that frame — the
+ * cabin/cutaway/detail bursts (owner: cutaway +35 to 350,
+ * cabin context lost at 356) on top of the mask mismatch.
+ * Freeze the census before gate compiles: effectively-visible
+ * point lights move to the always-visible rig (position synced
+ * from their original parent each frame, intensity gated to 0
+ * when their original ancestors hide, so lighting is unchanged
+ * but the census never moves); hidden point lights stay
+ * visible=false forever (asserted on sync), so a detail/cabin
+ * reveal can never add a light. Live-driven lights (exhaust
+ * position/intensity, return plasma intensity) keep their
+ * writers: no position/intensity sync for them. Rig is
+ * identity rotation/scale by construction (worldRoot), so
+ * rig-local = world - rig translation. Idempotent: frozen
+ * lights are marked and skipped, later roots (Heavy cores)
+ * freeze only their new lights. */
+/* root291 census ownership: freeze alone did not hold the
+ * render census. lunx-launch updateLighting (nearest-6 budget)
+ * runs in updateLaunch BEFORE renderSurfaceFrame and rewrites
+ * visible on every registered booster/clone point light;
+ * syncLightCensus282 runs in housekeeping AFTER the render.
+ * So compiles (pump, post-sync) saw all-kept census while the
+ * draw saw nearest-6 + ancestor visibility — two lit-set
+ * variants, Heavy clone lights widening the gap (programs420
+ * axis). A frozen light's visible is therefore OWNED by the
+ * census (same accessor-ownership pattern as LOD-managed
+ * meshes): external writes are ignored, intensity gating in
+ * sync still carries ancestor hide/show, lighting unchanged.
+ * Adoption: Object3D.clone copies userData, so a light cloned
+ * after its source froze carries the census282 marker but no
+ * entry — the old walk skipped it and it entered the scene
+ * unfrozen. Track frozen lights in a WeakSet; a marked but
+ * untracked light is adopted and frozen by its own effective
+ * visibility. */
+const _censusFrozen291=new WeakSet();
+/* root307 entry registry: entries lived only on the launch
+ * object L that froze them; a rebuilt L re-froze the same tree,
+ * every light was already census-frozen and skipped, entries
+ * came back empty and sync never ran again — kept rig lights
+ * stayed at their pad positions for the whole flight (splash
+ * diag: cabin/plasma lights at [14,65,0], capsule 619 km away).
+ * The registry owns entry identity; re-freeze returns the
+ * existing entries so any L inherits sync. */
+const _censusEntries307=new Map();
+function _ownCensusVisible291(o,val){
+ try{Object.defineProperty(o,'visible',{configurable:true,enumerable:true,
+  get(){return val;},set(){}});}catch(e){o.visible=val;}
+}
+function freezeLightCensus282(roots,rig,opts){
+ const livePos=new Set(opts?.livePositionNames||[]);
+ const liveInt=new Set(opts?.liveIntensityNames||[]);
+ const entries=[];let kept=0,culled=0;
+ const walk=(rootNode,parentVis)=>{
+  const stack=[[rootNode,parentVis]];let guard=0;
+  while(stack.length&&guard++<60000){
+   const [o,vis]=stack.pop();
+   if(!o||typeof o!=='object')continue;
+   const eff=vis&&o.visible!==false;
+   if(o.isPointLight&&_censusFrozen291.has(o)&&_censusEntries307.has(o)){
+    /*root307 re-freeze: hand the existing entry to the new
+     * caller so sync follows owners again; live-writer flags
+     * refresh from the current opts*/
+    const entry=_censusEntries307.get(o);
+    if(!entry.culled){entry.livePosition=livePos.has(o.name);
+     entry.liveIntensity=liveInt.has(o.name);}
+    if(!entries.includes(entry))entries.push(entry);
+   }else if(o.isPointLight&&!_censusFrozen291.has(o)){
+    o.userData=o.userData||{};
+    _censusFrozen291.add(o);
+    if(!eff){o.userData.census282='culled';_ownCensusVisible291(o,false);culled++;
+     const entry={light:o,culled:true};
+     _censusEntries307.set(o,entry);entries.push(entry);}
+    else{
+     const entry={light:o,culled:false,origParent:o.parent||null,
+      localPos:{x:o.position?.x||0,y:o.position?.y||0,z:o.position?.z||0},
+      intensity:Number.isFinite(o.intensity)?o.intensity:0,
+      livePosition:livePos.has(o.name),liveIntensity:liveInt.has(o.name)};
+     o.userData.census282='kept';_ownCensusVisible291(o,true);
+     /*root307 rig lights are live-position objects: freezeRigid
+      * froze authored point lights matrixAutoUpdate=false, so
+      * sync/writer position writes never entered matrixWorld
+      * and kept lights rendered at authored pad translations
+      * (fill local splash coords, world [14,65,0]). Census
+      * ownership unfreezes the matrix; census/count unchanged.*/
+     o.matrixAutoUpdate=true;if(o.updateMatrix)o.updateMatrix();
+     if(rig&&o.parent!==rig)rig.add(o);
+     _censusEntries307.set(o,entry);entries.push(entry);kept++;
+    }
+   }
+   const kids=Array.isArray(o.children)?o.children:[];
+   for(let i=kids.length-1;i>=0;i--)stack.push([kids[i],eff]);
+  }
+ };
+ for(const r of (Array.isArray(roots)?roots:[roots]))if(r)walk(r,true);
+ /*root307 kept lights live on the rig, outside the walked
+  * roots, so a re-freeze walk never re-encounters them; the
+  * registry is the census, return it whole (caller dedupes)*/
+ for(const entry of _censusEntries307.values())
+  if(!entries.includes(entry))entries.push(entry);
+ return {entries,kept,culled};
+}
+function syncLightCensus282(entries,rig){
+ if(!Array.isArray(entries))return 0;
+ let synced=0;
+ const rigT={x:0,y:0,z:0};
+ try{rig?.updateWorldMatrix?.(true,false);
+  const e=rig?.matrixWorld?.elements;
+  if(e){rigT.x=e[12];rigT.y=e[13];rigT.z=e[14];}}catch(err){}
+ for(const entry of entries){
+  const o=entry?.light;if(!o)continue;
+  if(entry.culled){if(o.visible!==false)o.visible=false;continue;}
+  if(o.visible!==true)o.visible=true;
+  if(!entry.livePosition&&entry.origParent){
+   try{
+    entry.origParent.updateWorldMatrix?.(true,false);
+    const e=entry.origParent.matrixWorld?.elements;
+    if(e){const p=entry.localPos;
+     o.position.set(
+      e[0]*p.x+e[4]*p.y+e[8]*p.z+e[12]-rigT.x,
+      e[1]*p.x+e[5]*p.y+e[9]*p.z+e[13]-rigT.y,
+      e[2]*p.x+e[6]*p.y+e[10]*p.z+e[14]-rigT.z);}
+   }catch(err){}
+  }
+  if(!entry.liveIntensity){
+   let vis=true,n=entry.origParent,guard=0;
+   while(n&&guard++<512){if(n.visible===false){vis=false;break;}n=n.parent;}
+   o.intensity=vis?entry.intensity:0;
+  }
+  synced++;
+ }
+ return synced;
+}
+
+/* root291 phasing warp policy (pure; app ds/slicer literals are
+ * integrator-owned, exact hunk in root291-heavy/REPORT.md).
+ * Root290 measured: phasing/final/rephase ds capped 10 s and
+ * slicer 8 ms (only departure/return@warp>=100 get 32 ms), so
+ * applied warp is slicer-bound ~90 sim-s/frame desktop
+ * (~450@5fps, 900@10) however high the selected warp — a 3 d
+ * phasing coast is ~5-10 min wall and reads as a stall.
+ * The 10 s ds exists for burn windows at the apsides; mid-arc
+ * coast needs no such resolution (deep-local-6: dt20 phasing
+ * identical dv/apo vs dt5). Policy: phasing-family slicer
+ * 16 ms at warp>=100 (half the departure slice — fps trade
+ * bounded, warp doubled), ds 30 s only when the caller proves
+ * mid-arc (secondsToApsis>600 and no burn armed), else the
+ * proven 10 s. Departure/return/other phases return null =
+ * keep current literals. Guidance decisions unchanged: ds
+ * sequence coarsens only where no burn can be commanded. */
+function phasingWarpPolicy291(phase,warp,opts){
+ if(phase!=='phasing'&&phase!=='final'&&phase!=='rephase')return null;
+ const w=Number.isFinite(warp)?warp:1;
+ const midArc=Number.isFinite(opts?.secondsToApsis)&&opts.secondsToApsis>600&&!opts?.burnArmed;
+ return {dsCapS:midArc?30:10,slicerMs:w>=100?16:8};
+}
+
+return {createPoseSmoother,createShaderWarmup,shaderProgramKey,warmupReleaseFamilies219,shadowDepthKey,shadowDepthMaterial,shadowDepthProxies,volumeResidency,prefetchScore,boundedStep,createShadowCadence,freezeLightCensus282,syncLightCensus282,phasingWarpPolicy291};
 });
 })(typeof window==='undefined'?globalThis:window);

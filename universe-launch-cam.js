@@ -1803,8 +1803,31 @@ function ancestors98(o,fn,stats){
         {
           getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,tmp);
           if(!(st&&st.returnSnap))tmp.add(_applyRel.set(0,20.3,0).applyQuaternion(q));
-          /*179 one anchor, no flip*/
-          if(!(st&&st.returnSnap))target.copy(tmp);
+          /*179 one anchor, no flip — while attached. root294:
+             after Dragon separation the authored
+             V26_Dragon_separation clip translates the Crew_Dragon
+             node (+6,+20,0) m over 6 s (asset channels, verified
+             in the GLB) and s2Sep drifts stage 2 the other way,
+             so the s2+20.3 anchor stays with the departing stage
+             and the capsule leaves the chosen 17 m frame entirely
+             (root293 Heavy Earth T+10:40: only the cropped stage
+             cylinder top-right, Dragon absent, mode dragon/17 m).
+             From dragonSepT the framed target is the real capsule
+             centre (returnVisual body is the Exterior node under
+             the clip's Crew_Dragon node, so it carries the clip
+             displacement exactly); chosen yaw/pitch/dist/fov stay
+             exact, no widening pulse (root281), the stage leaves
+             the frame by its own separation motion. The 60 m bound
+             (clip offset 20.9 m + attached centre/anchor offset)
+             still rejects a stale capsule anchor kilometres away,
+             falling back to the stack anchor as before. The
+             sepKind='dragon' redefine glide absorbs any small
+             centre/anchor step at the separation frame. */
+          var _capsule294=!!(body&&L.model.returnVisual.capsuleCenter);
+          var _dragonSep294=_capsule294&&st&&Number.isFinite(st.dragonSepT)&&
+            Number.isFinite(st.t)&&st.t>=st.dragonSepT&&
+            target.distanceTo(tmp)<=60;
+          if(!(st&&st.returnSnap)){if(!_dragonSep294)target.copy(tmp);}
           else if(target.distanceTo(tmp)>15)target.copy(tmp);
         }
       }
@@ -1940,21 +1963,25 @@ function ancestors98(o,fn,stats){
             ss.otherRadius = rad + 14; /* body half-length margin */
           }
         }
-        var env = blendActive ? sepEnvelope229(ss.blendT / SEP229.blendS) : 0;
+        /* root281 owner log 2026-12-29 (build 275, F9 dragon view):
+           stage separation T+150 widened effective distance to
+           100 m to frame both bodies portrait, capsule shrank to
+           disappearance, then blend returned it to 37 m
+           capsuleDistance at T+158 — disappear/reappear. Chosen
+           view stays exact at every separation (owner rule): no
+           midpoint pull, no distance pulse. The departing body
+           leaves the chosen frame by its own physics; the followed
+           capsule never shrinks. Residual glide above still absorbs
+           only the target-definition step. */
         var lim = DIST_LIMITS[m] || [1, 2000];
         var multTarget = 1, pullScale = 0;
-        if (blendActive && ss.otherCount) {
-          var needed = sepNeededDist229(v.fov, cam.aspect, ss.otherRadius);
-          multTarget = 1 + (sepFrameMult229(v.dist, v.fov, cam.aspect, ss.otherRadius, lim[1]) - 1) * env;
-          pullScale = SEP229.pull * env * clamp(lim[1] / Math.max(needed, 1e-6), 0, 1);
-        }
         /* Widening multiplier: damped in log space, rate-capped,
            so distance itself can never step. */
         var aMult = 1 - Math.exp(-dtE / SEP229.multTau);
         var dLog = clamp((Math.log(multTarget) - Math.log(ss.mult)) * aMult,
           -SEP229.multRate * dtE, SEP229.multRate * dtE);
         ss.mult = clamp(ss.mult * Math.exp(dLog), 1, 8);
-        _sepDistEff = Math.min(lim[1], v.dist * ss.mult);
+        _sepDistEff = Math.min(lim[1], v.dist * ss.mult); ss.effDistM = _sepDistEff; ss.chosenDistM = v.dist; /*root281 recorder*/
         /* Displayed target: smoothed follow, pulled toward the
            two-body midpoint during the blend. */
         target.set(
@@ -2372,7 +2399,8 @@ function ancestors98(o,fn,stats){
       blendU: _sep229.blendT >= 0 ? _sep229.blendT / SEP229.blendS : null,
       mult: _sep229.mult, lagM: _sep229.lagM, residM: _sep229.residM,
       glide: _sep229.glide, otherCount: _sep229.otherCount,
-      otherRadius: _sep229.otherRadius } : null; },
+      otherRadius: _sep229.otherRadius, effDistM: _sep229.effDistM ?? null,
+      chosenDistM: _sep229.chosenDistM ?? null } : null; },
     apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect,
     GROUND_TRACK: GROUND_TRACK, groundTrackFov: groundTrackFov, /* laneB241 */
     /* Polish37: blur/hidden/context-loss can swallow pointerup —

@@ -1321,10 +1321,23 @@ void main(){
 }`;
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
 function jetEnvelope(d,length,throttle,seed,speedRelMps){
  var rare=d.vacuumFactor||0,exit=d.exitDiameterM||.92;
  var edge=exit*1.54;
- var width=Math.max(edge,d.engineWidthM*1.61+length*(.028+.49*rare*rare));
+ var width=Math.max(edge,d.engineWidthM*1.61+length*.028);
  var air=Math.pow(1-rare,4),mach=Math.abs(speedRelMps||0)/310;
  return {widthM:width,exitFrac:edge/width,
   density:d.density*(.05+.95*throttle)*(1-.36*rare),

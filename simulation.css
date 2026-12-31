@@ -405,3 +405,69 @@ body:not(.launching) #wtGuideBubble,body.wt-open #wtGuideBubble,body.wt-open #wt
  body.launching:not(.launch-hud-open) #launchHud{top:calc(64px + env(safe-area-inset-top))}
  body.launching.launch-hud-open #launchHud{padding-left:112px}
 }
+#wtSheet .wt-readout{grid-column:1/-1;font-size:14.5px;line-height:1.45;color:#dbeafe;background:rgba(56,189,248,.10);border:1px solid rgba(125,211,252,.35);border-radius:12px;padding:10px 12px}
+#wtSheet .wt-planner{font-weight:700}
+#wtSheet .wt-warnline{font-size:14.5px;line-height:1.4;font-weight:650;color:#fcd34d}
+#wtSheet .wt-warnline:empty{display:none}
+#wtSheet .wt-lunar-free{grid-column:1/-1;display:flex;flex-direction:column;gap:10px}
+#wtSheet .wt-lunar-label{display:flex;flex-direction:column;gap:6px;font-size:15px;font-weight:650;color:#e2e8f0}
+#wtSheet .wt-lunar-label input{min-height:56px;font-size:18px;font-weight:700;padding:10px 12px;background:#0f172a;color:#fff;border:1px solid var(--line);border-radius:14px;width:100%}
+#wtSheet .wt-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#wtSheet .wt-preset{justify-content:center;text-align:center}
+#wtSheet .wt-lunar-host{font-size:15px;font-weight:650;min-height:24px}
+#wtSheet .wt-summary-i{position:relative;float:right;margin-top:-40px}
+@media(max-width:700px){
+ body.wt-open #wtSheet,body.wt-info-open #wtInfo{bottom:calc(68px + env(safe-area-inset-bottom));max-height:calc(100dvh - 82px - env(safe-area-inset-bottom) - env(safe-area-inset-top));overflow:hidden;padding:14px}
+ #wtSheet{pointer-events:none}
+ #wtSheet button,#wtSheet input,#wtSheet select,#wtSheet label,#wtSheet .wt-readout,#wtSheet #wtSummary,#wtSheet .wt-head,#wtSheet #wtStepTitle{pointer-events:auto}
+ #wtTitle{font-size:20px}
+ #wtStepTitle{font-size:13px;margin:2px 0 10px}
+ #wtSheet .wt-step[data-main="1"]{grid-template-columns:1fr;gap:10px}
+ #wtSheet .wt-step[data-step="7"]{grid-template-columns:1fr 1fr}
+ #wtSheet .wt-step[data-step="7"] .wt-readout{grid-column:1/-1}
+ #wtSheet .wt-step>label{font-size:15px;font-weight:650;line-height:1.3}
+ #wtSheet .wt-step select,#wtSheet .wt-step input[type=number]{min-height:56px;font-size:17px;border-radius:14px;padding:10px 12px}
+ #wtSheet .wt-radio{min-height:56px;font-size:16px;padding:12px;border-radius:14px}
+ #wtSheet .wt-radio-dot{width:22px;height:22px}
+ #wtSheet .wt-radio.on{font-weight:900}
+ #wtSheet .wt-step .wt-btnwrap>button:first-child{min-height:56px;font-size:15px}
+ #wtSheet .wt-i{width:44px;height:44px;min-width:44px;min-height:44px;font-size:19px}
+ #wtSheet .wt-i::before{inset:9px}
+ #wtSheet #wtClose,#wtSheet #wtTools{min-height:44px}
+ #wtSheet #wtSummary{font-size:14px;line-height:1.4;margin-top:10px;padding-right:48px;min-height:40px}
+ #wtSheet #wtSummary.wt-warn{color:#fcd34d}
+ #wtSheet .wt-nav{margin-top:10px}
+ #wtSheet .wt-nav button{min-height:56px;font-size:16px;border-radius:14px}
+ #wtInfo{overflow-y:auto}
+ #wtInfoSimple{font-size:17px}
+ #wtInfoScience{font-size:15px;line-height:1.55}
+}
+@media(max-width:700px){
+ body.wt-open #wtSheet{bottom:calc(60px + env(safe-area-inset-bottom));max-height:calc(100dvh - 68px - env(safe-area-inset-bottom) - env(safe-area-inset-top))}
+ #wtSheet .wt-lunar-host{min-height:0;font-size:0;line-height:0}
+ #wtSheet .wt-lunar-host .wt-i{top:-44px}
+ #wtSheet .wt-lunar-free{gap:8px}
+ #wtSheet .wt-lunar-label input{min-height:52px}
+ #wtSheet .wt-preset{min-height:48px;font-size:15px;padding:8px 6px;gap:5px}
+ #wtSheet .wt-preset .wt-radio-dot{width:18px;height:18px}
+ #wtSheet .wt-readout{padding:8px 10px}
+ #wtDesigner{padding:8px 10px!important}
+}
+@media(max-width:700px){
+ body.launching.wt-open #wtSheet,body.launching.wt-info-open #wtInfo{bottom:calc(60px + env(safe-area-inset-bottom));max-height:calc(100dvh - 68px - env(safe-area-inset-bottom) - env(safe-area-inset-top))}
+}
+@media(max-width:700px){
+ #wtDesignerHead{display:none}
+ #wtDesignerMapLabel{display:none}
+}
+@media(max-width:700px){
+ #wtSheet .wt-step[data-main="1"]{align-content:start}
+ #wtSheet .wt-step>label{padding-right:48px}
+ #wtSheet .wt-step[data-step="10"] label:has(>input[type=checkbox]){flex-direction:row;align-items:center;gap:12px;min-height:56px;font-size:16px}
+ #wtSheet .wt-step[data-step="10"] input[type=checkbox]{width:28px;height:28px;accent-color:var(--accent,#38bdf8);flex:none}
+ #wtSheet .wt-step[data-step="10"] .wt-btnwrap>button{min-height:56px;height:auto}
+}
+@media(max-width:700px){
+ #wtSheet .wt-step[data-step="11"] .wt-radios{grid-template-columns:1fr 1fr}
+ #wtSheet .wt-planner{font-size:14px;padding:8px 10px}
+}

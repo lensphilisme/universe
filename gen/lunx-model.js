@@ -365,8 +365,8 @@ function physicalReturnSnapshot(s){
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
   trunkJettisoned:!!r.trunkJettisoned,separatedTrunk,
   capsuleAttitude261:s.capsuleAttitude261?{noseAxisM:s.capsuleAttitude261.noseAxisM?.slice(),targetMode:s.capsuleAttitude261.targetMode,errorRad:s.capsuleAttitude261.errorRad,rateRadS:s.capsuleAttitude261.rateRadS}:null,
-  velocity:s.v,weather:s.weather||s.air?.weather,impactVerticalMps:r.impactVerticalMps,aoaDeg:r.aoaDeg??s.air?.aoaDeg,orientation:r.orientation||null,daylight01:Number.isFinite(r.daylight01)?r.daylight01:null,sunDotUp:Number.isFinite(r.sunDotUp)?r.sunDotUp:null,phaseTime:r.phaseTime,
-  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:r.aoaDeg??s.air?.aoaDeg??12,orientation:r.orientation||'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null};
+  velocity:s.v,weather:s.weather||s.air?.weather,impactVerticalMps:r.impactVerticalMps,aoaDeg:r.aoaDeg??s.air?.aoaDeg,orientation:r.orientation||null,daylight01:Number.isFinite(r.daylight01)?r.daylight01:null,sunDotUp:Number.isFinite(r.sunDotUp)?r.sunDotUp:null,moonDotUp:Number.isFinite(r.moonDotUp)?r.moonDotUp:null,moonIllum:Number.isFinite(r.moonIllum)?r.moonIllum:null,  phaseTime:r.phaseTime,
+  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,canopy,densityKgM3:s.air?.rho??null,qPa:s.air?.q??null,mach:s.air&&window.UniverseComponents?s.air.speed/UniverseComponents.ambient(s.air.h).soundMps:null,entryAero:r.entryAero||(window.UniverseEntryAero&&s.air?UniverseEntryAero.entryState({densityKgM3:s.air.rho,speedMps:s.air.speed,heatWm2:s.air.heat,qPa:s.air.q,altitudeM:s.air.h,aoaDeg:r.aoaDeg??s.air?.aoaDeg??12,orientation:r.orientation||'shield',shieldRemaining:r.shieldRemaining,componentGlow:r.componentGlow}):null),massKg:r.massKg||null,contactAgeS:r.contactAgeS||0,contactSpeedMps:r.contactSpeedMps??null,surfaceContact:!!r.surfaceContact,waterContact:!!r.waterContact,flotation302:r.flotation302||null,surfaceClass:r.surfaceClass||null,waterUnverified:!!r.waterUnverified,  components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null};
 }
 
 
@@ -534,10 +534,16 @@ function splashState(returnSnap){
 
 
  var EA=typeof window!=='undefined'?window.UniverseEntryAero:null;
+
+
+
+
+
+ var _water284=!!returnSnap.waterContact||(returnSnap.phase==='sea-level-contact'&&returnSnap.surfaceContact!==true);
  var spray=splash&&EA?EA.splashState({impactSpeedMps:returnSnap.contactSpeedMps??returnSnap.speedRel??0,
   massKg:returnSnap.massKg||9500,contactAgeS:returnSnap.contactAgeS||0,
-  water:returnSnap.phase==='sea-level-contact'||!!returnSnap.waterContact}):null;
- var dust=splash&&EA&&(returnSnap.phase==='impact'||(returnSnap.surfaceContact&&!returnSnap.waterContact))?EA.groundImpactState({
+  water:_water284}):null;
+ var dust=splash&&EA&&!_water284?EA.groundImpactState({
   impactSpeedMps:returnSnap.contactSpeedMps??returnSnap.speedRel??0,massKg:returnSnap.massKg||9500,
   contactAgeS:returnSnap.contactAgeS||0}):null;
  return {visible:splash,radiusM:splash?(spray&&spray.water?spray.radiusM:splashRadius(returnSnap.contactSpeedMps??returnSnap.speedRel??0)):0,spray,dust};
@@ -1591,7 +1597,12 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   const fraction=clipFractions({returnSnap:snap})['V26_Parachute_compartment_and_deployment'];
   if(action){action.time=window.UniverseRecovery?0:fraction*action.getClip().duration;mixer.update(0);}applyCanopyCount204(upper,snap);
   const report=module.pose({id:'earth',legFraction:0,thrustN:0,tps:r.kitThermal||{portFraction:0,engineInhibited:true}},{thrustN:1},true);
-  return {...report,vehicle:r.kitAttached?'LUNX Dragon X V61 attached recovery':'LUNX Dragon clean capsule',kitAttached:!!r.kitAttached,clipFraction:fraction,drogueFraction:snap.drogueFraction,mainFraction:snap.mainFraction,massKg:r.massKg,shieldRemaining:r.shieldRemaining};
+
+
+
+  const recovery=window.UniverseRecovery?.extentOf?
+   window.UniverseRecovery.extentOf(snap):null;
+  return {...report,recovery,vehicle:r.kitAttached?'LUNX Dragon X V61 attached recovery':'LUNX Dragon clean capsule',kitAttached:!!r.kitAttached,clipFraction:fraction,drogueFraction:snap.drogueFraction,mainFraction:snap.mainFraction,massKg:r.massKg,shieldRemaining:r.shieldRemaining};
  }
  async function exportGLB(){
 

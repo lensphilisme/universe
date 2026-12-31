@@ -103,6 +103,71 @@ const TAU168=[0.077,0.161,0.294]; /*171 +ozone Chappuis (env OZONE171 tau), pinn
 const clamp168=(x,a,b)=>Math.max(a,Math.min(b,x));
 const smooth168=(a,b,x)=>{const t=clamp168((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 function nightFactor168(mu){return Number.isFinite(mu)?1-smooth168(-0.12,0.08,mu):0;}
+/* root303 realistic night splash (owner 2026-12-29): moonlight
+ * only when the Moon is above the local horizon. Shader mirror:
+ * level = phaseIllum x max(sinMoonAlt,0) x nightFactor(mu);
+ * Moon below horizon => exactly 0. Airglow/starlight stays a
+ * separate very faint term. Daylight mu>=.08 => nightFactor 0,
+ * root285 daylight ocean unchanged. */
+function moonlight303(mu,sinMoonAlt,illum){
+ if(![mu,sinMoonAlt,illum].every(Number.isFinite))return 0;
+ if(sinMoonAlt<=0||illum<=0)return 0;
+ return clamp168(illum,0,1)*Math.min(1,sinMoonAlt)*nightFactor168(mu);}
+/* root304 sky-dome/atmosphere night law: the physical-atmosphere
+ * shell is the one sky owner in the surface frame (184), but its
+ * solar floor term ran at irradiance 1 all night over a day-blue
+ * background, painting a blue-grey sky at Sun -63 deg. Effective
+ * solar at the surface = local daylight01 + moonlit-sky term
+ * (.30 x real moonlight level, exactly 0 Moon-down/new;
+ * root304 flight pixels at .10 were 1/3/6 full-Moon-up, too
+ * dark to read a silhouette against);
+ * daylight01=1 gives exactly 1 (daylight sky unchanged). Above
+ * ~120 km the shell is a limb/terminator object again, so the
+ * factor blends back to full solar by altitude (20-120 km),
+ * never by flight phase. Unknown daylight = 1 (no invented
+ * darkness for callers that never supplied a Sun state). */
+function skySolar304(daylight01,moonLevel,altKm){
+ const day=Number.isFinite(daylight01)?clamp168(daylight01,0,1):1;
+ const lvl=Number.isFinite(moonLevel)?clamp168(moonLevel,0,1):0;
+ const low=clamp168(day+.30*lvl*(1-day),0,1);
+ const alt=Number.isFinite(altKm)?altKm:0;
+ return low+(1-low)*smooth168(20,120,alt);}
+/* root299+300 night texel footprint fade (mirror of shader below):
+ * earth_nightmap_2k texel is 19.6 km; at 72-97 km night ascent
+ * (root297) one texel magnifies to ~100+ screen px and the full-
+ * strength bilinear land/ocean texels read as tan/black checker
+ * diamonds, the only visible surface signal (tile imagery is
+ * unlit at night). root300 pixel proof (before2/): the first
+ * curve (full <=8 px, 0.12 floor by 48 px) only dimmed the
+ * checker -- tan 42% -> 9% at 72 km, still 25% at 95 km and
+ * 29% at 151 km -- because the bright diamond band is mid-frame
+ * ground 300-800 km away where a texel is only ~15-35 px, and
+ * diamonds read at any texel above ~12 px. Two physical factors:
+ * (1) screen magnification: fade from 6 px/texel to a 0.06 floor
+ * by 20 px (far disc texel subpixel, observation unchanged;
+ * limb/horizon band texel ~6-10 px keeps its city glow);
+ * (2) viewer altitude vs data scale: below ~300 km the viewer
+ * is inside texel-scale geometry and expects km-scale detail
+ * the 19.6 km texel cannot supply, so effective magnification
+ * scales by clamp(300 km/alt,1,8) -- ascent/entry/chute keep
+ * only the faint floor glow, orbit >=300 km is footprint-only.
+ * Honest limit of the 2k data: close night land is a soft faint
+ * glow, not resolved city lights. No hash pattern (root242). */
+function nightFade299(texPx,camAltM){
+ if(!(Number.isFinite(texPx)&&texPx>0))return 1;
+ const altScale=Number.isFinite(camAltM)
+  ?clamp168(300000/Math.max(camAltM,1000),1,8):1;
+ return 1-0.94*smooth168(6,20,texPx*altScale);}
+/* root300 mirror of the shader Jacobian: jx/jy are d(texel)/d(screen
+ * px) along screen x/y; returns long-axis px per texel, 1/s_min(J).
+ * Grazing ascent texel 100x10 px: jx=[.01,0], jy=[0,.1] -> 100
+ * (root299 length(fwidth) form read ~10 and never faded). */
+function nightTexPx300(jx,jy){
+ if(!jx||!jy||![jx[0],jx[1],jy[0],jy[1]].every(Number.isFinite))return 1;
+ const tr=jx[0]*jx[0]+jx[1]*jx[1]+jy[0]*jy[0]+jy[1]*jy[1];
+ const det=jx[0]*jy[1]-jx[1]*jy[0];
+ const smin=Math.sqrt(Math.max(.5*(tr-Math.sqrt(Math.max(tr*tr-4*det*det,0))),1e-12));
+ return 1/Math.max(smin,1e-6);}
 function terminatorTint168(mu){
  if(!Number.isFinite(mu))return [1,1,1];
  const tw=1-smooth168(0.04,0.4,mu),am=Math.min(1/Math.max(mu,0.04),25)-1;
@@ -119,6 +184,70 @@ function oceanGlint168(o){
  const F=0.02+0.98*Math.pow(1-clamp168(vdh,0,1),5);
  return clamp168((o.mask??1)*(o.strength??1)*smooth168(0,0.08,mu)*
   6*(D*0.85+D2*2.6)*F*mu/(4*Math.max(ndv,0.001)),0,3);}
+/* root287 analytic wind-wave normal perturbation (close ocean
+ * only). NOT measured data: no wave-normal asset exists in tree
+ * and root242 correctly removed the hash-cell checker as
+ * procedural pattern. This is a disclosed analytic model: five
+ * directional sine components (deep-water dispersion
+ * omega=sqrt(g*k), slope RMS 0.20, Cox-Munk ~11 m/s sea) whose
+ * phase coordinates are the local tangent-frame projection of
+ * the geo direction, p=R*(dot(gd,east),dot(gd,south)) metres.
+ * Flight root287a proved two fp32 traps: simMs is epoch ms, so
+ * omega*t in fp32 (ulp ~256 rad) erases the phase entirely, and
+ * p itself quantizes ~0.5 m far from the pad tangent point. So
+ * the shader only evaluates the precise camera-relative tangent
+ * offset q (fragment minus camera, metres, small when the gate
+ * is open) and the CPU supplies per-component phase offsets
+ * k*(dir.pCam)-omega*t wrapped mod 2pi in float64 (pCam =
+ * camera subpoint projection, from tangentAltitude). Pattern
+ * anchored to the Earth surface, never the camera: no swim. Projection distortion grows far from the pad
+ * tangent point (disclosed); tilt direction uses the true local
+ * east/south frame from gd. Gate: full below 1.5 km camera
+ * altitude and 400 m fragment distance, zero at 8 km / 4 km
+ * (smoothstep, no discontinuity), times the DEM ocean mask
+ * m168 in the shader, so land and the orbit disc are untouched.
+ * Per-component footprint fade exp(-(k*fp/2)^2) averages subpixel
+ * components out instead of aliasing into checker/shimmer.
+ * Perturbs only the close285 Fresnel term and the ocean glint
+ * half-vector term; the lighting normal is never modified.
+ * Mirror of the shader block below; keep constants in sync. */
+const WAVE287=[
+ {lambda:36,amp:.84,dir:[.939373,-.342898],phi:0},
+ {lambda:19,amp:.42,dir:[.995004,-.099833],phi:1.7},
+ {lambda:10.5,amp:.224,dir:[.975897,.218230],phi:3.9},
+ {lambda:5.8,amp:.105,dir:[.852525,.522687],phi:.6},
+ {lambda:3.4,amp:.049,dir:[.731689,-.681639],phi:2.8}];
+function oceanWave287(o){
+ o=o||{};const p=o.p||[0,0],t=Number.isFinite(o.timeS)?o.timeS:0;
+ const mask=clamp168(Number.isFinite(o.mask)?o.mask:1,0,1);
+ const gate=mask*(1-smooth168(1500,8000,
+   Number.isFinite(o.camAltM)?o.camAltM:0))*
+  (1-smooth168(400,4000,
+   Number.isFinite(o.fragDistM)?o.fragDistM:0));
+ const fp=Number.isFinite(o.footprintM)?Math.max(0,o.footprintM):0;
+ let gx=0,gy=0;
+ if(gate>0&&Number.isFinite(p[0])&&Number.isFinite(p[1]))
+  for(const c of WAVE287){const k=2*Math.PI/c.lambda,
+   slope=c.amp*k,omega=Math.sqrt(9.81*k),
+   fade=Math.exp(-((k*fp/2)**2)),
+   ph=k*(c.dir[0]*p[0]+c.dir[1]*p[1])-omega*t+c.phi,
+   s=slope*fade*Math.cos(ph);
+   gx+=s*c.dir[0];gy+=s*c.dir[1];}
+ gx*=gate;gy*=gate;
+ const tilt=Math.hypot(gx,gy);
+ return {gate,slope:[gx,gy],tilt,
+  normalTiltAngleRad:Math.atan(tilt),
+  source:'analytic wind-wave model, not measured data'};}
+/* root287 CPU float64 phase offsets: off_i = k_i*(dir_i.pCam)
+ * - omega_i*t + phi_i (mod 2pi), pCam camera-subpoint tangent
+ * projection metres, t epoch seconds. Shader adds k_i*(dir_i.q)
+ * with q the precise camera-relative fragment offset. */
+function wavePhaseOffsets287(pCam,timeS){
+ const t=Number.isFinite(timeS)?timeS:0;
+ return WAVE287.map(c=>{const k=2*Math.PI/c.lambda,
+  ph=k*(c.dir[0]*(pCam?.[0]||0)+c.dir[1]*(pCam?.[1]||0))
+   -Math.sqrt(9.81*k)*t+c.phi;
+  return ((ph%(2*Math.PI))+2*Math.PI)%(2*Math.PI);});}
 /* root257 dark horizon slab: the far Earth surface (root atlas
  * tiles beyond the 16 km regional ring, and the ring's own far
  * half at grazing angle) rendered with NO aerial perspective —
@@ -245,7 +374,9 @@ function makePhotoUniforms168(T){
  if(blank)blank.needsUpdate=true; /* placeholder, gated by uNightOn/uMaskOn */
  const sun=new T.Vector3(-0.45,0.7,0.5);
  if(sun.normalize)sun.normalize();
+ const moon=new T.Vector3(0,-1,0); /*root303 below horizon default*/
  return {uSunW168:{value:sun},
+  uMoonW303:{value:moon},uMoonIllum303:{value:0}, /*root303 real Moon dir+phase, app ephemeris*/
   uCentre168:{value:new T.Vector3()},
   uGeo168:{value:T.Matrix3?new T.Matrix3().set(
    east[0],up[0],south[0],east[1],up[1],south[1],
@@ -256,7 +387,12 @@ function makePhotoUniforms168(T){
   uCloud168:{value:1},
   uCloudTex170:{value:blank},uCloudOn170:{value:0},
   uCloudAng170:{value:0},uShadow170:{value:1},
-  uCloudOp172:{value:0.9},uOrbitSky197:{value:0},uCloudRamp202:{value:T.Vector2?new T.Vector2(.16,.46):{x:.16,y:.46}}};} /*202batchB cloud coverage ramp per atlas encoding*/ /*170+172+197earth*/
+  uCloudOp172:{value:0.9},uOrbitSky197:{value:0},uCloudRamp202:{value:T.Vector2?new T.Vector2(.16,.46):{x:.16,y:.46}},
+  /* root287 analytic wave phase offsets (CPU float64, wrapped
+   * mod 2pi; see wavePhaseOffsets287). */
+  uWaveOff287:{value:T.Vector4?new T.Vector4():{x:0,y:0,z:0,w:0}},
+  uWaveOff5_287:{value:0}};}
+/*202batchB cloud coverage ramp per atlas encoding*/ /*170+172+197earth*/
 const PHOTO_FRAG168=[
  '{ float mu168=dot(normal,normalize(vSunV168));',
  ' float tw168=1.-smoothstep(.04,.4,mu168);',
@@ -269,7 +405,7 @@ const PHOTO_FRAG168=[
  '   vec2 guv198=vec2(fract(atan(gd198.y,gd198.x)/6.2831853+.5-uCloudAng170/6.2831853),asin(clamp(gd198.z,-1.,1.))/3.14159265+.5);',
  '   vec2 tx198=vec2(.0035,.007);',
  '   float avg198=.25*(texture2D(uCloudTex170,guv198+vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198-vec2(tx198.x,0.)).g+texture2D(uCloudTex170,guv198+vec2(0.,tx198.y)).g+texture2D(uCloudTex170,guv198-vec2(0.,tx198.y)).g);',
- '   cov198=clamp(cov198+0.9*(1.-smoothstep(.004,.02,length(fwidth(guv198))))*(cov198-avg198),0.,1.) /*210batchB unsharp 0.9 defined edges; laneA241 fades out when cloud texels are subpixel (orbit checker aliasing)*/;',
+ '   cov198=clamp(cov198+0.45*(1.-smoothstep(.004,.02,length(fwidth(guv198))))*(cov198-avg198),0.,1.) /*root286 unsharp halved: 0.9 against a +-14-texel average pushed edge texels to the ramp extremes, hard polygonal blob edges in orbit pixels; 210batchB defined edges kept at half strength; laneA241 fades out when cloud texels are subpixel (orbit checker aliasing)*/;',
  '   vec2 fx245=vec2(.00049,.00098); float fine245=.25*(texture2D(uCloudTex170,guv198+vec2(fx245.x,0.)).g+texture2D(uCloudTex170,guv198-vec2(fx245.x,0.)).g+texture2D(uCloudTex170,guv198+vec2(0.,fx245.y)).g+texture2D(uCloudTex170,guv198-vec2(0.,fx245.y)).g);', /*245 fine taps ~2 texels at 4K: local puff relief + edge spread, same map*/
  '   rel245=clamp(cov198-fine245,-.25,.25); edge245=mix(cov198,fine245,.35); }',
  '  diffuseColor.a=.98*smoothstep(uCloudRamp202.x,uCloudRamp202.y,edge245); /*245 alpha on edge-blended coverage: transition spreads over neighbouring texels instead of hard polygonal clip; ramp/mean unchanged*/ /*202batchB hires matteason atlas median .886 vs 2K .212: fixed .16-.46 ramp made deck opaque white over coast (owner pale flat Earth); ramp follows atlas encoding*/ /*202batchB narrower ramp: defined cloud edges, less translucent smear*/', /*198earth opaque cumulus cores, clear gaps (was translucent smear: cloudPct 1.8 vs ISS 8.3)*/
@@ -279,7 +415,7 @@ const PHOTO_FRAG168=[
  '  float under197=mix(1.,.55,underFace242)*mix(.06,1.,smoothstep(-.05,.25,muOut242));', /*197earth underside grey; night deck dark, not hemi-lit white; fix242 underside .55 daylight bounce*/
  '  float thick245=mix(.84,1.05,smoothstep(uCloudRamp202.x,uCloudRamp202.y,cov198));', /*245 thickness shading: thin edges grey-translucent, thick cores bright; was uniform white above ramp (flat blob in orbit pixels)*/
  '  float relief245=clamp(1.+2.6*rel245,.76,1.14);', /*245 puff relief from real coverage gradient at 2-texel scale*/
- '  float boost198=mix(1.,(1.+.38*smoothstep(.4,.75,cov198))*thick245*relief245,smoothstep(-.05,.25,muOut242)*(1.-underFace242));', /*198earth sunlit thick tops bright white like ISS, underside/night untouched; 245 thickness+relief on daylight tops only, night boost stays 1*/
+ '  float boost198=mix(1.,(1.+.12*smoothstep(uCloudRamp202.x,uCloudRamp202.y,cov198))*mix(.92,1.02,smoothstep(uCloudRamp202.x,uCloudRamp202.y,cov198))*relief245,smoothstep(-.05,.25,muOut242)*(1.-underFace242));', /*root289 thickness term was smoothstep(.4,.75,cov198), 2K-encoding thresholds: on the hires deck (G median .886) 64% of texels saturate it and 99.9% in the root287 Angola frame box, so thickness shading was a constant 1.12 over the whole visible deck (flat white cores) -- the 202batchB encoding mismatch missed in this term. Ramp-normalised thickness (same normalised coverage as alpha/shadow) restores gradation on both encodings; ceiling unchanged 1.12*1.02*relief245 (root286 de-clip kept), alpha/mean coverage untouched*/
  '  reflectedLight.directDiffuse*=under197*boost198;',
  '  reflectedLight.indirectDiffuse*=under197*boost198;',
  /*fix242 laneH: laneG bounce+alpha .22 still read as a grey-brown lens
@@ -297,7 +433,7 @@ const PHOTO_FRAG168=[
   * and ->0 at the horizon. Tops (FrontSide) are untouched. */
  '  float day242=smoothstep(-.45,-.02,muOut242);', /*laneH h1: fragment mu 200 km toward the anti-sun horizon is already negative at a bright-sky sunrise; sky-lit underside must not read night there, only deep night (mu<<0) is dark*/
  '  float graze242=1.-clamp(-ndvOut242,0.,1.);', /*laneH: horizon grazing from the same geometric ndvOut (h1 mixed view-space geometryViewDir with world outward normal) */
- '  vec3 underCol242=mix(vec3(.012,.016,.024),mix(vec3(.44,.36,.30),vec3(.52,.58,.66),smoothstep(-.05,.35,muOut242)),day242);',
+ '  vec3 underCol242=mix(vec3(.003,.004,.007)+vec3(.020,.026,.040)*uMoonIllum303*max(dot(normalize(vW168-uCentre168),normalize(uMoonW303)),0.),mix(vec3(.44,.36,.30),vec3(.52,.58,.66),smoothstep(-.05,.35,muOut242)),day242);', /*root303 night cloud underside: faint airglow + moonlight only if Moon up, no blanket floor*/
  '  reflectedLight.directDiffuse=mix(reflectedLight.directDiffuse,underCol242,underFace242);',
  '  reflectedLight.indirectDiffuse*=1.-underFace242;',
  '  reflectedLight.directSpecular*=1.-underFace242;',
@@ -343,9 +479,45 @@ const PHOTO_FRAG168=[
  '    reflectedLight.directDiffuse*=sh170;',
  '    reflectedLight.directSpecular*=sh170; } }',
  '  float m168=uMaskOn168>.5?texture2D(uMask168,guv168).r:0.;',
+ /* root287 analytic wind-wave normal (see oceanWave287): phase
+  * from tangent-projection of the geo direction, world-stable,
+  * no hash/checker cells; gate zero at 8 km camera altitude /
+  * 4 km fragment distance so orbit/entry/disc are untouched;
+  * footprint fade averages subpixel components. Only the glint
+  * half-vector and close285 Fresnel terms read the perturbed
+  * normal; lighting normal and land (m168=0) are untouched. */
+ '  float camAlt287=max(length(cameraPosition-uCentre168)-6371000.,0.);',
+ '  float waveGate287=(1.-smoothstep(1500.,8000.,camAlt287))*',
+ '   (1.-smoothstep(400.,4000.,length(cameraPosition-vW168)));',
+ '  vec3 upW287=normalize(vW168-uCentre168);',
+ '  vec3 viewW287=normalize(cameraPosition-vW168);',
+ '  float waveNdv287=dot(upW287,viewW287);',
+ '  float waveNdh287=waveNdv287;float reflElev287=waveNdv287;',
+ /* Camera-relative tangent offset q287 (precise: small when
+  * the gate is open) + CPU float64 phase offsets; absolute
+  * phase/time never enter fp32 (root287a epoch-time trap).
+  * fwidth outside the gate branch: derivatives in non-uniform
+  * control flow are undefined on some mobile GPUs. */
+ '  vec3 eastG287=normalize(vec3(-gd168.y,gd168.x,0.)+vec3(1e-6,0.,0.));',
+ '  vec3 northG287=cross(gd168,eastG287);',
+ '  vec3 eastW287=vec3(dot(uGeo168[0],eastG287),dot(uGeo168[1],eastG287),dot(uGeo168[2],eastG287));',
+ '  vec3 southW287=-vec3(dot(uGeo168[0],northG287),dot(uGeo168[1],northG287),dot(uGeo168[2],northG287));',
+ '  vec2 q287=vec2(dot(vW168-cameraPosition,eastW287),dot(vW168-cameraPosition,southW287));',
+ '  float fp287=length(fwidth(q287));',
+ '  if(waveGate287>0.001){',
+ '   vec2 grad287=vec2(0.);',
+ '   grad287+=.146608*vec2(.939373,-.342898)*cos(.174533*dot(vec2(.939373,-.342898),q287)+uWaveOff287.x)*exp(-pow(.174533*fp287*.5,2.));',
+ '   grad287+=.138891*vec2(.995004,-.099833)*cos(.330694*dot(vec2(.995004,-.099833),q287)+uWaveOff287.y)*exp(-pow(.330694*fp287*.5,2.));',
+ '   grad287+=.134041*vec2(.975897,.218230)*cos(.598399*dot(vec2(.975897,.218230),q287)+uWaveOff287.z)*exp(-pow(.598399*fp287*.5,2.));',
+ '   grad287+=.113747*vec2(.852525,.522687)*cos(1.083308*dot(vec2(.852525,.522687),q287)+uWaveOff287.w)*exp(-pow(1.083308*fp287*.5,2.));',
+ '   grad287+=.090552*vec2(.731689,-.681639)*cos(1.847996*dot(vec2(.731689,-.681639),q287)+uWaveOff5_287)*exp(-pow(1.847996*fp287*.5,2.));',
+ '   vec3 waveN287=normalize(upW287-(eastW287*grad287.x+southW287*grad287.y)*waveGate287);',
+ '   waveNdv287=dot(waveN287,viewW287);',
+ '   waveNdh287=dot(waveN287,normalize(normalize(uSunW168)+viewW287));',
+ '   reflElev287=dot(reflect(-viewW287,waveN287),upW287); }',
  '  if(uMaskOn168>.5&&mu168>0.){',
  '   vec3 hv168=normalize(normalize(vSunV168)+geometryViewDir);',
- '   float ndh168=max(dot(normal,hv168),0.);',
+ '   float ndh168=max(mix(dot(normal,hv168),waveNdh287,waveGate287*m168),0.);', /*root287 glint sparkle from analytic wave facets, close ocean only*/
  '   float ndv168=max(dot(normal,geometryViewDir),.001);',
  '   float den168=ndh168*ndh168*(-.9804)+1.;',
  '   float D168=.0196/(3.14159265*den168*den168);',
@@ -366,10 +538,78 @@ const PHOTO_FRAG168=[
 
  '   +vec3(.012,.028,.06)*pow(1.-ndvH168,3.)*max(mu168,0.)*uOrbitSky197;', /*197earth Rayleigh path radiance over disc (bright ISS ocean, land haze, cloud shadows still read) + thin pale limb, no census*/
  '  float nf168=1.-smoothstep(-.12,.08,mu168);',
+ /* root303 per-fragment Moon altitude from true Moon direction:
+  * moonAmt303=phase x sinAlt (0 exactly below horizon/new Moon),
+  * moon303 additionally night-gated so daylight is untouched. */
+ '  float moonMu303=dot(upW287,normalize(uMoonW303));',
+ '  float moonAmt303=uMoonIllum303*max(moonMu303,0.);',
+ '  float moon303=moonAmt303*nf168;',
  '  reflectedLight.indirectDiffuse+=vec3(.006,.020,.014)*pow(1.-ndvH168,3.)*nf168*uOrbitSky197', /*197earth night airglow limb; laneA241 slightly stronger so night limb reads*/
- '   +vec3(.002,.004,.009)*nf168*uOrbitSky197;', /*197earth faint night earthshine floor, space stays black*/
+ '   +vec3(.0012,.0020,.0032)*nf168*uOrbitSky197', /*root303 very faint airglow/starlight only (was root302 blanket .004/.008/.016 moonlight floor)*/
+ '   +(diffuseColor.rgb*vec3(.055,.065,.085)+vec3(.001,.0015,.0025))*moon303;', /*root303 diffuse moonlight on night surface, phase x sinAlt, zero Moon-down*/
+ /* root299+300: derivatives outside the night branch (derivatives
+  * in non-uniform control flow are undefined on some mobile GPUs,
+  * root287 precedent). nTexPx299 = LONG-AXIS screen px per 2k
+  * night texel = 1/s_min(J), J = Jacobian of texel coords wrt
+  * screen px; fade mirrors nightFade299. root300 pixel proof:
+  * root299 used 1/length(fwidth(...)), which the grazing-
+  * foreshortened axis dominates -- at 82 km night ascent a texel
+  * is ~100 px wide but only ~10 px tall in frame, so that form
+  * read ~10 px/texel, fade ~1, and the tan/black diamonds stayed
+  * at full strength (tan 42% of lower frame, same as pre-fix).
+  * s_min is the derivative along the texel's long screen axis,
+  * so grazing and nadir views fade by the same magnification.
+  * Antimeridian guv wrap: s_min stays the true long-axis
+  * derivative, so the seam column fades instead of smearing. */
+ '  vec2 nJx300=dFdx(guv168*vec2(2048.,1024.));',
+ '  vec2 nJy300=dFdy(guv168*vec2(2048.,1024.));',
+ '  float nTr300=dot(nJx300,nJx300)+dot(nJy300,nJy300);',
+ '  float nDet300=nJx300.x*nJy300.y-nJx300.y*nJy300.x;',
+ '  float nSmin300=sqrt(max(.5*(nTr300-sqrt(max(nTr300*nTr300-4.*nDet300*nDet300,0.))),1e-12));',
+ '  float nTexPx299=1./max(nSmin300,1e-6);',
+ /* root300b: before2 pixels -- 8..48px/0.12 curve left tan
+  * checker 9-29% at 72-151 km (mid-frame texel only 15-35px).
+  * Fade 6..20px to 0.06 floor, effective magnification scaled
+  * by clamp(300km/camAlt,1,8): below 300 km the viewer is
+  * inside the 19.6 km texel's data scale. camAlt287 is the
+  * surface-branch camera altitude above. Mirror nightFade299. */
+ '  float nAlt300=clamp(300000./max(camAlt287,1000.),1.,8.);',
+ '  float nFade299=1.-.94*smoothstep(6.,20.,nTexPx299*nAlt300);',
  '  if(uNightOn168>.5&&nf168>0.)reflectedLight.indirectDiffuse+=',
- '    texture2D(uNight168,guv168).rgb*vec3(1.8,1.3,.76)*nf168*uNightStr168;', /*197earth city lights read at entry/chute night*/
+ '    texture2D(uNight168,guv168).rgb*vec3(1.8,1.3,.76)*nf168*uNightStr168*nFade299;', /*197earth city lights read at entry/chute night; root299 footprint fade kills 72-97 km checker diamonds*/
+ /* root285 close-range ocean sky reflection: satellite ocean
+  * albedo is near-black because orbit imagery already contains
+  * its sky reflection; at splashdown range (metres) diffuse-only
+  * shading of that albedo read uniform (0,0,18) in full daylight
+  * while photo tiles 2.7 km below read daylight through aerial
+  * haze. Real water reflects the sky by Fresnel (F0=0.02,
+  * Schlick): steep view deep blue, grazing view bright sky.
+  * Ocean mask + true sun mu + close-altitude gate only; orbit
+  * disc keeps orbitSky197, no double count. */
+ '  float camAlt285=max(length(cameraPosition-uCentre168)-6371000.,0.);',
+ '  float close285=1.-smoothstep(8000.,25000.,camAlt285);',
+ '  if(m168>0.&&close285>0.){float ndv285=mix(ndvH168,clamp(waveNdv287,0.,1.),waveGate287);', /*root287 Fresnel reads analytic wave normal, gate-blended to flat*/
+ '   float F285=.02+.98*pow(1.-ndv285,5.);',
+ '   float day285=smoothstep(-.05,.35,mu168);',
+ /* root287 reflected-sky elevation: wave facets reflect bright
+  * horizon sky or deep zenith by their true reflection ray;
+  * blended by waveGate287 so 8-25 km keeps the root285 flat
+  * sky exactly. Analytic sky gradient, not measured data. */
+ '   vec3 skyNight303=vec3(.004,.006,.010)+vec3(.030,.042,.065)*moonAmt303;', /*root303 night sky: faint airglow + moonlit sky only if Moon up (was root302 blanket .018/.028/.045)*/
+ '   vec3 skyFlat285=mix(skyNight303,vec3(.05,.13,.42),day285);',
+ '   vec3 skyWave287=mix(skyNight303,mix(vec3(.13,.21,.37),vec3(.05,.13,.42),pow(clamp(reflElev287,0.,1.),.55)),day285);',
+ '   vec3 sky285=mix(skyFlat285,skyWave287,waveGate287);',
+ '   reflectedLight.indirectSpecular+=m168*close285*F285*sky285*sh170;',
+ /* root303 moon glitter: specular half-vector geometry puts the
+  * path toward the Moon azimuth only; broad wind lobe (alpha .14,
+  * sun D198 form), scaled by moon303 so Moon-down/new/crescent
+  * fade exactly with phase x sinAlt. Night-gated, daylight same. */
+ '   if(moon303>0.){vec3 hvM303=normalize(normalize(uMoonW303)+viewW287);',
+ '    float ndhM303=max(dot(upW287,hvM303),0.);',
+ '    float denM303=ndhM303*ndhM303*(-.86)+1.;',
+ '    float DM303=.14/(3.14159265*denM303*denM303);',
+ '    float FM303=.02+.98*pow(1.-max(dot(viewW287,hvM303),0.),5.);',
+ '    reflectedLight.indirectSpecular+=vec3(.85,.90,1.)*min(m168*close285*moon303*1.4*DM303*FM303*max(moonMu303,0.)/(4.*max(ndv285,.05)),.6);} }',
  /* root257 aerial perspective (see aerialPerspective257):
   * ground-ray transmittance + horizon path radiance, surface
   * only. Camera/fragment altitude from the same Earth centre
@@ -385,7 +625,8 @@ const PHOTO_FRAG168=[
  '   *(1.-smoothstep(25000.,60000.,camAlt257)));', /*257 fade out above atmosphere: orbitSky197 owns disc skylight, no double count*/
  '  float day257=smoothstep(-.05,.35,mu168);',
  '  float fwd257=pow(max(dot(normalize(vW168-cameraPosition),normalize(uSunW168)),0.),4.);',
- '  vec3 haze257=mix(vec3(.008,.012,.02),vec3(.36,.47,.60)*(1.+.35*fwd257),day257);',
+ '  float fwdMoon303=pow(max(dot(normalize(vW168-cameraPosition),normalize(uMoonW303)),0.),4.);',
+ '  vec3 haze257=mix(vec3(.003,.004,.007)+vec3(.020,.028,.045)*moonAmt303*(.35+.65*fwdMoon303),vec3(.36,.47,.60)*(1.+.35*fwd257),day257); /*root303 night horizon: faint airglow + moonlight toward Moon azimuth only (was root302 blanket .016/.024/.038)*/',
  '  reflectedLight.directDiffuse*=trans257;',
  '  reflectedLight.directSpecular*=trans257;',
  '  reflectedLight.indirectSpecular*=trans257;',
@@ -396,7 +637,7 @@ function patchEarthMaterial(mat,kind,uniforms){
  if(!mat||!u||mat.userData?.earthPhoto168!=null)return mat;
  (mat.userData??={}).earthPhoto168=kind?1:0;
  const mine={...u,uKind168:{value:kind?1:0}};
- mat.customProgramCacheKey=()=>'earth-photo-root257'; /*170+172+197+198+245+257 aerial; laneA241 ocean checker gates*/
+ mat.customProgramCacheKey=()=>'earth-photo-root289+303'; /*root303 moonlight uniforms/terms*/ /*289 ramp-normalised cloud thickness; 287 analytic close-ocean wave normal; 286 gamma-space coast contrast + cloud de-clip; 285 close ocean Fresnel*/ /*170+172+197+198+245+257 aerial; laneA241 ocean checker gates*/
  mat.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,mine);
   shader.vertexShader=shader.vertexShader
@@ -407,9 +648,10 @@ function patchEarthMaterial(mat,kind,uniforms){
     'vSunV168=normalize((viewMatrix*vec4(uSunW168,0.)).xyz);');
   shader.fragmentShader=shader.fragmentShader
    .replace('#include <common>','#include <common>\n'+
-    'uniform vec3 uCentre168;uniform mat3 uGeo168;\n'+
+    'uniform vec3 uCentre168;uniform mat3 uGeo168;uniform vec3 uMoonW303;uniform float uMoonIllum303;\n'+ /*root303*/
     'uniform sampler2D uNight168;uniform sampler2D uMask168;\n'+
     'uniform sampler2D uCloudTex170;uniform vec3 uSunW168;\n'+
+    'uniform vec4 uWaveOff287;uniform float uWaveOff5_287;\n'+
     'uniform float uNightOn168,uMaskOn168,uGlint168,uNightStr168,'+
     'uCloud168,uKind168,uCloudOn170,uCloudAng170,uShadow170,'+
     'uCloudOp172,uOrbitSky197;uniform vec2 uCloudRamp202;\n'+
@@ -426,12 +668,23 @@ function patchEarthMaterial(mat,kind,uniforms){
      * by the real DEM ocean mask: land/coast keep contrast, ocean
      * keeps its smooth authored albedo. Mask UV needs geo dir,
      * recomputed here from vW168 (same frame as PHOTO_FRAG168). */
-    'if(uKind168<.5&&uOrbitSky197>0.){float lum202=dot(diffuseColor.rgb,vec3(.299,.587,.114));'+
-    'vec3 sat202=clamp(mix(vec3(lum202),diffuseColor.rgb,1.28),0.,1.);'+
+    /* root286: diffuseColor is LINEAR here (sRGB texture decoded
+     * by the sampler), but the 202 constants (pivot .42, slope
+     * 1.18) are display-referred. Applied in linear they crushed
+     * every land texel below linear .064 to black -- measured on
+     * the real 4K atlas, 54.9% of tropical-Africa pixels fully
+     * crushed, median albedo 0 (orbit pixels: blurry dark-green
+     * land, coast detail destroyed, ocean gated out so it stayed
+     * bright blue). Apply the same authored transform in gamma
+     * space where its constants mean what they were tuned to
+     * mean, then return to linear for lighting. */
+    'if(uKind168<.5&&uOrbitSky197>0.){vec3 gam286=pow(max(diffuseColor.rgb,vec3(0.)),vec3(.4545));'+
+    'float lum202=dot(gam286,vec3(.299,.587,.114));'+
+    'vec3 sat202=clamp(mix(vec3(lum202),gam286,1.28),0.,1.);'+
     'float oc241=0.;if(uMaskOn168>.5){vec3 gd241=normalize(uGeo168*normalize(vW168-uCentre168));'+
     'vec2 guv241=vec2(atan(gd241.y,gd241.x)/6.2831853+.5,asin(clamp(gd241.z,-1.,1.))/3.14159265+.5);'+
     'oc241=texture2D(uMask168,guv241).r;}'+
-    'diffuseColor.rgb=mix(diffuseColor.rgb,clamp((sat202-.42)*1.18+.42,0.,1.),uOrbitSky197*(1.-oc241) /*fix242 laneH checker: no contrast/saturation boost at all over open ocean, land/coast keep it*/);}')
+    'diffuseColor.rgb=mix(diffuseColor.rgb,pow(clamp((sat202-.42)*1.18+.42,0.,1.),vec3(2.2)),uOrbitSky197*(1.-oc241) /*fix242 laneH checker: no contrast/saturation boost at all over open ocean, land/coast keep it; root286 back to linear*/);}')
    .replace('#include <lights_fragment_end>',
     '#include <lights_fragment_end>\n'+PHOTO_FRAG168);};
  return mat;}
@@ -468,11 +721,26 @@ function makeState176(T,L,group,scene){
    oceanFraction:null,strengths:photoState168(0)}};
  const shed=()=>state.tiles?.setDrawnInDestination?.(
   state.lodNear&&state.tilesHeld);
+ /* root287 wave phase anchor: camera subpoint tangent
+  * projection pCam=[R*x/r,R*z/r] in pad east/south frame (x,z
+  * camera offset from pad origin, r centre distance), float64;
+  * offsets recomputed when camera or clock moves. */
+ const waveAnchor287=()=>{
+  if(!state._wavePCam287||!Number.isFinite(state._waveSimMs287))return;
+  const off=wavePhaseOffsets287(state._wavePCam287,
+   state._waveSimMs287/1000),v=photoU.uWaveOff287.value;
+  if(v.set)v.set(off[0],off[1],off[2],off[3]);
+  else{v.x=off[0];v.y=off[1];v.z=off[2];v.w=off[3];}
+  photoU.uWaveOff5_287.value=off[4];};
+ state._waveAnchor287=waveAnchor287; /*attach-scope updateAltitude reaches it via state*/
  state.tangentAltitude=(camera)=>{
   const c=camera?.position;if(!c)return NaN;
   const x=c.x-origin.x,y=c.y-origin.y,z=c.z-origin.z;
+  const r=Math.hypot(x,y+R,z);
+  if(r>0&&Number.isFinite(r)){state._wavePCam287=[R*x/r,R*z/r];
+   waveAnchor287();}
   /*105 NaN/Infinity propagate, never hidden as 0*/
-  return Math.max(0,Math.hypot(x,y+R,z)-R);};
+  return Math.max(0,r-R);};
  state.depthNear=depthNear;
  state.pose=(centreM,quaternion,rootOffsetM,altitudeM)=>{
   const o=rootOffsetM||{};
@@ -513,12 +781,38 @@ function makeState176(T,L,group,scene){
   photoU.uNightStr168.value=ps.nightStrength;
   photoU.uCloud168.value=ps.cloudStrength;
   photoU.uShadow170.value=ps.shadowStrength;
-  photoU.uOrbitSky197.value=ps.orbitSky197; /*197earth*/
+  photoU.uOrbitSky197.value=ps.orbitSky197; if(Number.isFinite(simMs)){state._waveSimMs287=simMs;state._waveAnchor287?.();} /*root287 wave clock, epoch simMs wrapped CPU-side*/ /*197earth*/
   return h;};
+ /* root304: irradiance argument is now the LOCAL daylight01 at
+  * the ship/site (app ephemeris), not a blanket 1. Stored with
+  * the Sun direction (copied: callers pass reused temps) so
+  * setMoon/updateAltitude can re-drive the shell solar factor
+  * as Moon level / altitude change. Undefined irradiance keeps
+  * the previous daylight (never NaN into the shell uniform). */
+ state._day304=1;state._moonLevel304=0;state._sunDir304=null;
+ const applySky304=()=>{
+  if(state.atmosphere&&state._sunDir304)
+   state.atmosphere.setSun(state._sunDir304,
+    skySolar304(state._day304,state._moonLevel304,state.altKm));};
+ state._applySky304=applySky304;
  state.setSun=(direction,irradiance)=>{
   if(direction){photoU.uSunW168.value.copy(direction);
-   photoU.uSunW168.value.normalize?.();}
-  state.atmosphere?.setSun(direction,irradiance);};
+   photoU.uSunW168.value.normalize?.();
+   state._sunDir304={x:direction.x,y:direction.y,z:direction.z};}
+  if(Number.isFinite(irradiance))
+   state._day304=clamp168(irradiance,0,1);
+  applySky304();};
+ /* root303: true Moon direction (same world frame as setSun)
+  * + phase illumination from app ephemeris. Illum 0 / Moon
+  * below horizon => shader moonlight exactly 0. */
+ state.setMoon=(direction,illum,level)=>{
+  if(direction){photoU.uMoonW303.value.copy(direction);
+   photoU.uMoonW303.value.normalize?.();}
+  if(Number.isFinite(illum))
+   photoU.uMoonIllum303.value=Math.max(0,Math.min(1,illum));
+  if(Number.isFinite(level))
+   state._moonLevel304=clamp168(level,0,1); /*root304 moonlit-sky term*/
+  applySky304();};
  /* deep-local-177: one atmosphere drive for every frame route.
   * Eye is passed in mesh-world metres (surface root offset is
   * zero; destination callers keep their root-offset eye). Safe
@@ -727,8 +1021,22 @@ async function attachInner(T,L,group,scene,state){
  const gate264=(name,deltaMiB)=>{
   const now=Date.now();
   if(promo264.inFlight&&promo264.inFlight!==name&&now-promo264.claimedAt<=180000)return 'busy';
-  const wider=root.__census191?.residencyWiderTotalMiBEstimate;
-  if(Number.isFinite(wider)&&wider+deltaMiB>=500)return 'wider';
+  /* root291 census scope honesty: __census191 is the last COMPLETE
+   * census object, but a partial/deferred/stale/lower-bound object
+   * (or none) must not admit a promotion on an undercounted wider,
+   * and censusAgeMs inside it is frozen at completion (probe289
+   * wider335.4 ageMs 8-14 s while anticipate censusValidity was
+   * partial/deferred, censusUsable false). Track censusSeq194
+   * first-seen: same seq for >120 s is stale for this gate.
+   * Integrator: simulation-app should publish censusAtMs.
+   * A stolen claim (>180 s) still counts the previous reserve. */
+  const c291=root.__census191,wider=c291?.residencyWiderTotalMiBEstimate;
+  if(!c291||!Number.isFinite(wider)||c291.censusPartial||c291.censusDeferred||c291.censusStale227||c291.censusPartialLowerBound||c291.censusTruncated){promo264.censusState291='incomplete';return 'census';}
+  if(promo264.censusSeq291!==c291.censusSeq194){promo264.censusSeq291=c291.censusSeq194;promo264.censusSeenAt291=now;}
+  else if(now-(promo264.censusSeenAt291||now)>120000){promo264.censusState291='stale-seq';return 'census';}
+  promo264.censusState291='complete';
+  const reserved291=(promo264.inFlight&&promo264.inFlight!==name)?promo264.reservedMiB:0;
+  if(wider+reserved291+deltaMiB>=500)return 'wider';
   promo264.inFlight=name;promo264.reservedMiB=deltaMiB;promo264.claimedAt=now;
   promo264.seq.push(name+'@'+Math.round(now/1000));if(promo264.seq.length>12)promo264.seq.shift();
   return 'ok';};
@@ -747,11 +1055,11 @@ async function attachInner(T,L,group,scene,state){
    * close-zoom wider<500 gate (upper full adds ~96 over far):
    * admit only with published census headroom for all three. */
   const gateA264=gate264('atlas',44); /*202batchB reserve atlas+night delta; root264 sequencer owns the wider<500 check*/
-  if(gateA264==='busy')return; /* retry next frame, attemptedAt untouched */
+  if(gateA264==='busy'||gateA264==='census')return; /* root291 retry when census complete */ /* retry next frame, attemptedAt untouched */
   if(gateA264==='wider'){a.attemptedAt=Date.now();a.admission={...(admit||{}),decision:'defer',reason:'264 wider headroom'};return;}
   a.pending=true;a.attemptedAt=Date.now();
   acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0) /*240 atlas is the surface under the ship: hires priority was held by constrained admission all flight (moon237 cloud pattern), coast stayed 2K patterned ocean at 254 km; census headroom gate above still guards memory*/.then(({tex:hi,shared:hiShared})=>{
-   hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
+   hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(16,root.UniverseRuntime?.quality?.().anisotropy||16); /*root289 promoted 4K atlas was anisotropy-capped at 8 while the initial atlas/clouds/imagery tiles sample at up to 16 (root286 raised tiles, missed this cap); grazing orbit edges mip-blurred along view direction. Governor still decides (mobile 8), sampler state only, census unchanged*/if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
    /* deep-local-105 audit C cancellable promotion: settled guard,
     * onCancel releases hi exactly once, pending clears on settle. */
    let settled=false;
@@ -774,7 +1082,7 @@ async function attachInner(T,L,group,scene,state){
   if((clouds.material.alphaMap?.image?.width||0)>2048)return;
   const reserve=state.atlas?.high?32:76;
   const gateC264=gate264('clouds',reserve);
-  if(gateC264==='busy')return;
+  if(gateC264==='busy'||gateC264==='census')return;
   if(gateC264==='wider'){cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'defer',reason:'264 wider headroom'};return;}
   cloudAttemptedAt243=Date.now();state.cloudAdmission243={decision:'admit',reserveMiB:reserve};
   try{const pr=root.UniverseCloudAtlas?.prepare?.();if(pr&&pr.then)pr.then(()=>settle264('clouds'),()=>settle264('clouds'));else settle264('clouds');}catch(_){settle264('clouds');}
@@ -787,7 +1095,7 @@ async function attachInner(T,L,group,scene,state){
   ph.nightAdmission=admit||null;
   if(admit&&admit.neededWidth<=512){ph.nightAttemptedAt=Date.now();return;}
   const gateN264=gate264('night',11); /* root264: night was the unguarded third load at 25 km */
-  if(gateN264==='busy')return;
+  if(gateN264==='busy'||gateN264==='census')return;
   if(gateN264==='wider'){ph.nightAttemptedAt=Date.now();ph.nightAdmission={...(admit||{}),decision:'defer',reason:'264 wider headroom'};return;}
   ph.nightPending=true;ph.nightAttemptedAt=Date.now();
   acquireShared('assets/tex/earth_nightmap_2k.jpg','continuous-earth-night',root.UniverseRuntime?.BASE_TEX_PRIORITY?.essential??0) /*240 night lights same held-queue fault: night entry stayed black*/.then(({tex:nt,shared:ns})=>{
@@ -817,7 +1125,8 @@ async function attachInner(T,L,group,scene,state){
   photoU.uNightStr168.value=ps.nightStrength;
   photoU.uCloud168.value=ps.cloudStrength;
   photoU.uShadow170.value=ps.shadowStrength; /*170*/
-  photoU.uOrbitSky197.value=ps.orbitSky197; /*197earth*/
+  photoU.uOrbitSky197.value=ps.orbitSky197; if(Number.isFinite(simMs)){state._waveSimMs287=simMs;state._waveAnchor287?.();} /*root287 wave clock, epoch simMs wrapped CPU-side*/ /*197earth*/
+  state._applySky304?.(); /*root304 altitude blends shell solar back to limb law*/
   return h;};
  return state;
 }
@@ -863,5 +1172,5 @@ function restoreEarthVisibility(objs,vis){
  if(!objs||!vis)return;
  for(let i=0;i<objs.length;i++)objs[i].visible=vis[i];
 }
-const api={R,LAT,LON,local,position,altitude,depthNear,sample,attach,returnFrame,oceanCutoutPlanes,tangentBasis,lodNearAltitude,earthLayers,selectEarthPartition,snapshotEarthVisibility,restoreEarthVisibility,patchEarthMaterial,makePhotoUniforms168,nightFactor168,terminatorTint168,oceanGlint168,cloudScatter168,photoState168,geoUv168,maskFromDem168,TAU168,cloudShadow170,cloudShadowUv170,CLOUD_H170,cloudSelfShadow172,cloudSelfShadowUv172,CLOUD_THICK172,aerialPerspective257} /*170+172+257*/;if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
+const api={R,LAT,LON,local,position,altitude,depthNear,sample,attach,returnFrame,oceanCutoutPlanes,tangentBasis,lodNearAltitude,earthLayers,selectEarthPartition,snapshotEarthVisibility,restoreEarthVisibility,patchEarthMaterial,makePhotoUniforms168,nightFactor168,nightFade299,nightTexPx300,terminatorTint168,oceanGlint168,cloudScatter168,photoState168,geoUv168,maskFromDem168,TAU168,cloudShadow170,cloudShadowUv170,CLOUD_H170,cloudSelfShadow172,cloudSelfShadowUv172,CLOUD_THICK172,aerialPerspective257,oceanWave287,WAVE287,wavePhaseOffsets287,moonlight303,skySolar304} /*root303+304*/ /*170+172+257*/;if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -65,7 +65,7 @@ test('ocean checker root removed: continuous BRDF, no hash cells', () => {
   assert.ok(!/gh198|ghFade241|24000\.,12000\./.test(ce), 'procedural glitter cells deleted, not faded');
   assert.match(ce, /D198\*2\.6\*\.9833/, 'broad lobe keeps former mean energy');
   assert.match(ce, /1\.-smoothstep\(\.004,\.02,length\(fwidth\(guv198\)\)\)/);
-  assert.match(ce, /earth-photo-root257/);
+  assert.match(ce, /earth-photo-root289/);
 });
 
 test('authored Dragon shell is not blanket-recoloured black', () => {

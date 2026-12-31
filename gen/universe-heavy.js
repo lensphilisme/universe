@@ -756,6 +756,15 @@ function ancestors98(o,fn,stats){
 
     for (var i = 0; i < cloneNodes.length; i++) {
       var s = sourceNodes[i], c = cloneNodes[i];
+
+
+
+
+
+
+
+      if (c && c.isPointLight && c.userData && c.userData.census282)
+        delete c.userData.census282;
       if (s && c && s.isInstancedMesh && c.isInstancedMesh) {
         c.instanceMatrix = s.instanceMatrix;
         if (s.instanceColor) c.instanceColor = s.instanceColor;
