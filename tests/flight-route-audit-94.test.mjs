@@ -106,6 +106,33 @@ test('Mars teaching copy matches modelled return guidance', () => {
     /no Mars return guidance/);
   assert.doesNotMatch(WT.INFO.lcEntryProfile[1](),
     /Mars return entry is not modelled/);
+  /* root297: the heat-shield card still said no Mars return
+   * guidance is modelled, contradicting the destination note
+   * and deep-local-89/90 return guidance. Pin the whole
+   * walkthrough source, and the Mars thin-margin warning must
+   * not call the unproven preset a proven setting. */
+  const wtSrc = require('node:fs').readFileSync(
+    new URL('../universe-walkthrough.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(wtSrc, /no Mars return guidance is modelled/);
+  /* root298: dvNeeded is date-aware capture-only; price the
+   * fixture epoch and match dv to it so margin is thin (the old
+   * static 5,350 fixture read clean only against the stale
+   * closing-window price). */
+  const marsEpoch = Date.UTC(2026, 10, 1);
+  const marsPrice = WT.marsPrice298(marsEpoch, 10487, 54144);
+  const mars = WT.designerPlan({ dest: 'mars',
+    vehicle: 'falcon-heavy', spacecraft: 'crew-dragon',
+    kit: 51582, onboard: 2562, fuel: 54144, dry: 10487,
+    flown: 64631, dv: marsPrice.dvNeededMps, req: 3226, reqKg: 18348,
+    shield: 'lunar', reserveT: 0, targetAltKm: 200,
+    epochMs: marsEpoch, craft: { ispS: 300 } });
+  assert.equal(mars.dvNeededScope,
+    'capture-only (return Δv not included)');
+  assert.equal(mars.realisable, false);
+  assert.ok(mars.soft.some(s => /return Δv is not in that price/.test(s)),
+    mars.soft.join(' | '));
+  assert.ok(!mars.soft.some(s => /proven setting/.test(s)),
+    mars.soft.join(' | '));
 });
 
 test('cue banner cannot stick when snapshots stop arriving', () => {

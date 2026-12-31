@@ -44,6 +44,9 @@ test('return/entry below 200 km keeps trunk guard', () => {
   assert.equal(sep229FrameCapS({ trunkAttached: false, entryCommitted: true, altitudeM: 120000, guidancePhase: '' }), 0.5);
 });
 test('parking coast exempt from young stage2 re-watch caps', () => {
-  assert.match(app, /stage2AgeS:f\.fromLaunch&&!f\.parking\?lcStage2AgeS\(f\):null/);
+  /* root301: attached upper stage has no separation age either
+   * (root248 parking exemption never applied once guidance
+   * cleared f.parking; TLI wait was capped 1 sim-s/frame) */
+  assert.match(app, /upperStage\.attached\?null:lcStage2AgeS\(f\)/);
   assert.match(app, /stage2AgeS:f\.parking\?null:/);
 });

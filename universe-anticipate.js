@@ -491,6 +491,9 @@
     var nowFn = function () { var t; try { t = Number(rawNow()); } catch (e) { t = NaN; } return t; /* NaN clock stays NaN: slicer yields on unknown elapsed (deep-local-98), queue stays item-bounded */ };
     var startedAt = 0, slices = 0, yields = 0, maxSliceMs = 0;
     return {
+      /* root301: caller rescales the slice with measured frame
+       * time at high warp; same 1..1000 ms bound as creation. */
+      setBudgetMs: function (ms) { if (Number.isFinite(ms) && ms > 0) budgetMs = Math.min(1000, Math.max(1, ms)); return budgetMs; },
       begin: function () { var t = Number(nowFn()); startedAt = Number.isFinite(t) ? t : Date.now(); slices++; },
       shouldYield: function (stepsDone) {
         if (!stepsDone) return false;

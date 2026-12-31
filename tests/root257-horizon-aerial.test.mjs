@@ -33,7 +33,7 @@ test('shader applies transmittance+haze to surface reflected light',()=>{
  assert.match(ce,/1\.-smoothstep\(25000\.,60000\.,camAlt257\)/);
  assert.match(ce,/camAlt257=max\(length\(cameraPosition-uCentre168\)-6371000\.,0\.\)/);
  assert.match(ce,/reflectedLight\.indirectDiffuse=reflectedLight\.indirectDiffuse\*trans257\+haze257\*\(1\.-trans257\)/);
- assert.match(ce,/earth-photo-root257/);
+ assert.match(ce,/earth-photo-root289/);
 });
 test('regional ring shares the Earth surface shader both build orders',()=>{
  assert.match(ter,/UniverseContinuousEarth\?\.patchEarthMaterial\?\.\(m\.material,0\)/);

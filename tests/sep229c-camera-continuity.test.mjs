@@ -118,7 +118,7 @@ test('sep229c stage sep in chase: trackPos redefinition (+30 -> s2+12) does not 
   Cam.reset();
 });
 
-test('sep229c stage sep in dragon view: widens so BOTH bodies stay framed, then returns to 17 m', () => {
+test('root281 stage sep in dragon view: chosen 17 m exact, capsule never shrinks/disappears', () => {
   Cam.reset(); Cam.set('dragon');
   const L = makeL(), cam = makeCam();
   let maxMult = 0, framedAt1p5 = null, distAt = {};
@@ -143,11 +143,10 @@ test('sep229c stage sep in dragon view: widens so BOTH bodies stay framed, then 
     if (Math.abs(t - 1) < 1 / 120) distAt.before = cam.position.distanceTo(tgtOf());
     if (Math.abs(t - 9) < 1 / 120) distAt.after = cam.position.distanceTo(tgtOf());
   }
-  assert.ok(maxMult > 1.8, `widened during separation, max mult ${maxMult}`);
+  assert.ok(maxMult <= 1.001, `no widening pulse, max mult ${maxMult} (owner 275 log: 17->100 m made capsule disappear)`);
   assert.ok(framedAt1p5, 'sampled at sep+1.5 s');
-  for (const [name, p] of Object.entries(framedAt1p5))
-    assert.ok(Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z < 1,
-      `${name} inside frame at sep+1.5 s, ndc ${p.toArray()}`);
+  assert.ok(Math.abs(framedAt1p5.cap.x) < 1 && Math.abs(framedAt1p5.cap.y) < 1 && framedAt1p5.cap.z < 1,
+    `capsule inside chosen frame at sep+1.5 s, ndc ${framedAt1p5.cap.toArray()} (booster leaves by physics)`);
   near(distAt.before, 17, 0.01, 'chosen dragon distance before sep');
   near(distAt.after, 17, 0.5, 'back to chosen dragon distance after blend');
   assert.equal(Cam.debug().dist, 17, 'chosen dist never rewritten');
@@ -194,7 +193,7 @@ test('sep229c side-core sep in booster view: blend runs, no step, chosen view pe
   Cam.reset();
 });
 
-test('sep229c trunk jettison in dragon view: blend + widening, target continuous', () => {
+test('root281 trunk jettison in dragon view: chosen distance exact, target continuous', () => {
   Cam.reset(); Cam.set('dragon');
   const L = makeL(), cam = makeCam();
   let prevTgt = null, maxExtra = 0, sawTrunk = false, maxMult = 0;
@@ -214,7 +213,7 @@ test('sep229c trunk jettison in dragon view: blend + widening, target continuous
     prevTgt = tgt;
   }
   assert.ok(sawTrunk, 'trunk blend ran');
-  assert.ok(maxMult > 1.15, `widened for trunk drift, max mult ${maxMult}`);
+  assert.ok(maxMult <= 1.001, `no widening pulse for trunk, max mult ${maxMult}`);
   assert.ok(maxExtra < 1.5, `extra target step ${maxExtra} m/frame`);
   Cam.reset();
 });

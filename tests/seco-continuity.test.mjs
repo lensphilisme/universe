@@ -100,7 +100,12 @@ test('every exitLaunch caller is an explicit user exit', () => {
 test('recorder camera semantics: capsule distance separate from pad', () => {
   assert.match(app, /capsuleDistanceM:capsuleDist/);
   assert.match(app, /padDistanceM:dist/);
-  assert.match(app, /getWorldPosition98\(L\.s2,_cp\)/); /* deep-local-98 bounded */
+  /* root298: capsuleDistanceM measures the capsule CENTRE
+   * (s2+20.3 attached / real centre after dragon sep), not the
+   * s2 origin — origin distance drifted 29->37 m in ascent
+   * while the chosen 17 m view stayed exact (root297). */
+  assert.match(app, /getWorldPosition98\(L\.s2,capsuleCentre298=new THREE\.Vector3\(\)\)/);
+  assert.match(app, /distanceTo\(capsuleCentre298\)/);
   // Phase after handoff reads guidance label, not stale SECO telemetry.
   assert.match(app, /S\.flight\.physicalTransfer\.fromLaunch\)\?physicalGuidanceLabel\(S\.flight\.physicalTransfer\)/);
 });

@@ -258,7 +258,12 @@ test('panel prices Mars total mission and states the wall', () => {
   // Total-mission copy lives in the walkthrough teaching cards
   // (deep-local-54), not app.js panel strings.
   const wt = readFileSync(new URL('../universe-walkthrough.js', import.meta.url), 'utf8');
-  assert.match(wt, /Mars ORBIT \(not just departure\) needs ~5,350 m\/s total ideal/);
+  /* root298: static 5,350 was stale (2026-12-29 ideal 9,450,
+   * next window 2028-11-24 ideal 4,529); copy is date-priced
+   * capture-only with return dv explicitly excluded. */
+  assert.match(wt, /Mars ORBIT \(not just departure\) is date-priced capture-only/);
+  assert.match(wt, /return Δv is NOT in this price/);
+  assert.doesNotMatch(wt, /needs ~5,350/);
   assert.match(wt, /beyond Falcon Heavy lift in this model even expendable/);
   assert.match(wt, /missed Mars by ~103M km/);
   assert.match(wt, /life support, radiation and power for a ~7-month cruise are not modelled/);

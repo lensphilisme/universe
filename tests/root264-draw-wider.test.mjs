@@ -94,10 +94,10 @@ test('Earth promotions sequenced one at a time, night guarded, priority order', 
   assert.match(earth, /settle264\('night'\)/);
   assert.match(earth, /promoteAtlas\(admitH\);promoteClouds\(admitH\);admitNight\(admitH\)/);
   // Busy deferral must not consume the retry window.
-  assert.match(earth, /if\(gateA264==='busy'\)return;/);
-  assert.match(earth, /if\(gateC264==='busy'\)return;/);
-  assert.match(earth, /if\(gateN264==='busy'\)return;/);
+  assert.match(earth, /if\(gateA264==='busy'\|\|gateA264==='census'\)return;/); /* root291 census-complete gate */
+  assert.match(earth, /if\(gateC264==='busy'\|\|gateC264==='census'\)return;/);
+  assert.match(earth, /if\(gateN264==='busy'\|\|gateN264==='census'\)return;/);
   // Wider gate still hard <500 inside the sequencer.
-  assert.match(earth, /wider\+deltaMiB>=500/);
+  assert.match(earth, /wider\+reserved291\+deltaMiB>=500/); /* root291 stolen-claim reserve counted */
 });
 console.log('root264 draw/wider: ok');

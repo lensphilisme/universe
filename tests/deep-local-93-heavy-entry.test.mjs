@@ -144,10 +144,12 @@ test('vent plan: heavy epochs vent, survivors untouched', () => {
   plan = P.entryVentPlan(heavyState(4971));
   assert.equal(plan.entryMassKg, 15001);
   assert.equal(plan.ventKg, 3471); /* deep-local-130 shield mass crosses trigger */
-  /* Nominal / marginal survivors: no vent. */
-  for (const fuel of [336, 3697, 4103])
-    assert.equal(P.entryVentPlan(heavyState(fuel)).ventKg, 0,
-      `fuel ${fuel} kg does not vent`);
+  /* root277: committed-entry shed to reserve always —
+   * survivors above reserve vent residual (splash mass),
+   * at/below reserve nothing vents. */
+  assert.equal(P.entryVentPlan(heavyState(336)).ventKg, 0);
+  assert.equal(P.entryVentPlan(heavyState(3697)).ventKg, 2197);
+  assert.equal(P.entryVentPlan(heavyState(4103)).ventKg, 2603);
 });
 
 test('vent applies honestly: recorded, reserve kept, warned', () => {
@@ -449,11 +451,14 @@ test('return lab + preview fly the same vent law', () => {
   assert.equal(held.ventedKg, 0);
   assert.ok(held.touchdownSpeedMps > 100,
     `held touchdown ${held.touchdownSpeedMps.toFixed(0)} m/s`);
-  /* Nominal lab mass never vents. */
+  /* root277 nominal lab mass sheds residual post-deorbit
+   * to the 1,500 kg reserve (2,562 aboard -> ~1,062 vented,
+   * less deorbit burn). */
   const nominal = preview.predictReturn(solver,
     { position: [r0, 0, 0],
       velocity: [0, Math.sqrt(solver.MU / r0), 0] }, {});
-  assert.equal(nominal.ventedKg, 0);
+  assert.ok(nominal.ventedKg > 500 && nominal.ventedKg < 1200,
+    `nominal vented ${Math.round(nominal.ventedKg)} kg`);
 });
 
 test('source pins: gates unchanged, vent call sites wired', () => {

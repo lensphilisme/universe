@@ -473,6 +473,7 @@ const DYNAMIC_SCRIPTS = {
   'universe-audio.js': ['simulation'],
   'universe-return-preview.js': ['simulation'],
   'universe-flight-worker.js': ['simulation'],
+  'universe-planner-worker.js': ['simulation'], /* root292 Moon planner: guidance is simulation-only */
   'universe-fluid-worker.js': ['simulation'],
   'universe-scenery-lod-worker.mjs': ['simulation'],
   'universe-terrain-worker.js': ['simulation', 'observation'],
