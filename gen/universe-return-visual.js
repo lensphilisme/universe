@@ -349,6 +349,26 @@ function partitionGeometry(T,g,matrix,origin,r,h,mode='whole'){
 
 function wakeStrength(glow,elapsed,size){return clamp(glow)*Math.exp(-Math.max(0,elapsed)/Math.max(.25,1.1+size*1.6));}
 
+
+
+
+
+
+
+function moonFill307(snapshot,fallback){
+ const src=Number.isFinite(snapshot?.moonDotUp)&&Number.isFinite(snapshot?.moonIllum)
+  ?snapshot:(fallback||null);
+ const day=Number.isFinite(snapshot?.daylight01)?clamp(snapshot.daylight01)
+  :Number.isFinite(snapshot?.sunDotUp)?clamp((snapshot.sunDotUp+.12)/.35)
+  :Number.isFinite(src?.daylight01)?clamp(src.daylight01):0;
+ const level=src&&Number.isFinite(src.moonDotUp)&&Number.isFinite(src.moonIllum)
+  ?clamp(src.moonIllum)*Math.min(1,Math.max(0,src.moonDotUp))*(1-day):0;
+ const contact=!!(snapshot?.surfaceContact||snapshot?.floating||
+  (snapshot?.contactAgeS>0)||/contact|water-entry/.test(snapshot?.phase||''));
+ const cap=(snapshot?.phase==='main'||snapshot?.phase==='drogue')&&!contact?60:26;
+ return {level,daylight:day,contact,fill:cap*Math.min(1,level/.85)};
+}
+
 function attach(T,upper){
  const section=root.UniverseVehicleDetail?.dragonSection(T,upper);if(!section||section.source==='visual midpoint fallback')return null;
  const {root:body,inv,center,y,bounds}=section;
@@ -619,6 +639,7 @@ void main(){
  const exhibit=find98(upper,'V26_Recovery_parachute_visual_FX');
 
  const light=new T.PointLight(0xff6420,0,r*18,2);  light.name='V60_return_plasma_light';light.position.set(frame.x,frame.y-.15*height,frame.z);body.add(light);
+ const _lightPos307=new T.Vector3();
  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4);
  const fragmentRoot=new T.Group();fragmentRoot.name='V60_return_original_geometry_fragments';fragmentRoot.visible=false;body.add(fragmentRoot);
  const fragments=[],sources=[],hiddenSet=new Set(hidden.map(a=>a.o)),cutMap=new Map(cut.map(a=>[a.o,a]));
@@ -752,6 +773,20 @@ void main(){
 
 
   const active=!!snapshot,broken=snapshot?.failure==='thermal-breakup'||snapshot?.failure==='structural-breakup'||snapshot?.failure==='impact-destruction'||!!snapshot?.destroyed,age=broken?Math.max(0,snapshot.t-(snapshot.failedAt??snapshot.t)):0;
+
+
+
+
+
+
+
+  set._contactDatum=!active?null:(snapshot.contactDatum?{...snapshot.contactDatum}
+   :Number.isFinite(snapshot.datumRadiusM)&&Number.isFinite(snapshot.rangeM)?
+    {datumRadiusM:snapshot.datumRadiusM,rangeM:snapshot.rangeM,
+     altitudeM:snapshot.rangeM-snapshot.datumRadiusM,
+     buriedM:Math.max(0,snapshot.datumRadiusM-snapshot.rangeM),
+     terrainM:Number.isFinite(snapshot.terrainM)?snapshot.terrainM:null,
+     kind:snapshot.surfaceClass?.kind||'unknown'}:null);
   if(draco)draco.group.visible=!broken;
   if(recovery){
    if(exhibit)exhibit.visible=false;
@@ -883,19 +918,22 @@ void main(){
 
 
 
-
-
-   const _day=Number.isFinite(snapshot?.daylight01)?clamp(snapshot.daylight01)
-    :Number.isFinite(snapshot?.sunDotUp)?clamp((snapshot.sunDotUp+.12)/.35):0;
-   const _contact=!!(snapshot?.surfaceContact||snapshot?.floating||
-    (snapshot?.contactAgeS>0)||/contact|water-entry/.test(snapshot?.phase||''));
-   let _fill=(snapshot?.phase==='main'||snapshot?.phase==='drogue'?60:26)*(1-_day);
-   if(_contact)_fill=Math.min(_fill,26*(1-_day));
-   set._fill={intensity:_fill,daylight:_day,contact:_contact};
-   light.intensity=Math.max(_hl,_fill);
+   const _mf=moonFill307(snapshot,root.__splashLight303||null);
+   set._fill={intensity:_mf.fill,daylight:_mf.daylight,contact:_mf.contact,
+    moonlightLevel:_mf.level};
+   light.intensity=Math.max(_hl,_mf.fill);
    light.color.setHex(heatLight>.08?0xff6420:0x9fc0e0);
    const _k=Math.min(1,heatLight*3);
-   light.position.set(frame.x,frame.y+(-.15*_k+1.9*(1-_k))*height,frame.z);
+
+
+
+
+
+   _lightPos307.set(frame.x,frame.y+(-.15*_k+1.9*(1-_k))*height,frame.z);
+   if(light.parent&&light.parent!==body){
+    localToWorld98(body,_lightPos307);
+    worldToLocal98(light.parent,_lightPos307);}
+   light.position.copy(_lightPos307);
   }else light.intensity=0;
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
   if(broken){
@@ -968,7 +1006,7 @@ void main(){
   ablation.frustumCulled=false;ablation.renderOrder=8;ablation.visible=false;
   group.add(ablation);
  }
- const report=()=>({recovery:recovery?.report(),entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,trunk:{..._trunkReport},plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fire198:{haloOpacity:0,haloScale:0,lightDistance:light.distance,lightY:light.position.y},plasmaWake:{lengthM:wakeLengthU.value,scaleY:_wakeScaleY},fillLight:set._fill||{intensity:0,daylight:0,contact:false},flowClock:set._flow||null,fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({recovery:recovery?.report(),entryAero:set._entryAero||null,ablationVisible:!!ablation?.visible,surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,trunk:{..._trunkReport},plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fire198:{haloOpacity:0,haloScale:0,lightDistance:light.distance,lightY:light.position.y},plasmaWake:{lengthM:wakeLengthU.value,scaleY:_wakeScaleY},fillLight:set._fill||{intensity:0,daylight:0,contact:false},contactDatum:set._contactDatum||null,flowClock:set._flow||null,fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  const draco=root.UniverseDraco?.attach(T,section);
 
 
@@ -977,5 +1015,5 @@ void main(){
 }
 const KIND_HEAT={shield:[1.25,.36,.05],shell:[1.05,.25,.03],hardware:[.80,.15,.02],interior:[.65,.11,.015]};
 function fragmentEmissive(kind,heat,dt){const exposure=1;  const k=KIND_HEAT[kind]||KIND_HEAT.hardware,s=clamp(heat)**2*exposure;return [k[0]*s,k[1]*s,k[2]*s];}
-root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,wakeStrength,fragmentEmissive,walkStats98};
+root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,wakeStrength,fragmentEmissive,walkStats98,moonFill307};
 })(typeof window!=='undefined'?window:globalThis);
