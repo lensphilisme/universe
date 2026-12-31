@@ -491,7 +491,9 @@ function returnAerodynamicsInto(s,air,dt,out){
   r.chuteStatus='failed'; /* drogue already spent/destroyed: no canopy left */
   r.chuteFailure='main canopy destroyed over its envelope ('+
    Math.round(air.speed)+' m/s, '+Math.round(air.q/100)/10+
-   ' kPa; cap 80 m/s, 3.5 kPa)';}
+   ' kPa; cap 80 m/s, 3.5 kPa)';
+  r.chuteEvent302={kind:'main-destroyed',speedMps:air.speed,
+   qPa:air.q,altM:air.h,phaseTimeS:r.phaseTime};} /*root302 recorder truth: root301 main-destroyed string with 6.8 m/s splash was undiagnosable*/
  if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;r.mainStartCdA=baseArea;} /* deep-local-131 destroyed drogue: mains deploy at altitude/command even over cap (terminal q 6.66kPa > cap made gate unreachable); canopy destruction next step decides */
  if(air.id==='earth'&&r.phase==='capsule'&&!r.drogueDestroyed&&!r.drogueSpent&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&air.h<=12000&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* deep-local-109 manual request queues above 12 km drogue / 6 km main — never in orbit/pre-entry */
  /* deep-local-121 sequence: mains only after the drogue has
@@ -510,15 +512,22 @@ function returnAerodynamicsInto(s,air,dt,out){
 }
 /* deep-local-123 one entry step law for flown guidance, the
  * dragon-return lab solver and the preview: in atmosphere
- * (<=130 km) or under canopy the step is 0.5 s — the cadence
- * the preview/lab always used. Flown guidance capped return
- * at 5 s, sampling heating/reef/chute gates 10x coarser than
- * the preview that predicted survival. Above the atmosphere
- * return coast/deorbit keeps 5 s; cruise is uncapped here. */
+ * (<=130 km) the step is 0.5 s — the cadence the preview/lab
+ * always used. Flown guidance capped return at 5 s, sampling
+ * heating/reef/chute gates 10x coarser than the preview that
+ * predicted survival. Above the atmosphere return coast/
+ * deorbit keeps 5 s; cruise is uncapped here.
+ * root277 canopy cadence 0.1 s: under mains beta is only
+ * ~2.8-3.5 kg/m2, so the drag timescale beta/(rho*v) is
+ * ~0.33 s and the gravity/drag operator split at dt=0.5 s
+ * inflated terminal descent 6.5% (9,500 kg: 7.12 flown vs
+ * sqrt(2mg/(rho0*CdA))=6.69 m/s analytic; root276 contact
+ * 7.71 m/s). At 0.1 s the split error is ~0.3%. Capsule
+ * entry beta 679 keeps 0.5 s (timescale tens of seconds). */
 function entryStepCapS(o){
  const phase=o&&typeof o.phase==='string'?o.phase:null;
  const h=o&&Number.isFinite(o.altM)?o.altM:null;
- if(o&&o.canopy)return 0.5;
+ if(o&&o.canopy)return 0.1;
  if(phase==='earth-entry')return 0.5;
  if(phase&&phase.indexOf('return-')===0&&phase!=='return-mars')
   return h!==null&&h>130000?5:0.5;
@@ -848,12 +857,17 @@ function jettisonTrunk(s){const r=s&&s.returnVehicle;if(!r||r.kitAttached)return
  * vented/burned off before entry (entry mass ~9.5-12 t).
  * Guidance therefore vents propellant down to capsule dry +
  * a 1,500 kg reserve (~280 m/s of correction dv at target
- * mass) once entry is committed, when predicted entry mass
- * exceeds 85% of the mass whose terminal q equals the
- * drogue q cap (0.85*12,000*14.0/g = 14,561 kg — below the
- * sweep failure threshold with margin, above every
- * surviving owner-preset Mars epoch, so those flights are
- * bit-identical). Venting is thrustless (paired vents, rate
+ * mass) once entry is committed. root277: the vent used to
+ * fire only above 85% of the mass whose terminal q equals
+ * the drogue q cap (0.85*12,000*14.0/g = 14,561 kg), so a
+ * nominal Earth return kept 2,344 kg residual aboard, entered
+ * at 11,844 kg and descended under mains at ~7.5 m/s
+ * analytic (7.71-7.85 flown with the root277 split error)
+ * instead of the real ~6.7 m/s at ~9.5 t splash mass. The
+ * committed-entry vent now always sheds to the reserve
+ * (entry ~11.0 t, mains terminal ~7.2 m/s); the 14,561 kg
+ * trigger remains the envelope-survival threshold named in
+ * the warning. Venting is thrustless (paired vents, rate
  * not modelled) and priced honestly: vented kg are recorded
  * on prop.ventedKg / rv.ventedKg with rv.entryMassWarning,
  * never counted as burned dv. Warn-and-allow: 'vent-hold'
@@ -871,9 +885,11 @@ function entryVentPlan(s){
   Math.max(0,VENT_TRIGGER_ENTRY_MASS_KG-capsuleDry));
  return {capsuleDryKg:capsuleDry,entryMassKg,
   triggerKg:VENT_TRIGGER_ENTRY_MASS_KG,
+  overEnvelope:entryMassKg>VENT_TRIGGER_ENTRY_MASS_KG,
   targetEntryMassKg:capsuleDry+targetFuelKg,
-  ventKg:entryMassKg>VENT_TRIGGER_ENTRY_MASS_KG?
-   Math.max(0,prop.fuelKg-targetFuelKg):0};}
+  /* root277 committed-entry shed to reserve (see above);
+   * callers gate on committed entry, vent-hold opts out. */
+  ventKg:Math.max(0,prop.fuelKg-targetFuelKg)};}
 function ventExcessPropellant(s){
  const prop=s&&s.propulsion,r=s&&s.returnVehicle; /* deep-local-101 */
  if(!prop||r?.kitAttached||r?.failure)return 0;
@@ -887,9 +903,12 @@ function ventExcessPropellant(s){
  prop._entryVentDone=true;
  if(r){r.ventedKg=(Number.isFinite(r.ventedKg)?r.ventedKg:0)+plan.ventKg; /* deep-local-101 */
   r.entryMassWarning='Entry mass '+Math.round(plan.entryMassKg)+
+   (plan.overEnvelope?
    ' kg exceeds the parachute envelope (drogue gate 180 m/s, '+
    '12 kPa; terminal q approaches the cap and never decays '+
-   'to it before the ground) — vented '+
+   'to it before the ground) — vented ':
+   ' kg carries excess residual propellant for splashdown '+
+   '(mains terminal rises with entry mass) — vented ')+
    Math.round(plan.ventKg)+' kg of propellant to '+
    Math.round(plan.targetEntryMassKg)+' kg entry mass. '+
    'Hold venting to fly it heavy: physics decides.';
@@ -955,7 +974,7 @@ function commandDragonReturn(s,action){
   if(!(vented>0))r.entryMassWarning=s.propulsion?._entryVentDone?
    'Already vented '+Math.round(s.propulsion.ventedKg||0)+
    ' kg for entry — nothing left to vent.':
-   'Entry mass inside the parachute envelope — nothing to vent.';
+   'Residual propellant at or below the 1,500 kg entry reserve — nothing to vent.';
   return true;}
  if(action==='chutes-auto'){r.autoChutes=true;r.chutesArmed=true;return true;}
  if(action==='chutes-manual'){r.autoChutes=false;return true;} /* deep-local-42 owner pressed every panel button: Manual cleared the queued Deploy, so no canopy ever fired and the capsule impacted. Manual only disables AUTO; an explicit Deploy already queued stays queued. */
@@ -1698,11 +1717,19 @@ function moonPredictor(earth,moon){
  const dist0=norm(p0),cache=new Map();
  const atHour=(h)=>{let st=cache.get(h);if(!st){st={p:[0,0,0],v:[0,0,0]};if(norm(v0)>1)keplerPropagateInto(p0,v0,mu,h*3600,st);else{st.p[0]=p0[0];st.p[1]=p0[1];st.p[2]=p0[2];st.v[0]=v0[0];st.v[1]=v0[1];st.v[2]=v0[2];}cache.set(h,st);}return st;};
  let lastH=-1,lastA=null,lastB=null;
+ /* root303 exact-t memo: RK4 stages probe t+h twice and the
+  * loop probes t again in accel; atInto is a pure function of
+  * t, so returning the identical numbers for an identical t
+  * is bit-identical flown behaviour, only cheaper. */
+ let _memoT=null;const _memoP=[0,0,0],_memoV=[0,0,0];
  /* deep-local-74: atInto writes caller-owned out {p,v} (predictor
   * loops keep a loop scratch and a separate accel scratch, so an
   * RK4 stage probe never overwrites the loop's Moon state);
   * at() keeps the fresh-state contract. Same Hermite arithmetic. */
  const atInto=(t,out)=>{
+  if(t===_memoT){out.p[0]=_memoP[0];out.p[1]=_memoP[1];
+   out.p[2]=_memoP[2];out.v[0]=_memoV[0];out.v[1]=_memoV[1];
+   out.v[2]=_memoV[2];return out;}
   const h=Math.floor(t/3600),f=t/3600-h;
   if(h!==lastH){lastH=h;lastA=atHour(h);lastB=atHour(h+1);}
   const a=lastA,b=lastB;
@@ -1721,6 +1748,8 @@ function moonPredictor(earth,moon){
   out.v[0]=d00*a.p[0]+d10*a.v[0]+d01*b.p[0]+d11*b.v[0];
   out.v[1]=d00*a.p[1]+d10*a.v[1]+d01*b.p[1]+d11*b.v[1];
   out.v[2]=d00*a.p[2]+d10*a.v[2]+d01*b.p[2]+d11*b.v[2];
+  _memoT=t;_memoP[0]=out.p[0];_memoP[1]=out.p[1];_memoP[2]=out.p[2];
+  _memoV[0]=out.v[0];_memoV[1]=out.v[1];_memoV[2]=out.v[2];
   return out;};
  return {dist0,atInto,at(t){return atInto(t,{p:[0,0,0],v:[0,0,0]});}};
 }
@@ -1886,7 +1915,16 @@ function predictMoonApproachInto(s,earth,moon,finalBurn,dvAlong,opts,out,sharedP
    * correction search can aim it. */
   if(done&&best.dist<3e8&&md>best.dist+5e7&&t>best.t+86400)break;
   if(!done&&fuel<=0)break;
-  const dt=md<8e7?20:r<3e7?2:120; /* moon211: perigee burn-arc sampling at dt10 diverged from flown ~1.6 s cadence by ~1 m/s/pass, flipping final-burn pass count and verified windows */
+  /* root303 planner-only predictor sampling: the planner clone
+   * carries _planner303 (flown propulsion never does), so its
+   * coast candidate predictions step x2; perigee burn-arc dt2
+   * and any final-burn prediction keep flown sampling exactly.
+   * Search decisions are planner estimates, warned in plan. */
+  const _pf303=(prop&&prop._planner303&&!finalBurn)?2:1;
+  /* Near-Moon dt20 stays flown: x2 there shifted SPICE plan-3
+   * capture inc 2.16->1.46 (root303 bisect); far-coast x2 is
+   * where the candidate cost lives and plan-3 holds. */
+  const dt=md<8e7?20:r<3e7?2:120*_pf303; /* moon211: perigee burn-arc sampling at dt10 diverged from flown ~1.6 s cadence by ~1 m/s/pass, flipping final-burn pass count and verified windows */
   const cosNu=e>1e-6?dot(eVec,p)/(e*r):1,vr=dot(p,v)/r;
   /* moon211 predictor/flown parity: the flown phasing/final
    * phases fly apoapsis perigee maintenance (lunar
@@ -2102,6 +2140,39 @@ function lunarOrbitTargetKm(prop){
   {requestedKm:want,flownKm:clamped,
    reason:'guidance circular range 50-2000 km'}:null;
  return clamped;}
+/* root304 A2 degraded low-circular periapsis shaping.
+ * Root cause of peri 1,160 km alt on the circ-50 preset was
+ * not B-plane (capture inc 1.01 deg) and not the finite
+ * capture burn (no-capture flyby perilune 1,167 km alt):
+ * transfer aim itself is target+600 km = 650 km alt, the
+ * +-10% deadband accepted predicted 861 km alt, corrections
+ * stop at arrival entry (100 Mm, ~1.3 d before perilune),
+ * and predictor (Kepler Moon) vs flown ephemeris drifted
+ * +306 km to the actual 1,167 km passage. Tightening aim
+ * to target+350 with +-5% deadband was flown headless and
+ * re-rolled geometry worse (inc 3.44 deg, splash fuel
+ * 198 vs 249 kg, planner wall +18 s) while still landing
+ * predicted perilune at 649 km alt -- aim-only tightening
+ * cannot reach <=300 km without aiming at the surface and
+ * fighting the 400 km raise guard. Periapsis is therefore
+ * set where it is cheap and closed-loop: after degraded
+ * capture, an apoapsis retrograde shaping burn drops
+ * osculating periapsis to <=300 km alt (vis-viva ~32 m/s
+ * impulsive at the preset apoapsis, 54.5 flown on the arc;
+ * TEI need falls ~35 m/s from the lower perilune, so the
+ * round-trip margin is roughly preserved). Earth
+ * perturbation then swings actual perilune below the
+ * osculating value, so return-wait maintenance holds a
+ * 250 km osculating floor (terrain rises ~10.8 km; the
+ * preset's lowest actual passage is 183 km alt).
+ * Shaping applies only to degraded targets <=300 km;
+ * elliptical and higher circular targets are unchanged. */
+const LUNAR_SHAPE_PERI_CEIL304_M=3e5;
+const LUNAR_SHAPE_PERI_FLOOR304_M=2.5e5;
+function lunarShape304(prop){
+ return !!(prop&&prop._lunarDegraded304&&
+  lunarOrbitTargetKm(prop)<=300&&
+  !prop._lunarShapeSkipped304);}
 /*242 laneE owner add: autopilot lunar-orbit count before TEI.
  * Choice 1 / 3 / 6 / custom (custom bounds 1..30, labelled in
  * the walkthrough). Guidance counts COMPLETED lunar orbits by
@@ -2173,8 +2244,18 @@ function updateLunarOrbitCounter(prop,sample){
  const apoM=Number.isFinite(sample.apoM)?sample.apoM:
   Number.isFinite(aM)&&Number.isFinite(sample.eM)?
    aM*(1+sample.eM):sample.rM;
- if(prop._lunarOrbitCountArmedAt===undefined)
+ if(prop._lunarOrbitCountArmedAt===undefined){
   prop._lunarOrbitCountArmedAt=sample.elapsed;
+  /* root291 counter edge: capture accepted at apoapsis puts
+   * the first real periapsis at 0.5 period, inside the
+   * 0.6-period anti-double-count guard, so that passage was
+   * skipped and the stay grew a full orbit. Remember an
+   * eccentric apoapsis arming; only the FIRST count may use
+   * the shorter guard, and only when apo>>peri (near-circular
+   * wobble double-count protection is unchanged). */
+  prop._lunarOrbitArmedNearApo=!!(Number.isFinite(apoM)&&
+   Number.isFinite(periM)&&apoM>1.5*periM&&
+   sample.rM>=periM+0.7*(apoM-periM));}
  const sinceRef=sample.elapsed-Math.max(
   prop._lunarOrbitCountArmedAt,
   Number.isFinite(prop._lunarOrbitLastCountAt)?
@@ -2184,8 +2265,10 @@ function updateLunarOrbitCounter(prop,sample){
  const crossed=Number.isFinite(prop._lunarOrbitPrevVrM)&&
   prop._lunarOrbitPrevVrM<0&&sample.vrM>=0;
  let counted=false;
+ const _guard291=(prop._lunarOrbitsCompleted===0&&
+   prop._lunarOrbitArmedNearApo)?0.35:0.6;
  if(bound&&nearPeri&&crossed&&periodS&&
-    sinceRef>=0.6*periodS&&!prop.returnToEarth){
+    sinceRef>=_guard291*periodS&&!prop.returnToEarth){
   prop._lunarOrbitsCompleted+=1;counted=true;
   prop._lunarOrbitLastCountAt=sample.elapsed;}
  prop._lunarOrbitPrevVrM=sample.vrM;
@@ -2213,13 +2296,33 @@ function updateLunarOrbitCounter(prop,sample){
  prop._lunarOrbitLive=live;
  root.__universeLunarOrbitLive=live;
  return live;}
+/* root304 capture pricing decomposition. Capture is priced
+ * as the bound capture ELLIPSE the flown capture burn
+ * actually targets (aim perilune, apoapsis 28 Mm acceptance
+ * below), never as the final circular orbit. Pricing apo=
+ * peri=target made circ-50 capture alone ~843 m/s at the
+ * preset arrival energy (v-inf 0.87 km/s), predCaptureAvail
+ * -147 m/s, correction budget negative, so zero MCC flew
+ * and the ship missed by ~25,800 km (root303). Impulsive
+ * circ-50 capture+TEI is ~1,675 m/s (843+832 vis-viva) and
+ * the flown low-thrust spiral prices ~2,490 in the panel;
+ * both exceed the preset's 1,000 m/s total / 765 at arrival,
+ * so circular-50 round trip is honestly infeasible there —
+ * but capture into the ellipse (~260 m/s at aim perilune
+ * 650 km alt) + TEI (~249) is not. Circularisation is a
+ * separate surplus-only spend after capture, guarded by
+ * the TEI margin floor in the arrival branch; when the
+ * surplus runs out guidance accepts the best achievable
+ * orbit and says so (prop._lunarDegraded304), instead of
+ * refusing to target the Moon at all. Elliptical pricing
+ * (rp 3 Mm, apo 28 Mm) is bit-identical. */
 function captureDvEstMps(prop,m){
  if(!m||!m.vRelMoon||!(m.dist>0)||!Number.isFinite(norm(m.vRelMoon)))
   return Infinity;
  const muM=bodies.moon[1];
  const rp=prop&&prop.lunarOrbitAltKm>0?bodies.moon[0]+
-  lunarOrbitTargetKm(prop)*1000:3e6;
- const apoM=prop&&prop.lunarOrbitAltKm>0?rp:2.8e7;
+  lunarOrbitTargetKm(prop)*1000+600000:3e6;
+ const apoM=2.8e7;
  const epsM=norm(m.vRelMoon)*norm(m.vRelMoon)/2-muM/m.dist;
  const vPeri=Math.sqrt(Math.max(0,2*(epsM+muM/rp)));
  const vEll=Math.sqrt(muM*(2/rp-2/(rp+apoM)));
@@ -2382,7 +2485,11 @@ function predictEarthReturnInto(s,earth,moon,dv,opts,out,sharedPred){
    * -19 deg (proof). Coast steps are coarser (20/90/180 s,
    * RK4): gamma prediction unchanged to 1e-6 deg on the
    * round-trip proofs, search ~3x cheaper. */
-  const dt=r<3e7?20:stage==='burn'&&rM<2e7?10:rM<2e7?20:rM<8e7?90:180;
+  /* root303 planner-only coast sampling x2 (see predictMoon-
+   * ApproachInto); TEI burn-arc dt10 and entry-interface dt20
+   * keep flown sampling — gamma truth lives there. */
+  const _pf303=(prop&&prop._planner303)?2:1;
+  const dt=r<3e7?20:stage==='burn'&&rM<2e7?10:rM<2e7?20*_pf303:rM<8e7?90*_pf303:180*_pf303;
   thrustMag=0;
   /* moon229 priceBurn: pricing a needed correction must not
    * collapse when the tank cannot afford it (dry needed read
@@ -4120,8 +4227,18 @@ function upperStageTliCmd(s,earth,moon){
  if(prop.guidancePhase==='upper-stage-tli'){
   if(!(us.fuelKg>0.5)){ /* MVac cutoff: separate, guidance re-derives */
    separateUpperStage(s,'tli-cutoff');
-   prop.guidancePhase=null;prop._apsisDir=null;
+   prop._apsisDir=null;
    prop._phaseChecked=false;prop._alignChecked=false;
+   /* root291 direct departure: phase-gated ignition (below)
+    * already timed the Moon intercept, so Dragon continues
+    * prograde in 'final' on this same outbound leg instead of
+    * re-deriving 'phasing' and sampling Moon phase for weeks.
+    * Non-direct (inclined-plane) cutoff keeps the proven
+    * phasing/alignment chain bit-identical. */
+   if(prop._directTli){prop.guidancePhase='final';
+    prop._directFinal=true;prop._directFinalStartS=s.elapsed;
+    startBurn(prop,'_directFinal');}
+   else prop.guidancePhase=null;
    return _cmdZero();
   }
   prop._tliBurning=true;
@@ -4146,9 +4263,57 @@ function upperStageTliCmd(s,earth,moon){
  }else{prop._tliWaitWarning=null;us.waitWarning=null;us.tliWaitDaysEst=0;}
  const perigeeSide=e<0.1||dot(rVec,eVec)>0;
  const vr=dot(rVec,vVec)/r;
+ /* root291 root cause of the weeks-long Earth loop: S2
+  * ignition gated only on plane/node/perigee-side, never on
+  * Moon PHASE. It fired at the first node geometry whatever
+  * the Moon's angular position, dumped the ship into a
+  * ~123,000 km phasing ellipse (S2 dv 2,943 of the ~3,170
+  * direct need), and the Dragon-alone phasing/final chain
+  * then sampled Moon phase for ~27 d + 10 d of split perigee
+  * burns (root290 probe: capture d42). The 2D map drew the
+  * direct transfer; the flight never flew it. Direct
+  * architecture when the plane is already inside the final
+  * gate (<=2.9 deg, owner 1.1 / fixture 1.0): wait in parking
+  * (<1 orbit, ship laps the Moon lead every ~90 min) until
+  * the Moon lead angle equals pi - nMoon*tTransfer (Moon
+  * arrives at the apoapsis direction as the ship does), then
+  * S2 + continuous Dragon final burn on one outbound leg.
+  * Inclined planes keep the proven node ignition + phasing
+  * alignment (plane change is only cheap at phasing
+  * apoapsis); a direct leg that falls short of transfer
+  * energy by apoapsis falls back to that same phasing chain. */
+ const _moonDist291=norm(moonVec);
+ let _direct291=false,_lead291=null,_leadTarget291=null;
+ if(planeDeg<=2.9&&_moonDist291>0&&norm(h)>0){
+  const _sn291=unit(h),_rh291=unit(rVec),_mh291=unit(moonVec);
+  let _lead=Math.atan2(dot(cross(_rh291,_mh291),_sn291),
+   dot(_rh291,_mh291));if(_lead<0)_lead+=2*Math.PI;
+  const _a291=(Math.max(rPeri,bodies.earth[0]+100000)+
+   0.98*_moonDist291)/2;
+  const _tTr291=Math.PI*Math.sqrt(_a291*_a291*_a291/mu);
+  const _nMoon291=Math.sqrt((mu+bodies.moon[1])/
+   (_moonDist291*_moonDist291*_moonDist291));
+  _leadTarget291=Math.PI-_nMoon291*_tTr291+
+   (Number.isFinite(prop._directLeadBiasDeg)?
+    prop._directLeadBiasDeg*Math.PI/180:0);
+  _lead291=_lead;
+  const _prev291=prop._directPrevLeadRad;
+  _direct291=Math.abs(_lead-_leadTarget291)<0.02||
+   (Number.isFinite(_prev291)&&_prev291>_leadTarget291&&
+    _lead<=_leadTarget291&&_prev291-_lead<0.1);
+  prop._directPrevLeadRad=_lead;
+  prop._directLeadDeg=_lead*180/Math.PI;
+  prop._directLeadTargetDeg=_leadTarget291*180/Math.PI;
+  us.directLeadDeg=prop._directLeadDeg;
+  us.directLeadTargetDeg=prop._directLeadTargetDeg;
+ }
+ const _directWait291=planeDeg<=2.9&&!_direct291;
  if(planeDeg<=35&&nodeArc&&perigeeSide&&Math.abs(vr)<600&&
-    rPeri>bodies.earth[0]+100000&&us.fuelKg>0.5){
+    rPeri>bodies.earth[0]+100000&&us.fuelKg>0.5&&!_directWait291){
   prop.guidancePhase='upper-stage-tli';us.ignitionAtS=s.elapsed;
+  prop._directTli=_direct291;us.directTli=_direct291;
+  if(_direct291){us.ignitionLeadDeg=_lead291*180/Math.PI;
+   us.ignitionLeadTargetDeg=_leadTarget291*180/Math.PI;}
   /* moon229: keep _tliWaitWarning latched through phasing —
    * ignition at plane<=35 does not make capture proven. */
   us.ignitionPlaneDeg=planeDeg;prop._tliBurning=true;
@@ -4160,7 +4325,640 @@ function upperStageTliCmd(s,earth,moon){
   return parkingMaintenanceCmd(s,earth);
  return _cmdZero();
 }
+/* root278 ocean-targeted splash: guidance owns no DEM and no
+ * Earth orientation (points carry p/v/pole/omega only; the DEM
+ * and canonical orientation live app-side), so the surface
+ * classifier is injected. Contract: fn(ctx) with ctx=
+ * {direction:[x,y,z] inertial unit vector from Earth centre to
+ * the predicted splash point, elapsedS, splashElapsedS (state
+ * elapsed at predicted splash; the app orients Earth at
+ * epoch+splashElapsedS), arcS, sunDot, aheadDeg, marginDeg}
+ * returns {kind:'water'|'land'|'unknown',water,lat,lon} (the
+ * UniverseRealism.surfaceClass shape plus lat/lon) or null.
+ * Must be cheap and pure: it is called up to 3x per guidance
+ * step while waiting. No classifier / unknown / throw fails
+ * open to the root275 daylight-only wait, named in the wait
+ * state; it never blocks Return. */
+let _splashSurfaceClassifier278=null;
+function setSplashSurfaceClassifier278(fn){
+ _splashSurfaceClassifier278=typeof fn==='function'?fn:null;
+ return !!_splashSurfaceClassifier278;}
+function getSplashSurfaceClassifier278(){
+ return _splashSurfaceClassifier278;}
+/* Flown sep->splash arc calibration (headless, immediate sep,
+ * circular equatorial, fuel 2,562 kg): ahead angle and arc
+ * duration grow strongly with parking altitude — root275's
+ * fixed 160 deg was the 197 km point only (400 km flies
+ * 199.8 deg, 800 km 238.3 deg), which would feed an ocean
+ * classifier a point tens of degrees from the real splash.
+ * [semi-major axis km, ahead deg, arc s], linear between,
+ * clamped outside. Inclination adds ahead/arc empirically
+ * (28.5 deg: +2..+7 deg; 51.6 deg: +5..+22 deg over start
+ * phase, co-rotating atmosphere/J2): +0.22 deg and +4 s per
+ * degree of inclination, capped. Residual prediction error
+ * is degrees, not metres — the wait therefore also requires
+ * water 7 deg along-track either side of the predicted
+ * centre (coast margin), and the cap still fails open. */
+const _SPLASH_ARC278=[[6501,131.9,2354],[6568,161.8,2808],
+ [6671,185.0,3188],[6771,199.8,3448],[6921,216.5,3768],
+ [7071,230.2,4052],[7271,246.0,4406],[7471,260.2,4748]];
+function predictSplashArc278(aM,incDeg){
+ const aKm=Number.isFinite(aM)&&aM>0?aM/1000:6568;
+ const T=_SPLASH_ARC278;let aheadDeg,arcS;
+ if(aKm<=T[0][0]){aheadDeg=T[0][1];arcS=T[0][2];}
+ else if(aKm>=T[T.length-1][0]){
+  aheadDeg=T[T.length-1][1];arcS=T[T.length-1][2];}
+ else for(let i=1;i<T.length;i++)if(aKm<=T[i][0]){
+  const f=(aKm-T[i-1][0])/(T[i][0]-T[i-1][0]);
+  aheadDeg=T[i-1][1]+f*(T[i][1]-T[i-1][1]);
+  arcS=T[i-1][2]+f*(T[i][2]-T[i-1][2]);break;}
+ const inc=Number.isFinite(incDeg)?
+  Math.max(0,Math.min(90,incDeg)):0;
+ return{aheadDeg:aheadDeg+Math.min(14,0.22*inc),
+  arcS:arcS+Math.min(240,4*inc)};}
+function _classifySplash278(ctx){
+ if(!_splashSurfaceClassifier278)return null;
+ let out=null;
+ try{out=_splashSurfaceClassifier278(ctx);}catch(e){return null;}
+ if(!out||typeof out!=='object')return null;
+ const kind=out.kind==='water'||out.kind==='land'||
+  out.kind==='unknown'?out.kind:
+  out.water===true?'water':out.water===false?'land':'unknown';
+ return{kind,water:kind==='water',
+  lat:Number.isFinite(out.lat)?out.lat:null,
+  lon:Number.isFinite(out.lon)?out.lon:null};}
+
+/* root291 exact flight detail (root290 field list): guidance
+ * owns every priced/latched value; provider forwards
+ * prop._flight291 verbatim and recorder null-trims it.
+ * availDvMps is rocket-equation ALWAYS (was _retDiag-only, so
+ * phasing/transfer logs had no avail). Earth/Moon peri/apo are
+ * body-labelled and computed live here — _departureProgress
+ * froze plane/apo at capture through TEI/entry/splash, and
+ * mission periKm silently switched body at return. Priced
+ * diagnostics carry as-of stamps; stale ones are moved to
+ * *Stale* fields, never shown as live. Burn start/end are
+ * latched per phase segment (snapshot cadence skips burns). */
+function _elem291(rVec,vVec,mu,radM){
+ const r=norm(rVec),v=norm(vVec);if(!(r>0)||!(v>0))return null;
+ const h=cross(rVec,vVec),eVec=sub(mul(cross(vVec,h),1/mu),
+  mul(rVec,1/r)),e=norm(eVec),eps=v*v/2-mu/r;
+ const a=eps<0?-mu/(2*eps):Infinity;
+ const peri=eps<0?a*(1-e):norm(h)*norm(h)/(mu*(1+e));
+ const apo=eps<0?a*(1+e):Infinity;
+ return {altKm:(r-radM)/1000,periAltKm:(peri-radM)/1000,
+  apoAltKm:Number.isFinite(apo)?(apo-radM)/1000:null,
+  periodH:Number.isFinite(a)?2*Math.PI*Math.sqrt(a*a*a/mu)/3600:null,
+  speedKmh:v*3.6,
+  periSpeedKmh:peri>0&&Number.isFinite(a)?
+   Math.sqrt(Math.max(0,mu*(2/peri-1/a)))*3.6:null,
+  apoSpeedKmh:Number.isFinite(apo)&&apo>0?
+   Math.sqrt(Math.max(0,mu*(2/apo-1/a)))*3.6:null};}
+function _r291(x,d){return Number.isFinite(x)?
+ Math.round(x*Math.pow(10,d||0))/Math.pow(10,d||0):null;}
+function updateFlightDetail291(s,earth,moon,cmd){
+ const prop=s&&s.propulsion;if(!prop||!earth||!moon)return null;
+ const phase=prop.guidancePhase||null,el=s.elapsed;
+ const burning=!!(cmd&&norm(cmd)>0);
+ /* burn segment latch */
+ const us=prop.upperStage||null;
+ const usedDv=prop.usedDeltaVMps||0,usDv=us?us.usedDvMps||0:0;
+ const moonDistKm=_dist(s.p,moon.p)/1000;
+ let act=prop._burnActive291||null;
+ if(act&&( !burning||act.phase!==phase)){
+  prop._lastBurn291={startS:_r291(act.startS),endS:_r291(el),
+   phase:act.phase,dvMps:_r291((usedDv-act.startUsedDv)+
+    (usDv-act.startUsDv),1),
+   fuelStartKg:_r291(act.fuelStartKg),
+   fuelEndKg:_r291(prop.fuelKg),
+   usFuelStartKg:act.usFuelStartKg,usFuelEndKg:us?_r291(us.fuelKg):null,
+   moonDistKm:act.moonDistKm};
+  prop._burnCount291=(prop._burnCount291||0)+1;
+  prop._lastBurnEndS291=el;act=null;prop._burnActive291=null;}
+ if(burning&&!act){act={startS:el,phase,startUsedDv:usedDv,
+   startUsDv:usDv,fuelStartKg:prop.fuelKg,
+   usFuelStartKg:us?_r291(us.fuelKg):null,
+   moonDistKm:_r291(moonDistKm)};
+  prop._burnActive291=act;}
+ if(phase==='return-tei-armed'&&
+    prop._prevPhase291!=='return-tei-armed')
+  prop._teiArmedAt291=el;
+ prop._prevPhase291=phase;
+ const eEl=_elem291(sub(s.p,earth.p),
+  sub(s.v,earth.v||[0,0,0]),bodies.earth[1],bodies.earth[0]);
+ const mEl=_elem291(sub(s.p,moon.p),
+  sub(s.v,moon.v||[0,0,0]),bodies.moon[1],bodies.moon[0]);
+ const live=prop._lunarOrbitLive||null;
+ const price=prop._captureTeiPrice||null;
+ const rd=prop._retDiag||null;
+ const predMiss=Number.isFinite(prop._phaseAdjustMissKm)?
+  prop._phaseAdjustMissKm:(Number.isFinite(prop._finalMissKm)?
+  prop._finalMissKm:(Number.isFinite(prop._phaseMissKm)?
+  prop._phaseMissKm:null));
+ const predAsOf=Number.isFinite(prop._phaseAdjustAsOfS)?
+  prop._phaseAdjustAsOfS:(Number.isFinite(prop._finalMissAsOfS)?
+  prop._finalMissAsOfS:(Number.isFinite(prop._phaseMissAsOfS)?
+  prop._phaseMissAsOfS:null));
+ const predStale=predMiss!==null&&
+  !(phase==='phasing'||phase==='final'||phase==='departure');
+ const d={phase,elapsedS:_r291(el),fuelKg:_r291(prop.fuelKg),
+  usedDvMps:_r291(usedDv,1),
+  availDvMps:_r291(availDvMps(prop,prop.fuelKg),1),
+  planeDeg:_r291(prop._planeAngleDeg,2),planeAsOfPhase:phase,
+  moonDistKm:_r291(moonDistKm),earthAltKm:eEl?_r291(eEl.altKm):null,
+  burning,burnPhase:burning?phase:null,
+  lastBurnAgoS:burning?0:(Number.isFinite(prop._lastBurnEndS291)?
+   _r291(el-prop._lastBurnEndS291):null),
+  burnCount:prop._burnCount291||0,
+  activeBurn:act?{startS:_r291(act.startS),phase:act.phase,
+   moonDistKm:act.moonDistKm}:null,
+  lastBurn:prop._lastBurn291||null,
+  usAttached:us?!!us.attached:null,
+  usFuelKg:us?_r291(us.fuelKg):null,
+  usUsedDvMps:us?_r291(us.usedDvMps,1):null,
+  tliIgnitionPlaneDeg:us?_r291(us.ignitionPlaneDeg,2):null,
+  tliIgnitionLeadDeg:us?_r291(us.ignitionLeadDeg,1):null,
+  directTli:prop._directTli!=null?!!prop._directTli:null,
+  directLeadDeg:_r291(prop._directLeadDeg,1),
+  directLeadTargetDeg:_r291(prop._directLeadTargetDeg,1),
+  directFinal:prop._directFinal?true:null,
+  directFinalBurnedMps:_r291(prop._directFinalBurned,1),
+  directFinalFailedS:_r291(prop._directFinalFailedS),
+  tliWaitWarning:prop._tliWaitWarning||null,
+  parkingPeriAltKm:us?_r291(us.parkingPeriAltKm):null,
+  parkingApoAltKm:us?_r291(us.parkingApoAltKm):null,
+  earthPeriAltKm:eEl?_r291(eEl.periAltKm):null,
+  earthApoAltKm:eEl?_r291(eEl.apoAltKm):null,
+  earthPeriodH:eEl?_r291(eEl.periodH,2):null,
+  moonPeriAltKm:mEl?_r291(mEl.periAltKm):null,
+  moonApoAltKm:mEl?_r291(mEl.apoAltKm):null,
+  missionPeriBody:(moonDistKm<120000||phase==='lunar-orbit'||
+   phase==='arrival'||(phase&&phase.indexOf('return-')===0))?
+   'moon':'earth',
+  predMissKm:predStale?null:_r291(predMiss),
+  predMissStaleKm:predStale?_r291(predMiss):null,
+  predMissAsOfS:_r291(predAsOf),
+  predMissAsOfPhase:prop._phaseAdjustAsOfPhase||null,
+  predCaptureAvailMps:_r291(Number.isFinite(
+   prop._phaseAdjustCaptureAvailMps)?
+   prop._phaseAdjustCaptureAvailMps:prop._predCaptureAvailMps,1),
+  predPeriluneAltKm:predMiss!==null?
+   _r291(predMiss-bodies.moon[0]/1000):null,
+  phaseAdjustOrbits:prop._phaseAdjustOrbits!=null?
+   prop._phaseAdjustOrbits:null,
+  phasingSinceS:_r291(prop._phasingSince),
+  phasingWarning:prop._phasingWarning||null,
+  corrTotalDvMps:_r291(prop._corrTotalDv,1),
+  corrBaseMissKm:_r291(prop._corrBaseKm),
+  lastCorrDvMps:_r291(prop._lastCorrDvMps,1),
+  capturePeriAltKm:price?_r291(price.periAltKm):
+   (live?_r291(live.periAltKm):null),
+  captureApoAltKm:live?_r291(live.apoAltKm):null,
+  captureIncDeg:price?_r291(price.incDeg,2):
+   _r291(prop._retIncDeg,2),
+  captureDvMps:price?_r291(price.captureDvMps,1):null,
+  teiNeedMps:price?_r291(price.teiNeedMps,1):
+   (rd?_r291(rd.teiNeedMps,1):null),
+  teiMarginMps:price?_r291(price.marginMps,1):null,
+  lunarTarget:live?live.target:
+   (prop._lunarOrbitsTarget!=null?prop._lunarOrbitsTarget:null),
+  lunarCompleted:live?live.completed:
+   (prop._lunarOrbitsCompleted!=null?
+    prop._lunarOrbitsCompleted:null),
+  lunarRemaining:live?live.remaining:null,
+  lunarPeriodH:live&&live.periodS?_r291(live.periodS/3600,2):
+   (mEl?_r291(mEl.periodH,2):null),
+  lunarPeriAltKm:live?_r291(live.periAltKm):
+   (mEl?_r291(mEl.periAltKm):null),
+  lunarApoAltKm:live?_r291(live.apoAltKm):
+   (mEl?_r291(mEl.apoAltKm):null),
+  lunarAltKm:live?_r291(live.altKm):(mEl?_r291(mEl.altKm):null),
+  lunarSpeedKmh:live?_r291(live.speedKmh):
+   (mEl?_r291(mEl.speedKmh):null),
+  lunarPeriSpeedKmh:live?_r291(live.periSpeedKmh):
+   (mEl?_r291(mEl.periSpeedKmh):null),
+  lunarApoSpeedKmh:live?_r291(live.apoSpeedKmh):
+   (mEl?_r291(mEl.apoSpeedKmh):null),
+  lunarMaintBurnedMps:_r291(prop._lunarMaintBurned,1),
+  /* root304 self-debug: circular target vs best achievable */
+  lunarCircTargetKm:prop.lunarOrbitAltKm>0?
+   lunarOrbitTargetKm(prop):null,
+  lunarCircDegraded:prop._lunarDegraded304?true:null,
+  lunarCircPeriAltKm:prop._lunarDegraded304?
+   prop._lunarDegraded304.periAltKm:null,
+  lunarCircApoAltKm:prop._lunarDegraded304?
+   prop._lunarDegraded304.apoAltKm:null,
+  lunarCircMarginMps:_r291(prop._lunarCircMarginMps304,1),
+  lunarCircTeiNeedMps:_r291(prop._lunarCircTeiNeedMps304,1),
+  returnArmedBy:prop._lunarReturnArmedByAutopilot?'autopilot':
+   (lunarOrbitManual(prop)?'manual':
+   (prop.returnToEarth?'press':null)),
+  retWaitSinceS:_r291(Number.isFinite(prop._retFirstWait)?
+   prop._retFirstWait:prop._retWaitSince),
+  teiArmedS:_r291(prop._teiArmedAt291),
+  teiDvMps:_r291(prop._teiDv,1),
+  teiBurnedMps:_r291(prop._teiBurned,1),
+  retMaintBurnedMps:_r291((prop._retMaintBurned||0)+
+   (prop._retApoMaintBurned||0),1),
+  bestPerigeeKm:rd?_r291(rd.bestPerigeeKm):null,
+  reservePerigeeKm:rd?_r291(rd.reservePerigeeKm):null,
+  entryGammaDeg:_r291(prop._retBest?prop._retBest.gammaDeg:
+   (prop._teiPred?prop._teiPred.coastGamma:null),2),
+  corrBurnedMps:_r291(prop._retCorrBurned,1)};
+ prop._flight291=d;return d;}
+
+/* root291 mission planner: pre-launch/departure plan that
+ * MATCHES flown guidance because it flies it — a cloned state
+ * is integrated with the same UniversePhysics.step + this
+ * guidance (direct/phasing/final/transfer/capture/lunar-count/
+ * TEI/entry), never a parallel fake model. Moon comes from the
+ * caller's ephemeris callback when supplied (browser SPICE
+ * points / headless fixture), else the same Kepler moonPredictor
+ * the guidance searches use, labelled in the plan. Warnings
+ * only: feasible=false never blocks a launch (warn-and-allow,
+ * physics decides). Cost is a full mission integration; callers
+ * run it in a worker/idle slice, not per frame. */
+function planMoonMission291(input,opts){
+ opts=opts||{};
+ if(!input||!input.state||!input.earth||!input.moon)
+  return {ok:false,warnings:['planner needs state+earth+moon']};
+ const P=root.UniversePhysics;
+ if(!P||typeof P.step!=='function'||typeof P.start!=='function')
+  return {ok:false,warnings:['physics step unavailable']};
+ const src=input.state;
+ const s=P.start([src.p[0],src.p[1],src.p[2]],
+  [src.v[0],src.v[1],src.v[2]]);
+ s.elapsed=Number.isFinite(src.elapsed)?src.elapsed:0;
+ s.propulsion=JSON.parse(JSON.stringify(src.propulsion||{}));
+ const prop=s.propulsion,epochMs=input.epochMs||null;
+ /* root303: planner clone only — flown propulsion never
+  * carries this flag, so predictor sampling coarsening below
+  * cannot change flown guidance decisions. */
+ prop._planner303=1;
+ const moonAtFn=typeof input.moonAt==='function'?input.moonAt:null;
+ const pred=moonAtFn?null:moonPredictor(input.earth,input.moon);
+ const earth={id:'earth',p:input.earth.p.slice(),
+  v:(input.earth.v||[0,0,0]).slice(),mu:bodies.earth[1],
+  radius:bodies.earth[0],pole:input.earth.pole,
+  omega:input.earth.omega};
+ const moonAt=(t)=>{if(moonAtFn){const m=moonAtFn(t);
+   return {id:'moon',p:m.p,v:m.v,mu:bodies.moon[1],
+    radius:bodies.moon[0]};}
+  const st=pred.at(t);
+  return {id:'moon',p:[st.p[0]+earth.p[0],st.p[1]+earth.p[1],
+   st.p[2]+earth.p[2]],v:[st.v[0]+earth.v[0],st.v[1]+earth.v[1],
+   st.v[2]+earth.v[2]],mu:bodies.moon[1],radius:bodies.moon[0]};};
+ const horizonS=(opts.horizonDays||90)*86400;
+ /* root293 planner speed: the old blanket dt (10 s within
+  * 80 Mm of the Moon, 5 s within 30 Mm of Earth, 240 s coast)
+  * polled guidance ~600k times on a hold-class plan whose
+  * TEI window waited 20.7 d in return-wait — 179k planner
+  * steps / 67 s of an 86 s wall in that phase alone, while
+  * the elapsed-gated guidance searches were only ~13 s.
+  * Physics substep caps (phase-error, return 5 s, entry)
+  * meant a larger planner dt alone could not cut guidance
+  * calls. So: adaptive guidance-poll dt by dynamical
+  * timescale (1% of sqrt(r^3/mu) to the nearer body, so
+  * perilune/perigee/entry polls stay seconds-scale while
+  * lunar-apoapsis/far-coast polls reach 600 s), and between
+  * polls a pure-coast stretch is flown with P.coast (same
+  * Verlet integrator + phase-error substep cap, bodies
+  * advanced the same way) instead of re-polling guidance
+  * that can only return zero. A poll step runs first every
+  * iteration: if guidance starts a burn, no coast-skip that
+  * iteration and burn polls stay <=10 s. Known search
+  * timers cap the skip so searches fire at their cadence
+  * epoch. Warnings only, same guidance decisions. */
+ const maxCoastDt=opts.coastDtS||600;
+ let t=s.elapsed;const t0=t;
+ let lastPhase=null;const phases=[],burns=[],burnSeen={};
+ let minMoon=Infinity,minMoonT=null,capture=null,entry=null,
+  splash=null,tei=null,ignition=null,parkingWaitS=0;
+ const startFuel=prop.fuelKg,startUsFuel=prop.upperStage?
+  prop.upperStage.fuelKg:null;
+ let steps=0,polls=0,coastSkips=0,wallBudgetHit=false;
+ /* root303 profile: search fires per timer + polls per phase
+  * (load-independent cost measure; wall is device/load). */
+ const _fires303={},_phasePolls303={};
+ const wall0=Date.now();
+ const _searchTimers=[['_retCheckAt',7200],['_retFreeAt',21600],
+  ['_corrAt',10800],['_retCorrAt',10800]];
+ /* root294 planner closure speed: profiled root293-proof
+  * run2 class (hold/direct, capture ~d6, TEI window starved)
+  * and a headless starved-TEI geometry (capture d7.3, TEI
+  * d35, splash d86): guidance SEARCHES are ~79% of planner
+  * wall (_retCheckAt 48 fires, _corrAt 29, _retCorrAt 104,
+  * _retFreeAt 71), plain polling/coast the rest. Search
+  * count x predictor-candidate cost is guidance-internal;
+  * no planner poll law that preserves exact guidance
+  * decisions can cut it (root293 already removed polling
+  * waste). So the planner is anytime: exact flight-rate
+  * search sampling first, and only when wall time passes
+  * fractions of the caller's budget does it stretch the
+  * search cadences in its OWN cloned propulsion (x2 at
+  * 10% of budget, x4 at 25%, x8 at 45%) by pushing the
+  * timer fields guidance reads, trading search sampling
+  * for closure instead of returning an incomplete plan at
+  * the wall budget. Flown guidance is untouched; a plan
+  * that closes inside 10% of budget (plan-3 SPICE ~6 s,
+  * direct synth ~3-6 s headless vs 100 s worker budget)
+  * is bit-identical to root293. Coarsening is warned in
+  * the plan, never silent. No budget (opts.maxWallMs
+  * unset) = exact sampling always, as before. */
+ /* Field caps (root294 bisect): _corrAt stretches only
+  * x2 and only past 25% of budget — transfer correction
+  * sampling is capture-sensitive (x2 from day 1 shifted
+  * starved-geometry capture d7.30->7.07, peri 263->308
+  * km, the root293 cadence sensitivity again), but its
+  * full-grid searches are the dominant cost when the
+  * predicted miss sits outside the deadband (~410 ms vs
+  * ~100 ms in-deadband, B-plane-bad geometry class).
+  * _retCorrAt is NEVER stretched: x2+ return-correction
+  * sampling lost the marginal entry corridor entirely
+  * (no splash in horizon) while TEI day held, and its
+  * exact cost is bounded (~104 fires, ~2.9 s starved). _retCheckAt/_retFreeAt take full x2/4/8:
+  * TEI day moved 34.996->34.984 under x8. */
+ const _stretchCadence={_retCheckAt:10800,_retFreeAt:21600,
+  _corrAt:10800};
+ const _stretchCap={_retCheckAt:16,_retFreeAt:16,_corrAt:2};
+ const _stretchMinFrac={_corrAt:0.25};
+ const _stretchSeen={};
+ let searchStretch=1,searchStretchDay=null;
+ /*root302 deterministic stretch: wall-clock coarsening made the
+  * same epoch close on one device and not another (root301
+  * planner audit). Factor is now a pure function of sim time
+  * since capture and the caller's budget class: exact through
+  * capture and the first TEI window, then x2/x4/x8 in
+  * return-wait. Budget only aborts/reports incomplete; device
+  * speed never changes the trajectory flown up to abort.
+  * _corrAt never stretches (capture-sensitive, audit A). */
+ const _stretchFactor=()=>{
+  if(!(opts.maxWallMs>0)||!capture)return 1;
+  const ageD=(t-capture.atS)/86400,scale=opts.maxWallMs/1000;
+  /* root303 event-gated return-wait: x16 cap = 48 h cadence,
+   * about one TEI search per capture-orbit perilune passage
+   * instead of every 3 h inbound; _corrAt/_retCorrAt never
+   * stretched (bisect-proven, root294/302). */
+  return ageD>scale*0.32?16:ageD>scale*0.16?8:
+   ageD>scale*0.08?4:ageD>scale*0.05?2:1;};
+ while(t-t0<horizonS&&!splash&&steps<(opts.maxSteps||400000)){
+  if(opts.maxWallMs>0&&Date.now()-wall0>opts.maxWallMs){
+   wallBudgetHit=true;break;}
+  const moon=moonAt(t);
+  const md=_dist(s.p,moon.p),rE=_dist(s.p,earth.p),
+   eAlt=rE-bodies.earth[0];
+  if(md<minMoon){minMoon=md;minMoonT=t;}
+  const ph0=prop.guidancePhase;
+  const burning=prop.actualThrustN>0||!!prop._tliBurning;
+  const tau=Math.min(Math.sqrt(rE*rE*rE/bodies.earth[1]),
+   Math.sqrt(md*md*md/bodies.moon[1]));
+  let dt;
+  if(!capture){
+   /* Pre-capture cadence is guidance-sensitive (root293
+    * bisect: final-burn poll 10 s vs 5 s flipped the
+    * synthetic direct geometry capture day 4.64 -> 6.40
+    * via correction-search thresholds; transfer/arrival
+    * poll 240 s flipped SPICE capture inc 2.2 -> 21 deg).
+    * Keep the proven root291 dt law until capture; the
+    * waste was post-capture (return-wait/lunar/return
+    * coast polling), which is where adaptive dt applies. */
+   dt=md<8e7?10:rE<3e7?5:240;
+   if(eAlt<300000&&ph0==='earth-entry')dt=0.5;
+   if(eAlt<20000)dt=0.5;
+  }
+  else if(eAlt<20000||(eAlt<300000&&ph0==='earth-entry'))dt=0.5;
+  else if(burning)dt=Math.max(2,Math.min(10,0.01*tau));
+  else{
+   /* root294: once search sampling is coarsened x4+ to
+    * close inside budget, plain polls coarsen with it
+    * (3% of tau, cap 1800 s); perilune/interface/search-
+    * epoch caps below and the poll-first burn check still
+    * bound every skip. Exact plans keep the root293 law. */
+   const _coarse=searchStretch>=4&&
+    (ph0==='return-wait'||ph0==='lunar-orbit');
+   dt=Math.max(5,Math.min(_coarse?1800:maxCoastDt,
+    (_coarse?0.03:0.01)*tau));
+   if(ph0==='upper-stage-tli-wait'||ph0==='parking')
+    dt=Math.min(dt,20); /* ignition lead window */
+   else if(ph0==='return-tei-armed')dt=Math.min(dt,120);
+   else if(ph0==='arrival'||ph0==='transfer')dt=Math.min(dt,60);
+   else if(ph0==='lunar-circularise')dt=Math.min(dt,60);
+   else if(ph0==='lunar-orbit')dt=Math.min(dt,120);
+   /* inbound interface/perilune approach: poll before the
+    * crossing, never coast-skip through it */
+   const vrE=((s.p[0]-earth.p[0])*(s.v[0]-earth.v[0])+
+    (s.p[1]-earth.p[1])*(s.v[1]-earth.v[1])+
+    (s.p[2]-earth.p[2])*(s.v[2]-earth.v[2]))/Math.max(1,rE);
+   if(vrE<0&&eAlt<3e6)
+    dt=Math.min(dt,Math.max(0.5,eAlt/(4*-vrE)));
+   const vrM=((s.p[0]-moon.p[0])*(s.v[0]-moon.v[0])+
+    (s.p[1]-moon.p[1])*(s.v[1]-moon.v[1])+
+    (s.p[2]-moon.p[2])*(s.v[2]-moon.v[2]))/Math.max(1,md);
+   if(vrM<0&&md<3e6)
+    dt=Math.min(dt,Math.max(2,(md-bodies.moon[0])/(4*-vrM)));
+   for(const [field,cadence] of _searchTimers){
+    const last=prop[field];
+    if(Number.isFinite(last)){
+     const due=last+cadence-t;
+     if(due>0&&due<dt)dt=Math.max(10,due);}}
+  }
+  if(ph0==='upper-stage-tli-wait'||ph0==='parking')
+   parkingWaitS+=dt;
+  if(capture&&dt>20&&typeof P.coast==='function'){
+   /* guidance poll first (10 s): searches/burn starts/arm
+    * decisions happen at this epoch; coast-skip only the
+    * remainder guidance just priced as zero-thrust */
+   P.step(s,10,{p:moon.p,v:moon.v},[earth,moon],G0,30000);
+   polls++;
+   if(!(prop.actualThrustN>0||prop._tliBurning)&&
+      prop.guidancePhase!=='earth-entry'){
+    const moon2=moonAt(t+10);
+    P.coast(s,dt-10,[earth,moon2]);coastSkips++;
+   }else{
+    const moon2=moonAt(t+10);
+    P.step(s,dt-10,{p:moon2.p,v:moon2.v},[earth,moon2],
+     G0,30000);polls++;
+   }
+  }else{
+   P.step(s,dt,{p:moon.p,v:moon.v},[earth,moon],G0,30000);
+   polls++;
+  }
+  t+=dt;steps++;
+  /* root294 anytime stretch: a search timer that guidance
+   * just rewrote to a finite epoch is a search that just
+   * fired (or deferred); push its next fire out by
+   * cadence*(factor-1) in the planner's clone only. */
+  {const _rc=prop._retCorrAt;
+   if(Number.isFinite(_rc)&&_rc!==_stretchSeen._retCorrAt&&
+      _stretchSeen._retCorrAt!==undefined)
+    _fires303._retCorrAt=(_fires303._retCorrAt||0)+1;
+   _stretchSeen._retCorrAt=_rc;
+   const _f=_stretchFactor();
+   for(const _field in _stretchCadence){
+    const _v=prop[_field];
+    if(Number.isFinite(_v)&&_v!==_stretchSeen[_field]&&
+       _stretchSeen[_field]!==undefined)
+     _fires303[_field]=(_fires303[_field]||0)+1;
+    const _ff=Math.min(_f,_stretchCap[_field]);
+    if(_ff>1&&_field!=='_corrAt'&&Number.isFinite(_v)&&
+       _v!==_stretchSeen[_field]){ /*root302 corr never coarsened*/
+     prop[_field]=_v+_stretchCadence[_field]*(_ff-1);
+     if(_ff>searchStretch){searchStretch=_ff;
+      if(searchStretchDay===null)
+       searchStretchDay=_r291((t-t0)/86400,2);}}
+    _stretchSeen[_field]=prop[_field];}}
+  const ph=prop.guidancePhase,d=prop._flight291||{};
+  _phasePolls303[ph||'none']=(_phasePolls303[ph||'none']||0)+1;
+  if(ph!==lastPhase){
+   phases.push({phase:ph,day:_r291((t-t0)/86400,3),
+    fuelKg:_r291(prop.fuelKg),usedDvMps:_r291(prop.usedDeltaVMps,1),
+    availDvMps:d.availDvMps!=null?d.availDvMps:null,
+    planeDeg:d.planeDeg!=null?d.planeDeg:null,
+    moonDistKm:_r291(md/1000),earthApoAltKm:d.earthApoAltKm,
+    predMissKm:d.predMissKm,predMissAsOfS:d.predMissAsOfS,
+    predCaptureAvailMps:d.predCaptureAvailMps});
+   if(ph==='upper-stage-tli'&&!ignition)ignition={atS:t,
+    parkingPeriodH:d.earthPeriodH,
+    parkingPeriAltKm:d.parkingPeriAltKm,parkingApoAltKm:d.parkingApoAltKm,
+    planeDeg:d.planeDeg,leadDeg:d.directLeadDeg,
+    leadTargetDeg:d.directLeadTargetDeg,directTli:d.directTli};
+   if(ph==='lunar-orbit'&&!capture)capture={atS:t,
+    day:_r291((t-t0)/86400,3),periAltKm:d.lunarPeriAltKm,
+    apoAltKm:d.lunarApoAltKm,periodH:d.lunarPeriodH,
+    periSpeedKmh:d.lunarPeriSpeedKmh,
+    apoSpeedKmh:d.lunarApoSpeedKmh,fuelKg:_r291(prop.fuelKg),
+    availDvMps:d.availDvMps,teiNeedMps:d.teiNeedMps,
+    teiMarginMps:d.teiMarginMps,captureIncDeg:d.captureIncDeg};
+   if(ph==='return-tei'&&!tei)tei={atS:t,
+    day:_r291((t-t0)/86400,3),dvMps:d.teiDvMps,
+    armedS:d.teiArmedS};
+   lastPhase=ph;}
+  const lb=d.lastBurn;
+  if(lb&&lb.startS!=null&&!burnSeen[lb.startS+':'+lb.phase]){
+   burnSeen[lb.startS+':'+lb.phase]=1;burns.push(lb);}
+  if(!entry&&capture&&eAlt<130000&&ph==='earth-entry')
+   entry={atS:t,day:_r291((t-t0)/86400,3),
+    speedMps:_r291(norm(sub(s.v,earth.v)))};
+  const rv=s.returnVehicle;
+  if(rv&&rv.surfaceContact)splash={atS:t,
+   day:_r291((t-t0)/86400,3),speedMps:_r291(rv.contactSpeedMps,1),
+   fuelKg:_r291(prop.fuelKg),usedDvMps:_r291(prop.usedDeltaVMps,1),
+   shieldPct:_r291(rv.shieldRemaining*100),failure:rv.failure||null};
+ }
+ const d=prop._flight291||{};
+ const warnings=[];
+ if(prop._tliWaitWarning)warnings.push(prop._tliWaitWarning);
+ if(d.phasingWarning)warnings.push(d.phasingWarning);
+ const phasing=phases.find(x=>x.phase==='phasing');
+ const final=phases.find(x=>x.phase==='final');
+ if(phasing&&final&&final.day-phasing.day>7)
+  warnings.push('phasing '+(final.day-phasing.day).toFixed(1)+
+   ' d before final burn (plane/lead geometry; direct '+
+   'departure needs plane <=2.9 deg)');
+ if(d.directFinalFailedS!=null)
+  warnings.push('direct final burn fell short of transfer '+
+   'energy; plan fell back to phasing');
+ if(capture&&capture.teiMarginMps!=null&&capture.teiMarginMps<0)
+  warnings.push('capture TEI margin '+capture.teiMarginMps+
+   ' m/s (return may not close; physics decides)');
+ /* root304: honest degraded-circular warning, never blocks */
+ if(prop._lunarDegraded304)warnings.push(
+  'circular lunar orbit '+prop._lunarDegraded304.targetKm+
+  ' km round trip infeasible on remaining delta-v — best '+
+  'achievable orbit accepted (peri '+
+  prop._lunarDegraded304.periAltKm+'/apo '+
+  prop._lunarDegraded304.apoAltKm+' km, TEI need '+
+  prop._lunarDegraded304.teiNeedMps+' m/s, margin '+
+  prop._lunarDegraded304.marginMps+
+  ' m/s preserved'+(prop._lunarDegraded304.shaped304?
+   '; periapsis shaped at apoapsis to <=300 km, Earth '+
+   'perturbation swings actual perilune lower, '+
+   'maintenance floor 250 km osculating, lunar terrain '+
+   'rises ~10.8 km':'')+
+  '); warn-and-allow, physics decides');
+ if(!capture&&!wallBudgetHit)warnings.push(
+  'no lunar capture within '+(opts.horizonDays||90)+' d horizon');
+ if(capture&&!tei&&!wallBudgetHit)warnings.push(
+  'no TEI window within horizon '+
+  '(lunar orbit count / geometry pushes return out)');
+ if(splash&&splash.fuelKg<100)
+  warnings.push('splash fuel margin thin: '+splash.fuelKg+' kg');
+ if(splash&&splash.failure)
+  warnings.push('planned splash failure: '+splash.failure);
+ if(searchStretch>1)warnings.push('planner search sampling '+
+  'coarsened x'+searchStretch+' from day '+searchStretchDay+
+  ' to close within wall budget — capture/TEI/splash are '+
+  'estimates at reduced search cadence, warnings only');
+ warnings.push('planner predictor coast sampling x2 '+
+  '(planner clone only; flown guidance sampling unchanged) — '+
+  'capture/TEI/splash are estimates, warnings only');
+ if(wallBudgetHit)warnings.push('planner wall budget '+
+  Math.round(opts.maxWallMs/1000)+' s reached at day '+
+  ((t-t0)/86400).toFixed(1)+' — plan incomplete, warnings '+
+  'only (geometry/search cost, choice unaffected)');
+ const epoch=(atS)=>epochMs!=null&&atS!=null?
+  new Date(epochMs+(atS-t0)*1000).toISOString():null;
+ return {ok:true,moonModel:moonAtFn?(input.moonModelLabel||
+   'ephemeris-callback'):
+   'kepler-predictor (same as guidance search)',
+  wallMs:Date.now()-wall0,steps,polls,coastSkips,
+  profile303:{searchFires:_fires303,phasePolls:_phasePolls303},
+  wallBudgetHit,searchStretch,searchStretchDay,
+  parking:{waitS:_r291(parkingWaitS),
+   orbits:ignition&&ignition.parkingPeriodH?_r291(parkingWaitS/3600/ignition.parkingPeriodH,2):null,
+   periodH:ignition?ignition.parkingPeriodH:null,
+   periAltKm:ignition?ignition.parkingPeriAltKm:d.parkingPeriAltKm,
+   apoAltKm:ignition?ignition.parkingApoAltKm:d.parkingApoAltKm},
+  tli:ignition?{atS:_r291(ignition.atS),epoch:epoch(ignition.atS),
+   planeDeg:ignition.planeDeg,leadDeg:ignition.leadDeg,
+   leadTargetDeg:ignition.leadTargetDeg,
+   directTli:ignition.directTli,
+   usFuelStartKg:startUsFuel,usUsedDvMps:d.usUsedDvMps}:null,
+  transfer:{daysToCapture:capture&&ignition?
+    _r291((capture.atS-ignition.atS)/86400,2):null,
+   predMissKm:d.predMissStaleKm!=null?d.predMissStaleKm:
+    (d.predMissKm!=null?d.predMissKm:d.corrBaseMissKm),
+   predMissAsOfS:d.predMissAsOfS,
+   predPeriluneAltKm:d.predPeriluneAltKm!=null?d.predPeriluneAltKm:
+    (d.corrBaseMissKm!=null?_r291(d.corrBaseMissKm-bodies.moon[0]/1000):null),
+   minMoonDistKm:_r291(minMoon/1000),
+   minMoonDay:_r291((minMoonT-t0)/86400,2),
+   corrTotalDvMps:d.corrTotalDvMps},
+  capture,lunarCircular:{targetKm:prop.lunarOrbitAltKm>0?
+   lunarOrbitTargetKm(prop):null,
+   achieved:!!prop._lunarOrbitAchieved,
+   degraded:prop._lunarDegraded304||null},
+  lunarOrbits:{chosen:d.lunarTarget,
+   completed:d.lunarCompleted,remaining:d.lunarRemaining,
+   periodH:d.lunarPeriodH,returnArmedBy:d.returnArmedBy},
+  tei:tei?{...tei,epoch:epoch(tei.atS)}:null,
+  entry,splash:splash?{...splash,epoch:epoch(splash.atS)}:null,
+  margins:{startFuelKg:_r291(startFuel),
+   splashFuelKg:splash?splash.fuelKg:null,
+   totalUsedDvMps:_r291(prop.usedDeltaVMps,1),
+   availAtCaptureMps:capture?capture.availDvMps:null,
+   teiMarginAtCaptureMps:capture?capture.teiMarginMps:null},
+  phases,burns:burns.filter(b=>b.dvMps>=2),
+  maintBurnSegments:burns.filter(b=>b.dvMps<2).length,
+  maintBurnedMps:_r291(burns.filter(b=>b.dvMps<2)
+   .reduce((a,b)=>a+(b.dvMps||0),0),1),warnings,
+  /* root302 verdict semantics: a wall-budget-truncated plan is
+   * INCOMPLETE (closure unproven), never proven does-not-close —
+   * root301 planner hit budget at day 48.3 and the panel said
+   * does NOT close for a window that flew closed to splash. */
+  verdict:(capture&&tei&&splash&&!splash.failure)?'closes':
+   wallBudgetHit?'incomplete-budget':'does-not-close',
+  feasible:!!(capture&&tei&&splash&&!splash.failure)};}
 function finitePropulsionCmd(s,target,points){
+ const cmd=_finitePropulsionCmdInner291(s,target,points);
+ try{let earth=null,moon=null;
+  for(const b of points||[]){
+   if(!earth&&b.id==='earth')earth=b;
+   else if(!moon&&b.id==='moon')moon=b;}
+  if(earth&&moon)updateFlightDetail291(s,earth,moon,cmd);
+ }catch(e){/* detail never breaks guidance */}
+ return cmd;}
+function _finitePropulsionCmdInner291(s,target,points){
  const prop=s.propulsion;if(!prop)return null;
  /* Fuel-exhausted return phases still need guidance calls
   * to transition tei/correction -> coast -> earth-entry;
@@ -4376,27 +5174,37 @@ function finitePropulsionCmd(s,target,points){
      'Return deorbit needs ~'+Math.round(_need)+' m/s at apoapsis, available '+
      Math.round(_avail)+' m/s — burning what is aboard; physics decides.':null;}
    if(vr<200){
-    /* root275 daylight splash: a planned Crew Dragon splashdown
-     * is targeted in daylight (real recovery practice). From a
-     * stable near-circular Earth parking orbit the flown
-     * sep->drift->burn->entry->splash arc lands ~160 deg of
-     * orbital angle ahead of the separation point (calibrated
-     * headless, root275 calibrate.mjs: splash sun-dot -0.94
-     * from a sunward sep point, +0.97 from anti-sunward), so an
-     * immediate Return from the day side splashes at night —
-     * owner/root274 night-black splash, canopy and ocean
-     * invisible. Wait in orbit, trunk still attached, until the
-     * predicted splash point is sunlit (sun-dot >0.25, Sun
-     * >14 deg up), capped at 6000 sim-s (about one orbit) and
-     * only from a stable orbit that can safely wait: decaying,
-     * eccentric, kit, non-Dragon, or no-sun-data returns burn
-     * now, physics decides. Return stays commanded and the
-     * phase stays return-deorbit (fast warp honoured); the wait
-     * is named in the HUD label/warning, never a silent freeze. */
+    /* root275 daylight splash + root278 ocean target: a
+     * planned Crew Dragon splashdown is targeted in daylight
+     * ocean (real recovery practice). From a stable
+     * near-circular Earth parking orbit the flown
+     * sep->drift->burn->entry->splash arc lands ahead of the
+     * separation point by the calibrated angle for the orbit
+     * size/inclination (predictSplashArc278; 161.8 deg at
+     * 197 km), so an immediate Return can splash at night
+     * (owner/root274 night-black splash) or on land
+     * (root277: daylight contact lat 27.477 lon -113.310,
+     * Baja land, floating=false). Wait in orbit, trunk still
+     * attached, until the predicted splash point is BOTH
+     * sunlit (sun-dot >0.25, Sun >14 deg up) AND ocean by
+     * the injected DEM surface classifier (centre and
+     * +/-7 deg along-track coast margin), capped at 6000
+     * sim-s (about one orbit). Fail-open, warn-never-block:
+     * decaying (peri<=120 km), eccentric (apo-peri>=150 km;
+     * prediction is calibrated near-circular only — at
+     * 197x397 km the flown ahead angle swings 146..220 deg
+     * with sep phase), high apoapsis, kit, non-Dragon,
+     * no-sun-data, no/unknown/throwing classifier (daylight
+     * only then, ocean named unverified), or cap reached
+     * all burn now and physics decides. Return stays
+     * commanded, phase stays return-deorbit (fast warp
+     * honoured); the wait and its reason are named in the
+     * HUD warning and _daylightWait275, never a silent
+     * freeze, no teleport/premade outcome. */
     if(s.returnVehicle&&prop.spacecraft==='crew-dragon'&&
        !s.returnVehicle.trunkJettisoned&&!s.returnVehicle.kitAttached&&
        periAlt>120000&&(rApo-bodies.earth[0])<1200000&&
-       (rApo-rPeri)<400000){
+       (rApo-rPeri)<150000){
      const _sun275=Array.isArray(points)?
       points.find(b=>b?.id==='sun'&&b.p):null;
      if(_sun275&&earth){
@@ -4408,26 +5216,77 @@ function finitePropulsionCmd(s,target,points){
        _hz=rVec[0]*vVec[1]-rVec[1]*vVec[0];
       const _hl=Math.hypot(_hx,_hy,_hz)||1;
       const _ux=rVec[0]/r,_uy=rVec[1]/r,_uz=rVec[2]/r;
-      const _th=2.79,_c=Math.cos(_th),_sn=Math.sin(_th);
-      /* Rodrigues: splash up = rHat rotated 160 deg about hHat */
+      /* Rodrigues basis: splash up = rHat rotated aheadDeg
+       * about hHat; _c* is hHat x rHat. */
       const _cx=(_hy*_uz-_hz*_uy)/_hl,_cy=(_hz*_ux-_hx*_uz)/_hl,
        _cz=(_hx*_uy-_hy*_ux)/_hl;
-      const _px=_ux*_c+_cx*_sn,_py=_uy*_c+_cy*_sn,_pz=_uz*_c+_cz*_sn;
-      const _pred=(_px*_sd[0]+_py*_sd[1]+_pz*_sd[2])/_sl;
+      const _pole=earth.pole&&Math.hypot(earth.pole[0],
+       earth.pole[1],earth.pole[2])>0.5?earth.pole:null;
+      const _incDeg=_pole?Math.acos(Math.max(-1,Math.min(1,
+       (_hx*_pole[0]+_hy*_pole[1]+_hz*_pole[2])/
+       (_hl*Math.hypot(_pole[0],_pole[1],_pole[2])))))*180/Math.PI
+       :0;
+      const _arc278=predictSplashArc278(a,_incDeg);
+      const _dirAt=deg=>{const t=deg*Math.PI/180,c=Math.cos(t),
+       sn=Math.sin(t);return[_ux*c+_cx*sn,_uy*c+_cy*sn,
+       _uz*c+_cz*sn];};
+      const _pDir=_dirAt(_arc278.aheadDeg);
+      const _pred=(_pDir[0]*_sd[0]+_pDir[1]*_sd[1]+
+       _pDir[2]*_sd[2])/_sl;
+      const _n278=a>0?Math.sqrt(mu/(a*a*a)):0.0012;
+      const _classifyAt=marginDeg=>_classifySplash278({
+       direction:_dirAt(_arc278.aheadDeg+marginDeg),
+       elapsedS:s.elapsed||0,
+       splashElapsedS:(s.elapsed||0)+_arc278.arcS+
+        marginDeg*Math.PI/180/_n278,
+       arcS:_arc278.arcS,sunDot:_pred,
+       aheadDeg:_arc278.aheadDeg,marginDeg});
+      const _surf=_classifyAt(0);
+      const _marginLand=_surf?.kind==='water'&&
+       [_classifyAt(-7),_classifyAt(7)]
+        .some(q=>q?.kind==='land');
+      const _oceanTargeted=!!_surf&&_surf.kind!=='unknown';
+      const _night=_pred<0.25;
+      const _land=_surf?.kind==='land'||_marginLand;
       const _wait=prop._daylightWait275;
-      const _since=_wait?.waiting?_wait.since:(s.elapsed||0);
-      const _waited=(s.elapsed||0)-_since;
-      if(_pred<0.25&&_waited<6000){
-       prop._daylightWait275={waiting:true,since:_since,
-        predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
-       prop._returnWarning='waiting for daylight splash window '+
+      const _since=_wait?.waiting&&_wait.since<=(s.elapsed||0)?
+       _wait.since:(s.elapsed||0);
+      const _waited=Math.max(0,(s.elapsed||0)-_since);
+      const _reason=_night&&_land?'night+land':
+       _night?'night':_surf?.kind==='land'?'land':
+       _marginLand?'coast-margin':null;
+      const _state278={since:_since,
+       predictedSunDot:+_pred.toFixed(3),
+       waitedS:Math.round(_waited),
+       predictedSurfaceKind:_surf?_surf.kind:null,
+       predictedLat:_surf?_surf.lat:null,
+       predictedLon:_surf?_surf.lon:null,
+       oceanTargeted:_oceanTargeted,marginLand:!!_marginLand,
+       aheadDeg:+_arc278.aheadDeg.toFixed(1),
+       arcS:Math.round(_arc278.arcS),reason:_reason};
+      if(_reason&&_waited<6000){
+       prop._daylightWait275={waiting:true,..._state278};
+       prop._returnWarning='waiting for daylight '+
+        (_oceanTargeted?'ocean ':'')+'splash window '+
         '(predicted splash Sun '+
-        Math.round(Math.asin(Math.max(-1,Math.min(1,_pred)))*180/Math.PI)+
-        ' deg, trunk attached, deorbit when sunlit)';
+        Math.round(Math.asin(Math.max(-1,Math.min(1,_pred)))*
+         180/Math.PI)+' deg'+
+        (_surf&&_surf.lat!==null?', surface '+_surf.kind+
+         ' at '+_surf.lat.toFixed(1)+', '+_surf.lon.toFixed(1):
+         _oceanTargeted?', surface '+_surf.kind:
+         ', ocean unverified: no surface classifier')+
+        (_marginLand?', coast within 7 deg':'')+
+        ', trunk attached, deorbit when daylight'+
+        (_oceanTargeted?' ocean':'')+')';
        return _cmdZero();
       }
-      prop._daylightWait275={waiting:false,since:_since,
-       predictedSunDot:+_pred.toFixed(3),waitedS:Math.round(_waited)};
+      prop._daylightWait275={waiting:false,..._state278,
+       releasedReason:_reason?'cap':
+        _oceanTargeted?'daylight-ocean':'daylight-only'};
+      if(_reason)prop._returnWarning=
+       'daylight ocean splash window cap (6000 s) reached — '+
+       'deorbiting anyway; predicted splash '+_reason+
+       ', physics decides.';
      }
     }
     /* root261 real sequence: claw/trunk separation first, short
@@ -4488,7 +5347,12 @@ function finitePropulsionCmd(s,target,points){
      * beyond the cap, physics decides. */
     const periM=aM*(1-eM);
     if(prop.guidancePhase==='return-wait'&&
-       periM<bodies.moon[0]+1.2e6&&rM>0.92*apoM&&
+       periM<bodies.moon[0]+(lunarShape304(prop)?
+        LUNAR_SHAPE_PERI_FLOOR304_M:1.2e6)&&rM>0.92*apoM&&
+       /* root304 A2: shaped orbit is maintained at its
+        * 250 km floor, not raised back to the elliptical
+        * 1,200 km ceiling (that undid the shaping and
+        * spent up to 70 m/s of TEI reserve) */
        cosNuM<-Math.cos(0.5)&&prop.fuelKg>250){
      if(prop._retMaintBurned===undefined){
       startBurn(prop,'_retMaint');}
@@ -5010,8 +5874,10 @@ function finitePropulsionCmd(s,target,points){
    if(rv&&rv.phase==='capsule'&&!rv.bankManual){ /* batch90 manual bank latched, guidance must not overwrite */
     const gammaDeg=Math.asin(Math.max(-1,Math.min(1,vr/Math.max(1,v))))*180/Math.PI;
     const altM=r-bodies.earth[0];
-    if(rv.entryBankDeg===undefined&&v>9000&&altM<122000)
+    if(rv.entryBankDeg===undefined&&v>9000&&altM<122000){
      rv.entryBankDeg=Math.max(0,Math.min(105,65+(gammaDeg+6.3)*65));
+     rv.entryGammaDeg302=Math.round(gammaDeg*100)/100; /*root302 peakG corridor truth*/
+     rv.entryAltM302=Math.round(altM);rv.entrySpeedMps302=Math.round(v);}
     if(v<3500)rv.bankCommandRad=0;
     else{
      let bankDeg=rv.entryBankDeg===undefined?(v>9000?65:30):rv.entryBankDeg; /* deep-local-137 LEO bank class, not lunar default */
@@ -5437,6 +6303,7 @@ function finitePropulsionCmd(s,target,points){
     const pred=predictMoonApproachInto(s,earth,moon,true,0,
      {horizonS:24*86400},_moonBestBase,_moonPred);
     prop._phaseMissKm=pred.dist/1000;
+    prop._phaseMissAsOfS=s.elapsed; /* root291 stamp */
     const periAngle=(pred.err&&pred.moonDir&&pred.dist>0)?
      Math.acos(Math.max(-1,Math.min(1,
       -_dotUnit(pred.err,pred.moonDir)))):0;
@@ -5531,6 +6398,11 @@ function finitePropulsionCmd(s,target,points){
      prop._phaseAdjustMissKm=bestDist/1000;
      prop._phaseAdjustTotalKg=bestTotalKg;
      prop._phaseAdjustCaptureAvailMps=bestCaptureAvail; /* moon217 */
+     /* root291: stamp priced diagnostics with as-of phase/
+      * elapsed; they freeze at final arming and must never
+      * read as live miss beside a real perilune. */
+     prop._phaseAdjustAsOfS=s.elapsed;
+     prop._phaseAdjustAsOfPhase=prop.guidancePhase;
      /* Gate: only fly adjust that actually closes intercept,
       * priced against the capture+TEI reserve it must leave
       * (~2,100 kg: capture, TEI, correction at this mass),
@@ -5602,6 +6474,7 @@ function finitePropulsionCmd(s,target,points){
    const _finalPred=predictMoonApproachInto(s,earth,moon,true,0,
     {horizonS:24*86400},_moonBestBase,moonPredictor(earth,moon));
    prop._finalMissKm=_finalPred.dist/1000;
+   prop._finalMissAsOfS=s.elapsed; /* root291 stamp */
    /* moon217 margin re-verify: a window whose priced capture
     * avail is under the floor is aborted before the next
     * perigee burn, same as a missed intercept — committing to
@@ -5634,8 +6507,23 @@ function finitePropulsionCmd(s,target,points){
    * corrections aim the perilune; missed-intercept rephase
    * still protects a leg that does not meet the Moon. */
   if(eps>=epsTarget||(captureMarginFloorApplies(prop)&&
-      eps<0&&rApo>=0.9*moonDist&&vr>0&&shipMoonDist<1.8e8))
-   prop.guidancePhase='transfer';
+      eps<0&&rApo>=0.9*moonDist&&vr>0&&shipMoonDist<1.8e8)){
+   prop.guidancePhase='transfer';prop._directFinal=false;}
+  else if(prop._directFinal){
+   /* root291: 1.6 kN Dragon cannot add the ~210 m/s S2
+    * shortfall inside one perigee arc (arc cap ~85 m/s/pass,
+    * passes days apart as period grows — that split IS the
+    * weeks loop). Burn continuously prograde outbound;
+    * Oberth loss vs perigee-only is priced by physics and
+    * the transfer correction search aims the perilune.
+    * Caps: 450 m/s or apoapsis passage short of energy ->
+    * fall back to proven phasing, never strand the ship. */
+   if(vr>0&&r<1.8e8&&trackBurn(prop,'_directFinal')<450)
+    return _cmdUnitScaled(vVec,1e6);
+   prop._directFinal=false;prop._directFinalFailedS=s.elapsed;
+   prop.guidancePhase='phasing';prop._phasingSince=s.elapsed;
+   return _cmdZero();
+  }
   else if(perigeeBurnNow(e,cosNu,rPeri,vr))
     return _cmdUnitScaled(vVec,1e6);
   else return _cmdZero();
@@ -5690,10 +6578,24 @@ function finitePropulsionCmd(s,target,points){
     const aimDist=prop.lunarOrbitAltKm>0?
      bodies.moon[0]+lunarOrbitTargetKm(prop)*1000+600000
      :3000000;
-    if(base.err&&(prop.lunarOrbitAltKm>0?
-        (base.dist>aimDist*1.2||base.dist<aimDist*0.85):
-        (base.dist>3300000||base.dist<2700000) /* aim 3,000 km centre (1,263 km altitude): lower perilune is Oberth-cheaper for capture and TEI; 6,000 km aim accepted perilune 1,563 km alt and TEI need exceeded remaining delta-v, and 3,400-3,800 km aims re-proved worse on the lunar-shield mass in takeover-orbital probes (capture avail 222-247 m/s vs 290) */)){
-     /* Perilune direction in the score (elliptical only):
+    /* root291 B-plane deadband hole: direct departure arrived
+     * with scalar miss 2,979 km (inside the 2.7-3.3 Mm deadband)
+     * but the miss vector almost entirely OUT of the Moon plane
+     * -> capture inclination 95.8 deg, TEI margin -47 m/s, no
+     * TEI window. Scalar miss is not the aim; the B-plane vector
+     * is. A priced TEI-infeasible-in-kind base (inc 25-155 deg
+     * or |out-of-plane|>750 km, same bounds as stage-2 below)
+     * enters the correction search even inside the deadband.
+     * Feasible geometry is bit-identical (never triggers). */
+    const _basePrice291=base.dist<4.5e6?teiCapturePriceInto(
+     base,prop,0,{apoM:2.8e7},{}):null; /* root304: capture ellipse + TEI, circularisation is surplus-only */
+    const _bPlaneBad291=!!(_basePrice291&&
+     ((_basePrice291.incDeg>=25&&_basePrice291.incDeg<=155)||
+      Math.abs(_basePrice291.outPlaneM)>7.5e5));
+    if(base.err&&(_bPlaneBad291||(prop.lunarOrbitAltKm>0?
+        (base.dist>aimDist*1.1||base.dist<aimDist*0.9): /* root304: +-10% like elliptical; +-15/20% accepted pred 2,853 vs aim 2,387 and flew peri 1,419 km */
+        (base.dist>3300000||base.dist<2700000) /* aim 3,000 km centre (1,263 km altitude): lower perilune is Oberth-cheaper for capture and TEI; 6,000 km aim accepted perilune 1,563 km alt and TEI need exceeded remaining delta-v, and 3,400-3,800 km aims re-proved worse on the lunar-shield mass in takeover-orbital probes (capture avail 222-247 m/s vs 290) */))){
+     /* Perilune direction in the score (root304: all targets):
       * distance-only corrections rotated the miss vector
       * to a far-side perilune (135 deg from Earth-facing)
       * where no TEI window opens at available delta-v,
@@ -5734,11 +6636,16 @@ function finitePropulsionCmd(s,target,points){
       * Warn-and-allow: if every candidate is infeasible the
       * least-infeasible still burns; nothing is refused. */
      const priceOf=(m,vec,wide,out)=>m.dist<(wide?8e6:4.5e6)?teiCapturePriceInto(m,prop,
-      vec?norm(vec):0,{apoM:prop.lunarOrbitAltKm>0?
-       bodies.moon[0]+lunarOrbitTargetKm(prop)*1000:2.8e7},out||{}):null;
+      vec?norm(vec):0,{apoM:2.8e7},out||{}):null; /* root304 capture-ellipse pricing */
+     /* root304: perilune direction priced for circular too.
+      * Omitting it aimed only scalar miss at 2,387 km and
+      * bought a 105 deg capture plane (TEI need 455 m/s,
+      * margin 30, no TEI window) where elliptical geometry
+      * on the same epoch captures at inc 1.9 deg. The stay
+      * orbit plane decides TEI whether circular or degraded
+      * elliptical, so direction is part of the aim. */
      const scoreOld=(m,vec)=>Math.abs(m.dist-aimDist)+
-      (prop.lunarOrbitAltKm>0?0:5e5*periAngleOf(m))+
-      (vec?5e4*norm(vec):0);
+      5e5*periAngleOf(m)+(vec?5e4*norm(vec):0);
      const scorePriced=(m,vec)=>{
       let score=scoreOld(m,vec);
       if(m.dist<8e6){
@@ -5854,6 +6761,58 @@ function finitePropulsionCmd(s,target,points){
        prop._corrTeiRetargeted=true;
       }
      }
+     /* root306 cadence divergence: flown ds60 (app PT_FAST)
+      * vs planner dt240 flipped circ-50 capture peri296/inc1.0
+      * to peri547/inc73 (browser C peri729/inc87.7, same first
+      * correction 25.2 m/s). Predictor knew: base inc81 deg,
+      * out-of-plane -1,230 km, margin +48 -- but the priced
+      * candidate (3.4 m/s, inc58, margin +84) only improved
+      * the priced score 6.7%, so the 0.9 score gate below
+      * rejected it every 3 h for 2.5 days and the polar
+      * capture was bought. Score is dominated by the
+      * 2*|outPlane| term a small correction only partly
+      * removes; plane fixing is iterative. A candidate that
+      * materially improves a TEI-infeasible-in-kind base
+      * (inc 25-155 or |out|>750 km: >=20 m/s margin gain and
+      * >=10 deg toward planar, capturable miss; deep-polar
+      * base >=40 deg from planar: >=10 m/s / >=5 deg, since
+      * each 3 h step gains less as the plane comes down)
+      * therefore burns without the 10% score improvement.
+      * Planner240 circ/elliptical searches never meet all
+      * three (their blocked candidate is base inc29.9,
+      * gains 10.7 m/s / 7.4 deg), so the proven planner
+      * trajectory is bit-identical. The plane-fix candidate
+      * also satisfies the miss-direction gate below when
+      * the base is deep-polar (>=70 deg from planar: fixing
+      * the plane moves scalar miss off aim -- elliptical
+      * flown60 base 2,783 km inside its deadband, inc106,
+      * never corrected -- and capturable miss (<4.5 Mm) plus
+      * material plane/margin gain is the honest criterion.
+      * Below 70 deg the miss-direction gate stands for
+      * elliptical capture: planner elliptical base inc58.6
+      * candidate was correctly rejected there and its
+      * trajectory stays bit-identical (unrestricted bypass
+      * re-rolled it peri1191/inc1.91 to peri1199/inc4.5).
+      * A chosen circular target keeps the bypass at any
+      * infeasible-in-kind base: its stay-orbit plane decides
+      * TEI and shaping affordability, and planner circ-50
+      * searches either pass the miss gate already or fail
+      * the plane-fix thresholds, so it stays bit-identical
+      * too (verified both cadences, root306 report). */
+     const _planeDist306=inc=>Math.min(inc,180-inc);
+     const _deepPolar306=prop._teiPriceBase&&
+      _planeDist306(prop._teiPriceBase.incDeg)>=40;
+     const _planeFix306=!!(best.vec&&best.price&&
+      prop._teiPriceBase&&teiInfeasible(prop._teiPriceBase)&&
+      best.miss<4.5e6&&
+      best.price.marginMps-prop._teiPriceBase.marginMps>=
+       (_deepPolar306?10:20)&&
+      _planeDist306(prop._teiPriceBase.incDeg)-
+       _planeDist306(best.price.incDeg)>=
+       (_deepPolar306?5:10));
+     const _planeFixMiss306=_planeFix306&&
+      (prop.lunarOrbitAltKm>0||
+       _planeDist306(prop._teiPriceBase.incDeg)>=70);
      /* Only burn a correction that actually closes to a
       * capturable miss: deep-local-53 proof burned 56.8 m/s
       * improving 269 Mm to 70 Mm, still no intercept. The
@@ -5861,8 +6820,10 @@ function finitePropulsionCmd(s,target,points){
       * turn a priced-infeasible capture feasible): score
       * alone once let a normal burn worsen the miss while
       * "improving" a shortfall-inflated base score. */
-     if(best.vec&&best.miss<2e7&&best.score<baseScore*0.9&&
+     if(best.vec&&best.miss<2e7&&(best.score<baseScore*0.9||
+        _planeFix306)&&
         (Math.abs(best.miss-aimDist)<Math.abs(base.dist-aimDist)||
+         _planeFixMiss306||
          (best.price&&best.price.feasible&&prop._teiPriceBase&&
           !prop._teiPriceBase.feasible))){
       /* moon217 correction margin floor: repeated 3 h
@@ -5893,6 +6854,7 @@ function finitePropulsionCmd(s,target,points){
         best.vec=[best.vec[0]*_k,best.vec[1]*_k,best.vec[2]*_k];
        }
        prop._corrVec=best.vec;prop._corrDv=norm(best.vec);
+       prop._lastCorrDvMps=prop._corrDv; /* root291 latch */
        prop._corrTotalDv=(prop._corrTotalDv||0)+prop._corrDv;
        prop._corrTeiPrice=best.price;
        startBurn(prop,'_corr');prop._corrLast=undefined;
@@ -5969,8 +6931,24 @@ function finitePropulsionCmd(s,target,points){
    * elliptical round trip, so the panel
    * reprices the declaration honestly; warn-and-allow,
    * physics decides. Default (no target) is the
-   * fuel-optimal elliptical capture, unchanged. */
-  if(prop.lunarOrbitAltKm>0&&epsM<0){
+   * fuel-optimal elliptical capture, unchanged.
+   * root304: circularisation is surplus-only. Capture
+   * first completes as the proven ellipse (apo<28 Mm,
+   * fall-through below while apo is still high); the
+   * spiral then spends only delta-v above the TEI price
+   * of the CURRENT orbit + 130 m/s margin floor (the
+   * elliptical capture margin at the preset is ~163 and
+   * flown TEI+return corrections consume ~100 of it, so
+   * the floor preserves a return, not just a TEI burn).
+   * At the floor guidance accepts the best achievable
+   * orbit, records prop._lunarDegraded304 (target, peri/
+   * apo, avail, TEI need, margin) for recorder/UI, and
+   * falls through to the elliptical stay-orbit handling
+   * (orbit counting, perilune guard, TEI arming). No fake
+   * circular success; a declaration with real surplus
+   * still spirals to the target exactly as before. */
+  if(prop.lunarOrbitAltKm>0&&epsM<0&&
+     !prop._lunarDegraded304){
    const rtM=bodies.moon[0]+
     lunarOrbitTargetKm(prop)*1000;
    const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
@@ -5982,6 +6960,47 @@ function finitePropulsionCmd(s,target,points){
    if(Math.abs(periM-rtM)<40000&&Math.abs(apoM-rtM)<80000&&eM<0.04){
     prop._lunarOrbitAchieved=true;
     prop.guidancePhase='lunar-orbit';return _cmdZero();}
+   if(apoM<2.8e7){
+   const _circPrice304=teiCapturePrice(
+    {err:rMVec,dist:rM,vRelMoon:vMVec,
+     moonDir:_unitInto(moonVec,_guidTmp),
+     moonVelDir:_unitInto(_moonVelVec,_guidTmp2),
+     moonVel:_moonVelVec,moonDist},
+    prop,0,{alreadyCaptured:true,periM,apoM});
+   const _avail304=availDvMps(prop,prop.fuelKg);
+   const _teiNeed304=_circPrice304?_circPrice304.teiNeedMps:
+    Math.max(0,Math.sqrt(840*840+2*muM/Math.max(1,periM))-
+     Math.sqrt(Math.max(0,muM*(2/Math.max(1,periM)-1/aM))));
+   const _margin304=_circPrice304?_circPrice304.marginMps:
+    _avail304-_teiNeed304-20;
+   prop._lunarCircMarginMps304=_margin304;
+   prop._lunarCircTeiNeedMps304=_teiNeed304;
+   if(_margin304<=130){ /* root304 floor: elliptical margin ~163 closes; 100 left TEI need 315 with no window in 20 d. A2: floor unchanged -- shaping cost is offset by TEI saving at the lower perilune, and raising the floor to 160 re-rolled the circ-300 TEI window into a non-closing return in proof */
+    prop._lunarDegraded304={
+     targetKm:lunarOrbitTargetKm(prop),
+     periAltKm:Math.round((periM-bodies.moon[0])/1000),
+     apoAltKm:Math.round((apoM-bodies.moon[0])/1000),
+     availDvMps:Math.round(_avail304*10)/10,
+     teiNeedMps:Math.round(_teiNeed304*10)/10,
+     marginMps:Math.round(_margin304*10)/10,
+     elapsedS:Math.round(s.elapsed),
+     reason:'circular target round trip infeasible on '+
+      'remaining delta-v; best achievable orbit accepted, '+
+      'TEI margin preserved'};
+    /* Peri above the acceptance ceiling is not accepted
+     * as the stay orbit: stay in arrival shaping so the
+     * apoapsis peri-drop below flies and capture
+     * acceptance sets lunar-orbit. Ceiling is the 1,200 km
+     * TEI-Oberth bound generally, 300 km for a degraded
+     * low-circular target (root304 A2 shaping); peri at or
+     * under the 200 km floor also stays in arrival so the
+     * apoapsis raise burn can lift it into the band. */
+    prop.guidancePhase=(periM>bodies.moon[0]+2e5&&
+     periM<=bodies.moon[0]+(lunarOrbitTargetKm(prop)<=300?
+      LUNAR_SHAPE_PERI_CEIL304_M:1.2e6))?
+     'lunar-orbit':'arrival';
+    /* fall through to elliptical stay-orbit handling */ }
+   else{
    prop.guidancePhase='lunar-circularise';
    /* Perilune guard (anticipate-4 audit P2-4): velocity-target
     * feedback alone spiralled periapsis 104 km BELOW the surface
@@ -6009,7 +7028,7 @@ function finitePropulsionCmd(s,target,points){
    const dvVec=_subInto(vDes,vMVec,_guidTmp3);
    if(norm(dvVec)<3||rM>5e6)return _cmdZero();
    return _cmdUnitScaled(dvVec,1e6);
-  }
+   }}}
   if(epsM<0){
    const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
    /* Perilune ceiling too: accepting periapsis at 1,563 km
@@ -6029,8 +7048,37 @@ function finitePropulsionCmd(s,target,points){
     * disclosed). 30-32 Mm acceptance impacted the Moon
     * under Earth perturbation in the polish26 audit, so
     * 28 Mm keeps a stability margin under that. */
+   /* root304 A2 shaping affordability: shaping must not
+    * spend the return. Price the impulsive apoapsis
+    * peri-drop (x1.8 for the flown arc) plus TEI from the
+    * shaped orbit; if the margin after shaping would fall
+    * under 50 m/s, accept the unshaped orbit as the best
+    * achievable instead (recorded, warn-and-allow). */
+   if(lunarShape304(prop)&&apoM<2.8e7&&
+      periM>bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M&&
+      periM<bodies.moon[0]+1.2e6&&
+      prop._lunarShapeBurned304===undefined){
+    const _rpS=bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M;
+    const _vApo=Math.sqrt(Math.max(0,muM*(2/apoM-1/aM)));
+    const _vApoS=Math.sqrt(Math.max(0,
+     muM*(2/apoM-2/(apoM+_rpS))));
+    const _shapeDv=Math.max(0,_vApo-_vApoS)*1.8;
+    const _teiS=teiCapturePrice(
+     {err:rMVec,dist:rM,vRelMoon:vMVec,
+      moonDir:_unitInto(moonVec,_guidTmp),
+      moonVelDir:_unitInto(_moonVelVec,_guidTmp2),
+      moonVel:_moonVelVec,moonDist},
+     prop,0,{alreadyCaptured:true,periM:_rpS,apoM});
+    if(_teiS&&availDvMps(prop,prop.fuelKg)-_shapeDv-
+       _teiS.teiNeedMps-20<50){
+     prop._lunarShapeSkipped304=true;
+     prop._lunarDegraded304.shaped304=false;
+     prop._lunarDegraded304.reason+='; periapsis shaping '+
+      'skipped, margin after shaping would fall under '+
+      '50 m/s';}}
    if(apoM<2.8e7&&periM>bodies.moon[0]+2e5&&
-      periM<bodies.moon[0]+1.2e6){
+      periM<bodies.moon[0]+(lunarShape304(prop)?
+       LUNAR_SHAPE_PERI_CEIL304_M:1.2e6)){
     /* deep-local-55 capture selection prices TEI before the
      * orbit is accepted as the stay orbit: inclination,
      * TEI need and margin vs remaining delta-v are recorded
@@ -6046,6 +7094,33 @@ function finitePropulsionCmd(s,target,points){
       moonVelDir:_unitInto(_moonVelVec,_guidTmp2),
       moonVel:_moonVelVec,moonDist},
      prop,0,{alreadyCaptured:true,periM,apoM}); /* teiCapturePrice retains no vectors */
+    /* root304: degraded record refreshed at acceptance —
+     * shaping (peri-drop) after the degrade decision moves
+     * peri/apo/margin, and the recorder must show the orbit
+     * actually accepted, not the shaping-entry snapshot.
+     * A2: latch at first acceptance; refreshing on every
+     * poll chased the osculating periapsis swing and froze
+     * the record at 200 km alt, an orbit never accepted. */
+    if(prop._lunarDegraded304&&prop._captureTeiPrice&&
+       !prop._lunarDegradedAccepted304){
+     prop._lunarDegradedAccepted304=true;
+     prop._lunarDegraded304.shaped304=
+      lunarShape304(prop)&&periM<=
+       bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M;
+     prop._lunarCircMarginMps304=
+      prop._captureTeiPrice.marginMps;
+     prop._lunarCircTeiNeedMps304=
+      prop._captureTeiPrice.teiNeedMps;
+     prop._lunarDegraded304.periAltKm=
+      Math.round((periM-bodies.moon[0])/1000);
+     prop._lunarDegraded304.apoAltKm=
+      Math.round((apoM-bodies.moon[0])/1000);
+     prop._lunarDegraded304.availDvMps=
+      Math.round(prop._captureTeiPrice.availDvMps*10)/10;
+     prop._lunarDegraded304.teiNeedMps=
+      Math.round(prop._captureTeiPrice.teiNeedMps*10)/10;
+     prop._lunarDegraded304.marginMps=
+      Math.round(prop._captureTeiPrice.marginMps*10)/10;}
     prop.guidancePhase='lunar-orbit';return _cmdZero();}
    /* In lunar orbit, coast: Earth perturbation swings
     * osculating peri/apo and chasing the capture band burned
@@ -6077,9 +7152,21 @@ function finitePropulsionCmd(s,target,points){
     * 113 deg (r=12.6 Mm of a 25.9 Mm apoapsis) and burned
     * 193 m/s outbound dropping perilune, vs ~40 m/s at
     * apoapsis where speed is ~0.26 km/s (proof). */
-   if(periM>=bodies.moon[0]+1.2e6&&rM>0.75*apoM&&
-      cosNuM<-Math.cos(0.5))
-    return _cmdUnitScaled(vMVec,-1e6);
+   if(periM>=(lunarShape304(prop)?
+      bodies.moon[0]+LUNAR_SHAPE_PERI_CEIL304_M:
+      bodies.moon[0]+1.2e6)&&
+      rM>(lunarShape304(prop)?0.85:0.75)*apoM&&
+      cosNuM<-Math.cos(lunarShape304(prop)?0.45:0.5)){
+    /* root304 A2: shaped peri-drop burns on a tighter
+     * apoapsis arc (0.85 apo / 0.45 rad): the elliptical
+     * 0.75 arc fired early, cost 69 m/s and lowered apo
+     * as much as peri; 0.85 costs 54.5, 0.92 re-rolled the
+     * TEI window and did not close. Elliptical arc is
+     * unchanged. */
+    if(lunarShape304(prop))
+     prop._lunarShapeBurned304=
+      (prop._lunarShapeBurned304||0)+1;
+    return _cmdUnitScaled(vMVec,-1e6);}
    if(periM<=bodies.moon[0]+2e5&&rM>0.75*apoM&&
       cosNuM<-Math.cos(0.5))
     return _cmdUnitScaled(vMVec,1e6);
@@ -6187,9 +7274,38 @@ function surfaceContactStep(s,rv,points){
   if(r>0&&r<refR)s.p=add(earth.p,mul(rel,refR/r));
  }
  if(!rv.surfaceContact){
-  rv.surfaceContact=true;rv.contactSpeedMps=air.speed;
+  rv.surfaceContact=true;rv.contactSpeedMps=air.speed; /*root285 pre-latch impact truth, before s.v=wind restraint below*/
+  rv.contactElapsedS=s.elapsed;
+  if(Array.isArray(air.relative)&&Array.isArray(air.up)){
+   rv.impactVerticalMps=Math.abs(dot(air.relative,air.up));
+   rv.impactHorizontalMps=Math.sqrt(Math.max(0,
+    air.speed*air.speed-rv.impactVerticalMps**2));}
   rv.contactLowSpeed=air.speed<=15;
-  if(rv.waterContact===undefined)rv.waterContact=air.speed<=15;
+  /*root302 splash anywhere: classify the actual contact point
+   * through the injected DEM classifier before components latch
+   * floating. Land never floats; unknown keeps the sea-level
+   * assumption only as unverified, named on the vehicle. */
+  if(rv.waterContact===undefined){
+   let _cls302=null;
+   if(earth){const _rel302=sub(s.p,earth.p),_r302=norm(_rel302);
+    if(_r302>0)_cls302=_classifySplash278({
+     direction:mul(_rel302,1/_r302),elapsedS:s.elapsed,
+     splashElapsedS:s.elapsed});}
+   if(_cls302&&_cls302.kind!=='unknown'){
+    rv.surfaceClass=_cls302;rv.waterUnverified=false;
+    rv.waterContact=!!(rv.contactLowSpeed&&_cls302.water);
+   }else{
+    rv.surfaceClass=_cls302||{kind:'unknown',water:false};
+    rv.waterUnverified=true;
+    rv.waterContact=rv.contactLowSpeed;
+   }
+  }
+  /*root302 flotation draft from the same hull model the abort
+   * solver uses, when that module is loaded; diagnostic only,
+   * never a survival claim. */
+  try{const _fl302=root.UniverseDragonReturn?.
+    flotationEquilibrium?.(rv.massKg||dragonReturn.massKg);
+   if(_fl302)rv.flotation302=_fl302;}catch(e){}
   if(air.speed>15&&!rv.failure){
    rv.failure='impact-destruction';rv.failedAt=s.elapsed;
    rv.phase='impact';rv.destroyed=true;
@@ -6263,7 +7379,7 @@ return {hooks:{
     _ctlRel[1]=_ctlRel[1]*cb+_ctlDir[1]*sb;
     _ctlRel[2]=_ctlRel[2]*cb+_ctlDir[2]*sb;}}},
  controlledPost(s,dt,rv,points){surfaceContactStep(s,rv,points);stepComponentAssemblies(s,dt);
-  if(rv){rv.peakG=Math.max(Number.isFinite(rv.peakG)?rv.peakG:0,Number.isFinite(s.load)?s.load:0);const heat=s.air?.id==='earth'&&Number.isFinite(s.air.heat)&&s.air.heat>0?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0;if(!Number.isFinite(rv.heatLoadJm2))rv.heatLoadJm2=0;rv.heatLoadJm2+=doseHeat*(Number.isFinite(dt)&&dt>0?dt:0);rv.peakHeatWm2=Math.max(Number.isFinite(rv.peakHeatWm2)?rv.peakHeatWm2:0,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed,s.air);if(rv.kitAttached&&rv.kitThermal){for(const k of _KIT_THERMAL_KEYS)rv.kitThermal[k]=rv[k];} /* deep-local-101 */
+  if(rv){if(Number.isFinite(s.load)&&s.load>(Number.isFinite(rv.peakG)?rv.peakG:0)){rv.peakBankDeg302=rv.bankCommandRad!=null?Math.round(rv.bankCommandRad*180/Math.PI*10)/10:null;rv.peakLoadAltM302=s.air&&Number.isFinite(s.air.h)?Math.round(s.air.h):null;} /*root302 load-at-peak truth*/rv.peakG=Math.max(Number.isFinite(rv.peakG)?rv.peakG:0,Number.isFinite(s.load)?s.load:0);const heat=s.air?.id==='earth'&&Number.isFinite(s.air.heat)&&s.air.heat>0?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0;if(!Number.isFinite(rv.heatLoadJm2))rv.heatLoadJm2=0;rv.heatLoadJm2+=doseHeat*(Number.isFinite(dt)&&dt>0?dt:0);rv.peakHeatWm2=Math.max(Number.isFinite(rv.peakHeatWm2)?rv.peakHeatWm2:0,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed,s.air);if(rv.kitAttached&&rv.kitThermal){for(const k of _KIT_THERMAL_KEYS)rv.kitThermal[k]=rv[k];} /* deep-local-101 */
    if(rv.failure&&rv.failure!=='impact-destruction'&&!rv.debris)rv.debris=breakupDebris(s.p,s.v,rv.massKg||dragonReturn.massKg,s.elapsed);
    /* moon210: impact-destruction now decided in surfaceContactStep from pre-restraint contact speed */}
   updateDragonXThermal(s,dt);
@@ -6309,6 +7425,6 @@ return {hooks:{
      prop,'aft',ambient).actualThrustN;
    }
    if(s.returnVehicle&&!s.returnVehicle.kitAttached){const _capDry=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?Math.max(dragonReturn.massKg,(prop.dryKg||0)-6185):dragonReturn.massKg;s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?_capDry+prop.fuelKg:prop.massKg;}}}
-},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,advanceSeparatedComponentBodies,SEPARATED_BODY258,separatedCdA258,stepSeparatedRotation258,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,ensureCapsuleAttitude261,stepCapsuleAttitude261,maybeSeparateTrunkForEntry261,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,entryHeatPrice,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,lunarOrbitTargetKm,parseLunarOrbitsBeforeReturn,lunarOrbitsTarget,updateLunarOrbitCounter,LUNAR_ORBITS_MIN,LUNAR_ORBITS_MAX,LUNAR_ORBIT_MAINT_MPS,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep}};
+},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,advanceSeparatedComponentBodies,SEPARATED_BODY258,separatedCdA258,stepSeparatedRotation258,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,ensureCapsuleAttitude261,stepCapsuleAttitude261,maybeSeparateTrunkForEntry261,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,entryHeatPrice,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,returnCorrectionPlan,lunarOrbitTargetKm,parseLunarOrbitsBeforeReturn,lunarOrbitsTarget,updateLunarOrbitCounter,LUNAR_ORBITS_MIN,LUNAR_ORBITS_MAX,LUNAR_ORBIT_MAINT_MPS,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,shipBeta,parkingMaintenanceCmd,entryStepCapS,surfaceContactStep,setSplashSurfaceClassifier278,getSplashSurfaceClassifier278,predictSplashArc278,updateFlightDetail291,planMoonMission291}};
 });
 })(typeof window==='undefined'?globalThis:window);

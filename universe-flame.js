@@ -1321,10 +1321,23 @@ void main(){
 }`;
 
 // Optical radii in metres. Empirical mixing angles, not a CFD solution.
+/* root290 tiny-fire root cause (owner log 2026-12-29, dragon view,
+ * MECO T+144 / sep T+148 / boostback T+170, alt 108 km): the vacuum
+ * term length*.49*rare^2 widened the optical box to 52.2 m at 108 km
+ * (16.5 deg half-angle) while the owner straight-plume bound keeps the
+ * dense plume at 4.97 m / 1.32 deg. The shader then applied mass
+ * dilution pow(uExitFrac/span,1.68*uVacuum) for that 52 m envelope:
+ * density fell to 18% at 4.4 m, 8% at 8.8 m and 0.8% at mid-plume, so
+ * the 87.8 m MVac/Merlin plume rendered as a ~5-9 m luminous stub at
+ * separation/boostback. Rarefaction is already carried by dense
+ * density altitude falloff and the (1-.36*rare) factor below; the
+ * envelope must stay the bounded straight plume (soft edge only:
+ * 1.61x dense width + .028*length), so dilution now describes the
+ * plume actually drawn. Sea-level width is unchanged (rare=0). */
 function jetEnvelope(d,length,throttle,seed,speedRelMps){
  var rare=d.vacuumFactor||0,exit=d.exitDiameterM||.92;
  var edge=exit*1.54;
- var width=Math.max(edge,d.engineWidthM*1.61+length*(.028+.49*rare*rare));
+ var width=Math.max(edge,d.engineWidthM*1.61+length*.028);
  var air=Math.pow(1-rare,4),mach=Math.abs(speedRelMps||0)/310;
  return {widthM:width,exitFrac:edge/width,
   density:d.density*(.05+.95*throttle)*(1-.36*rare),

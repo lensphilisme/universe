@@ -667,7 +667,11 @@ function create(T,scene,model,extraRoots){
  // is exactly 2x savedDraws. The shadow-pass saving is real but never
  // counted in info, for the same reset-order reason. Verified against
  // the frozen A/B/A drive: savedDraws 1,480, measured delta 2,960.
- return {prepare,restore,dispose(){restore();for(const {mesh,proxy} of groups){mesh.dispose?.();proxy?.geometry.dispose();proxy?.material.dispose();}groups.length=0;},report:()=>({...stats,savedDrawsScope:'per-opaque-pass',prepared})};
+ /* root282: hardware-proxy InstancedMesh reps for shader warmup.
+  * Batch groups activate on detail/heavy reveal; without reps
+  * their instanced '-hardware' variants first-compile in that
+  * reveal frame. Registry dedupes by program key. */
+ return {prepare,restore,precompileObjects:()=>groups.map(g=>g.mesh),dispose(){restore();for(const {mesh,proxy} of groups){mesh.dispose?.();proxy?.geometry.dispose();proxy?.material.dispose();}groups.length=0;},report:()=>({...stats,savedDrawsScope:'per-opaque-pass',prepared})};
 }
 root.UniverseVehicleBatch={create,key,exactGeometry,walkStats98};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseVehicleBatch;

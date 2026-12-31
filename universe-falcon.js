@@ -600,9 +600,25 @@
    * Gravity-turn pitch programme: desired thrust-axis angle from local
    * vertical (deg, toward downrange) as a function of air-relative speed.
    * Vertical until tower clear is enforced by the caller. */
+  /* root293: the table used to saturate at 80 deg / 3,200 m/s — the
+   * Falcon 9 MECO speed it was tuned for. A Falcon Heavy centre core
+   * burns on to ~4,900 m/s, so for the last ~80 s of centre burn the
+   * stack thrust 10 deg above the horizon while its flight-path
+   * angle fell through 12 deg: radial velocity stayed ~990 m/s,
+   * apoapsis was already 237 km at SES (200 km target), stage 2
+   * lofted it to 309 km before periapsis crossed the ground, and
+   * insertion failed 60 x 304 km at the Earth-preset 15 t/core
+   * reserve (headless dt 0.1 reproduced the browser flight exactly:
+   * side sep 150.0, centre MECO 232.1, seco-failed 943.9). The
+   * gravity turn must keep turning through the speed range the
+   * vehicle actually flies: programme continues to horizontal at
+   * 3,800 m/s and 2 deg below it at 4,800 m/s (PEG-style late
+   * pitch-down). Falcon 9 MECO speedRel is below the changed
+   * segment, so its proven insertion is bit-identical. */
   var PITCH_TABLE = [ // [speed m/s, deg from vertical]
     [0, 0], [150, 5], [300, 14], [500, 26], [750, 38], [1050, 49],
-    [1400, 58], [1750, 65], [2100, 71], [2500, 76], [3200, 80]
+    [1400, 58], [1750, 65], [2100, 71], [2500, 76], [3000, 80],
+    [3800, 88], [4800, 92]
   ];
   function pitchProgrammeDeg(speed) {
     if (!Number.isFinite(speed)) speed = 0; /* deep-local-98: NaN speed fell through to max pitch */
@@ -2582,9 +2598,20 @@
          * orbit instead — periapsis above the entry interface,
          * Dragon separates, parking maintenance raises periapsis
          * at apoapsis. Honest seco-failed, propellant retained. */
+        /* root293: with a modest apoapsis overshoot (<=180 km over
+         * target) and propellant aboard, cutting off at periapsis
+         * 60 km strands the ship in a decaying orbit (the 60 x
+         * 304 km Heavy Earth failure) while 28 t of stage-2
+         * propellant sits unused. Keep circularising until
+         * periapsis reaches the insertion floor, then cut off
+         * honestly seco-failed on a stable ellipse. The extreme
+         * owner201 runaway (apoapsis >180 km over) still cuts at
+         * 60 km and retains propellant. */
         var overshootCutoff = !elementsOnTarget &&
           el.periapsisAltitude > 60000 &&
-          el.apoapsisAltitude > targetAlt + 80000;
+          el.apoapsisAltitude > targetAlt + 80000 &&
+          (el.apoapsisAltitude > targetAlt + 180000 ||
+           el.periapsisAltitude > targetAlt - 25000);
         if (elementsOnTarget || overshootCutoff || s2Prop <= 0) {
           phase = 'orbit'; secoTime = t; main.throttle = 0;
           secoSuccess = elementsOnTarget;
@@ -3533,7 +3560,7 @@
               Math.abs(d.vrRel) / Math.max(5, profileBrake));
             var vtCap = Math.min(45, 2.4 * tGoLand);
             var vtDes = clamp(clamp(isCentre
-                ? arcError / Math.max(6, tGoLand * 0.25)
+                ? arcError / Math.max(5, tGoLand * 0.25)
                 : arcError * 0.4, -45, 45),
               -vtCap, vtCap);
             var aDesUp = clamp(profileBrake +
@@ -3543,7 +3570,7 @@
               Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax);
             aDesEast = clamp(aDesEast, -tiltLimit, tiltLimit);
             var vnDes = clamp(clamp(isCentre
-                ? northErr / Math.max(6, tGoLand * 0.25)
+                ? northErr / Math.max(5, tGoLand * 0.25)
                 : northErr * 0.4, -45, 45),
               -vtCap, vtCap);
             var aDragNorth = d.speedRel > 1
@@ -4474,8 +4501,20 @@
           var tGoLand = Math.max(1,
             Math.abs(b.vrRel) / Math.max(5, profileBrake));
           var vtCap = Math.min(45, 2.4 * tGoLand);
+          /* root295: the 6 s position time-constant floor left a
+           * systematic ~10 m terminal miss on the droneship centre
+           * core (root294 product flight: soft 3.0 m/s touchdown
+           * 9.5 m from the ship, outside the 8 m radius, propellant
+           * still aboard). The side cores fly a 2.5 s constant
+           * (0.4 * error) and miss by centimetres; the centre keeps
+           * a gentler 5 s floor for its 6DOF attitude lag. Stronger
+           * (<=4.5 s) was measured to hover-trap at some reserves:
+           * horizontal demand tilts thrust until the vertical
+           * profile arrives slow above the deck, where minimum
+           * engine thrust exceeds weight and the burn cycles until
+           * dry. The predictor mirrors this law exactly. */
           var vtDes = clamp(clamp(
-              arcError / Math.max(6, tGoLand * 0.25), -45, 45),
+              arcError / Math.max(5, tGoLand * 0.25), -45, 45),
             -vtCap, vtCap);
           // Feedforward profileBrake tracks the suicide-burn profile;
           // PD term corrects profile error.
@@ -4492,7 +4531,7 @@
             Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax);
           aDesEast = clamp(aDesEast, -tiltLimit, tiltLimit);
           var vnDes = clamp(clamp(
-              northErrC / Math.max(6, tGoLand * 0.25), -45, 45),
+              northErrC / Math.max(5, tGoLand * 0.25), -45, 45),
             -vtCap, vtCap);
           var aDragNorth = b.speedRel > 1
             ? aDrag * (-b.vnRel / b.speedRel) : 0;
