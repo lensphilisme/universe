@@ -2,7 +2,7 @@
 (function(root){'use strict';
 const G0=9.80665,C=299792458,AU=149597870700;
 const bodies={
- sun:[695700000,1.32712440018e20,0,0],mercury:[2439700,2.2032e13,0,0],venus:[6051800,3.24859e14,65,15900],earth:[6371000,3.986004418e14,1.225,8500],moon:[1737400,4.902800118e12,0,0],mars:[3389500,4.282837e13,.015,11000],jupiter:[69911000,1.26686534e17,.16,27000],saturn:[58232000,3.7931187e16,.19,59500],uranus:[25362000,5.793939e15,.42,27700],neptune:[24622000,6.836529e15,.45,19700],io:[1821600,5.959916e12,0,0],europa:[1560800,3.202739e12,0,0],ganymede:[2634100,9.887834e12,0,0],callisto:[2410300,7.179289e12,0,0],titan:[2574730,8.978138e12,5.3,40000],enceladus:[252100,7.21037e9,0,0],triton:[1353400,1.4276e12,0,0],pluto:[1188300,8.696e11,0.00001,50000],charon:[606000,1.0588e11,0,0]};
+ sun:[695700000,1.32712440018e20,0,0],mercury:[2439700,2.2032e13,0,0],venus:[6051800,3.24859e14,65,15900],earth:[6371000,3.986004418e14,1.225,8500],moon:[1737400,4.902800118e12,0,0],mars:[3389500,4.282837e13,.015,11000],phobos:[11118.8165,711000,0,0],deimos:[6270,98000,0,0],jupiter:[69911000,1.26686534e17,.16,27000],saturn:[58232000,3.7931187e16,.19,59500],uranus:[25362000,5.793939e15,.42,27700],neptune:[24622000,6.836529e15,.45,19700],io:[1821600,5.959916e12,0,0],europa:[1560800,3.202739e12,0,0],ganymede:[2634100,9.887834e12,0,0],callisto:[2410300,7.179289e12,0,0],titan:[2574730,8.978138e12,5.3,40000],enceladus:[252100,7.21037e9,0,0],triton:[1353400,1.4276e12,0,0],pluto:[1188300,8.696e11,0.00001,50000],charon:[606000,1.0588e11,0,0]};
 
 
 
@@ -39,6 +39,28 @@ for(const [id,b] of Object.entries(bodies))if(b[2])
 
 
 
+
+
+function marsWeather(epochMs,h,up,sun,pole){
+ const north=unit(pole),u=unit(up),light=unit(sun);
+ const east=cross(north,u),sinLat=dot(north,u);
+ const season=Math.max(-1,Math.min(1,dot(north,light)/.426));
+ const cosZenith=dot(u,light),afternoon=-dot(east,light);
+ const sol=(epochMs-946728000000)/88775244;
+ const wave=Math.sin(sol*.071)+.53*Math.sin(sol*.213+1.7)+.28*Math.sin(sol*.436);
+ const dust=Math.max(0,Math.min(1,(wave-.55-.43*season)*1.16));
+ const height=Math.max(-8000,h),boundary=Math.exp(-Math.max(0,height)/12000);
+ const temp0=211-26*sinLat*sinLat+16*season*sinLat-5*season+
+  (40*cosZenith+12*afternoon)*(1-.61*dust)+6*dust;
+ const temperatureK=Math.max(130,Math.min(290,157+(temp0-157)*Math.exp(-Math.max(0,height)/38000)));
+ const pressurePa=636*(1-.12*season+.035*Math.sin(2*sol*Math.PI))*
+   Math.exp(-3.71*height/(188.92*(temp0+temperatureK)*.5));
+ const densityKgM3=pressurePa/(188.92*temperatureK);
+ const zonal=10+9*season*sinLat+boundary*(5*afternoon+26*dust);
+ const meridional=6*season+boundary*(8*cosZenith+13*dust*Math.sin(.9*sol));
+ const wind=add(mul(east,zonal),mul(cross(u,east),meridional));
+ return {temperatureK,pressurePa,densityKgM3,wind,storm:dust,opacity:.32+.1*(1-season)+1.9*dust,season};
+}
 function atmosphericFlowInto(p,v,points,beta,out){
 
 
@@ -50,7 +72,9 @@ function atmosphericFlowInto(p,v,points,beta,out){
   const rx=p[0]-b.p[0],ry=p[1]-b.p[1],rz=p[2]-b.p[2];
   const h=Math.sqrt(rx*rx+ry*ry+rz*rz)-(b.referenceRadius||b.radius);
   if(h>airCutoffM[b.id])continue;
-  const rho=density(b.id,h);
+  const weather=b.id==='mars'&&Number.isFinite(b.epochMs)&&b.omega&&norm(b.omega)>0?
+   marsWeather(b.epochMs,h,[rx,ry,rz],mul(b.p,-1),b.omega):null;
+  const rho=weather?weather.densityKgM3:density(b.id,h);
 
 
   if(!(rho>=1e-18)||found&&rho<=bestRho)continue;
@@ -58,6 +82,10 @@ function atmosphericFlowInto(p,v,points,beta,out){
   const wind=out.wind,relative=out.relative,up=out.up;
   wind[0]=b.v[0]+oy*rz-oz*ry;wind[1]=b.v[1]+oz*rx-ox*rz;
   wind[2]=b.v[2]+ox*ry-oy*rx;
+  if(weather){
+   out.weather=weather;
+   for(let j=0;j<3;j++)wind[j]+=weather.wind[j];
+  }else if(out.weather)delete out.weather;
   relative[0]=v[0]-wind[0];relative[1]=v[1]-wind[1];relative[2]=v[2]-wind[2];
   const speed=norm(relative);
   const uk=1/Math.max(1e-20,Math.sqrt(rx*rx+ry*ry+rz*rz));
@@ -284,6 +312,7 @@ function _advancePoolInto(pool,points,tau,copyNoV){
   if(!b.v&&!copyNoV){pool.arr[i]=b;continue;}
   const o=pool.objs[i]||(pool.objs[i]={});
   _syncAdvanceObj(o,b);
+  if(b.id==="mars"&&Number.isFinite(b.epochMs))o.epochMs=b.epochMs+tau*1000;
   if(b.v){
    const pp=pool.ps[i]||(pool.ps[i]=[0,0,0]);
    pp[0]=b.p[0]+b.v[0]*tau;pp[1]=b.p[1]+b.v[1]*tau;pp[2]=b.p[2]+b.v[2]*tau;
@@ -555,7 +584,7 @@ function entry(id,s,dt,beta=350){
  if(!Number.isFinite(s.h))s.h=0;if(!Number.isFinite(s.v)||s.v<0)s.v=0;
  if(!Number.isFinite(s.elapsed))s.elapsed=0;
  const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,Number.isFinite(s.angle)&&s.angle!==0?s.angle:.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-const _api={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,cross,gravity,density,atmosphere,field,fieldInto,start,step,coast,controlled,atmosphericFlow,atmosphericFlowInto,J2,j2Accel,j2AccelInto,phaseErrorStepCapS,stepCapS,entry,orbitVelocity,advancePoints,advanceTarget,
+const _api={marsWeather,G0,C,AU,bodies,add,sub,mul,norm,unit,dot,cross,gravity,density,atmosphere,field,fieldInto,start,step,coast,controlled,atmosphericFlow,atmosphericFlowInto,J2,j2Accel,j2AccelInto,phaseErrorStepCapS,stepCapS,entry,orbitVelocity,advancePoints,advanceTarget,
  _registerGuidance(factory){const g=factory({G0,C,AU,bodies,add,sub,mul,norm,unit,dot,cross,gravity,density,atmosphere,field,fieldInto,atmosphericFlowInto,_makeFlowScratch,J2,j2AccelInto,phaseErrorStepCapS,stepCapS,advancePoints,advanceTarget,start,controlled,orbitVelocity,_ZERO_THRUST});
   Object.assign(_hooks,g.hooks);Object.assign(_api,g.exports);return _api;}};
 root.UniversePhysics=_api;

@@ -38,6 +38,7 @@
     "universe-continuous-earth.js",
     "universe-descent-visual.js",
     "universe-guidance.js",
+    "universe-mars.js",
     "universe-anticipate-flight.js",
     "universe-runtime-flight.js",
     "universe-cinematic.js",

@@ -460,7 +460,8 @@ function returnAerodynamicsInto(s,air,dt,out){
   * auto canopies underground. Envelope reads need finite
   * speed/q and a non-negative altitude. */
  const airOk=Number.isFinite(air.speed)&&air.speed>=0&&Number.isFinite(air.q)&&air.q>=0;
- const aboveGround=!Number.isFinite(air.h)||air.h>=0;
+ const clearance=air.h-(r.fromMars&&Number.isFinite(r.terrainElevationM)?Math.max(0,r.terrainElevationM):0);
+ const aboveGround=!Number.isFinite(air.h)||clearance>=0;
  /* Flight-route audit: a canopy actually deployed and then
   * flown over its speed/q cap (departure burn under canopy,
   * retarget with the canopy still out) was indestructible in
@@ -494,15 +495,15 @@ function returnAerodynamicsInto(s,air,dt,out){
    ' kPa; cap 80 m/s, 3.5 kPa)';
   r.chuteEvent302={kind:'main-destroyed',speedMps:air.speed,
    qPa:air.q,altM:air.h,phaseTimeS:r.phaseTime};} /*root302 recorder truth: root301 main-destroyed string with 6.8 m/s splash was undiagnosable*/
- if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;r.mainStartCdA=baseArea;} /* deep-local-131 destroyed drogue: mains deploy at altitude/command even over cap (terminal q 6.66kPa > cap made gate unreachable); canopy destruction next step decides */
- if(air.id==='earth'&&r.phase==='capsule'&&!r.drogueDestroyed&&!r.drogueSpent&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&air.h<=12000&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* deep-local-109 manual request queues above 12 km drogue / 6 km main — never in orbit/pre-entry */
+ if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&clearance<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;r.mainStartCdA=baseArea;} /* deep-local-131 destroyed drogue: mains deploy at altitude/command even over cap (terminal q 6.66kPa > cap made gate unreachable); canopy destruction next step decides */
+ if(air.id==='earth'&&r.phase==='capsule'&&!r.drogueDestroyed&&!r.drogueSpent&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&air.h<=12000&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&clearance<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* deep-local-109 manual request queues above 12 km drogue / 6 km main — never in orbit/pre-entry */
  /* deep-local-121 sequence: mains only after the drogue has
   * reefed (drogueReefS dwell) in EVERY path — manual queued
   * presses fired drogue+mains in the same call when slow/low,
   * so the drogue never opened and area jumped capsule->62.
   * Main reef starts from the drogue area actually reached,
   * not a fixed 62, so opening load is continuous. */
- if(air.id==='earth'&&r.phase==='drogue'&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&r.phaseTime>=dragonReturn.drogueReefS&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.mainStartCdA=baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS);r.phase='main';r.phaseTime=0;r.drogueSpent=true;}
+ if(air.id==='earth'&&r.phase==='drogue'&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&r.phaseTime>=dragonReturn.drogueReefS&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&clearance<=dragonReturn.mainDeployAltM))){r.mainStartCdA=baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS);r.phase='main';r.phaseTime=0;r.drogueSpent=true;}
  r.phaseTime+=dt;
  const _mainStart=Number.isFinite(r.mainStartCdA)&&r.mainStartCdA>0?r.mainStartCdA:dragonReturn.drogueCdA;
  const _collapse=Math.max(0,Math.min(1,Number.isFinite(r.canopyCollapse)?r.canopyCollapse:0));
@@ -2817,7 +2818,7 @@ function keplerPropagateInto(r0,v0,mu,dt,out){
  out.keplerFailed=false;return out;
 }
 function keplerPropagate(r0,v0,mu,dt){const out=keplerPropagateInto(r0,v0,mu,dt,{p:[0,0,0],v:[0,0,0]});if(!out.keplerFailed)delete out.keplerFailed;return out;}
-function lambertTransferInto(r1,r2,tof,mu,out){
+function lambertTransferInto(r1,r2,tof,mu,out,tolerance=.05){
  if(!r1||!r2||!out||!out.v1||!out.v2||!(tof>0)||!Number.isFinite(tof)||!(mu>0)||!Number.isFinite(mu)||
     !Number.isFinite(norm(r1))||!Number.isFinite(norm(r2))||!(norm(r1)>0)||!(norm(r2)>0))return null; /* deep-local-101 */
  /* Short-way prograde Lambert (universal variables). Scene
@@ -2844,7 +2845,7 @@ function lambertTransferInto(r1,r2,tof,mu,out){
   /* Tolerance 0.05 s of time-of-flight (M15; was 30 s, worth
    * up to ~109 km of arrival error at cruise speed). At
    * ~30 km/s heliocentric speed 0.05 s is ~1.5 km. */
-  if(Math.abs(dt-tof)<0.05)break;
+  if(Math.abs(dt-tof)<tolerance)break;
   const dz=1e-4,cz2=C(z+dz),sz2=S(z+dz);
   const y2=R1+R2+A*((z+dz)*sz2-1)/Math.sqrt(cz2);
   if(y2<0){z+=0.1;continue;}
@@ -2862,7 +2863,7 @@ function lambertTransferInto(r1,r2,tof,mu,out){
  out.v2[0]=(r2[0]*gdot-r1[0])*invG;out.v2[1]=(r2[1]*gdot-r1[1])*invG;out.v2[2]=(r2[2]*gdot-r1[2])*invG;
  return out;
 }
-function lambertTransfer(r1,r2,tof,mu){return lambertTransferInto(r1,r2,tof,mu,{v1:[0,0,0],v2:[0,0,0]});}
+function lambertTransfer(r1,r2,tof,mu,tolerance){return lambertTransferInto(r1,r2,tof,mu,{v1:[0,0,0],v2:[0,0,0]},tolerance);}
 const MARS_CAPTURE=Object.freeze({periAltM:400000,apoRadiusM:2e8}); /* deep-local-101: mutable capture constants repriced Mars */
 function marsCaptureDv(vinf){
  /* deep-local-101: NaN vinf priced NaN, huge vinf squared to
@@ -5881,6 +5882,7 @@ function _finitePropulsionCmdInner291(s,target,points){
     if(v<3500)rv.bankCommandRad=0;
     else{
      let bankDeg=rv.entryBankDeg===undefined?(v>9000?65:30):rv.entryBankDeg; /* deep-local-137 LEO bank class, not lunar default */
+     if(rv.fromMars&&v>7400&&gammaDeg>-4)bankDeg=Math.max(bankDeg,100);
      if(s.load>5.8)bankDeg=Math.max(0,bankDeg-(s.load-5.8)*60);
      if(gammaDeg>-1.5&&v>6500&&altM>55000)
       bankDeg=Math.min(120,bankDeg+50);

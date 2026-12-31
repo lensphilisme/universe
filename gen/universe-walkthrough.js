@@ -37,7 +37,7 @@
     var capsule=num('lcPayload',C.dragonPresetMassKg),dest=val('lcMissionDestination')||'earth';
     var plan=(root.UniverseVehicles&&root.UniverseVehicles.plan?
       root.UniverseVehicles.plan(num('lcDragonFuel',0),capsule,dest,shield.id,id):null)||{};
-    return {craft:craft,shield:shield,capsule:plan.capsuleKg!=null?plan.capsuleKg:capsule,
+    return {marsStage:dest==='mars'&&val('lcMarsStage')==='stage',craft:craft,shield:shield,capsule:plan.capsuleKg!=null?plan.capsuleKg:capsule,
       capsuleInput:plan.capsuleInputKg!=null?plan.capsuleInputKg:capsule,
       belowDryFloor:!!plan.belowDryFloor,capsuleWarning:plan.capsuleWarning||null,
       dryFloorKg:plan.dryFloorKg,capsuleFloorKg:plan.capsuleFloorKg,
@@ -281,9 +281,9 @@
       targetAltKm: 200, targetIncDeg: 28.6084,
       label: 'Proven Moon design: Falcon Heavy upper-stage TLI, kit 1,683 kg, Reserve 18 t/core, lunar shield (cores expended)' },
     mars: { vehicle: 'falcon-heavy', spacecraft: 'crew-dragon',
-      capsuleKg: 12519, kitKg: 51582, reserveT: 0, shield: 'lunar',
+      capsuleKg: 12519, kitKg: 1683, reserveT: 18, shield: 'lunar',
       targetAltKm: 200, targetIncDeg: 28.6084,
-      label: 'Mars priced design (NOT proven): kit 51,582 kg priced the old closing-window ~5,350 m/s capture-only total (stale — designer prices the current date; return Δv extra) and is beyond Heavy lift — warnings show why' },
+      label: 'Mars round trip · Falcon Heavy, 1,683 kg kit, lunar shield. Requires a separate experimental 240 t stage in Earth orbit. The computer checks fuel and dates at insertion.' },
     manual: { vehicle: 'falcon9', spacecraft: 'crew-dragon',
       capsuleKg: 12519, kitKg: 0, reserveT: 15, shield: 'leo',
       targetAltKm: 200, targetIncDeg: 28.6084,
@@ -449,7 +449,7 @@
     var orbits = dest === 'moon'
       ? parseLunarOrbits(p.lunarOrbitsChoice || '1',
           p.lunarOrbitsCustom).count : 1;
-    var marsPrice = dest === 'mars'
+    var marsPrice = p.marsStage ? {label:'Orbital stage priced at insertion',dvNeededMps:null} : dest === 'mars'
       ? marsPrice298(p.epochMs, p.dry, p.fuel) : null;
     var dvNeeded = dest === 'earth' ? 100
       : dest === 'manual' ? 0
@@ -552,7 +552,9 @@
         : 'circular lunar orbit needs ~61,000 kg declared on the ' +
           'Dragon-alone architecture — beyond Heavy lift; ' +
           'elliptical capture is the proven trip');
-    if (dest === 'mars')
+    if (p.marsStage && p.shield?.id !== 'lunar') hard.push('Use the lunar shield for high-speed Earth entry');
+    if (p.marsStage) soft.push('Experimental orbital stage · round trip depends on the departure date and flown parking orbit');
+    else if (dest === 'mars')
       hard.push('Mars capture/return is not proven at a liftable ' +
         'design in this model — Δv is priced capture-only ' +
         '(return Δv not included), the flight is not');
@@ -611,7 +613,7 @@
       kitKg: p.kit, onboardKg: p.onboard, capsuleKg: p.capsule,
       liftoffKg: liftoffKg, thrustN: thrustN, tw: tw,
       dvAvailMps: dvAvail, dvNeededMps: dvNeeded,
-      dvNeededScope: dest === 'mars'
+      dvNeededScope: p.marsStage ? 'orbital stage priced at insertion' : dest === 'mars'
         ? 'capture-only (return Δv not included)' : 'mission',
       marsPrice: marsPrice,
       dvStageMps: dvStage, dvMarginMps: dvMargin,
@@ -794,6 +796,7 @@
         return 'LC-39A sits at 28.6° latitude, so Earth rotation already gives ≈408 m/s east and a due-east launch (azimuth 90°) flies a 28.6° inclination — the minimum directly reachable. Launch azimuth sets inclination: cos(i) = cos(lat)·sin(azimuth); ISS 51.6° needs azimuth ≈45.0°. Below 28.6° needs an expensive plane change Δv = 2·v·sin(Δi/2) (≈' + fmt(2 * v * Math.sin(Math.max(0, 28.6084 - i) * Math.PI / 360)) + ' m/s for ' + i.toFixed(1) + '°). The parking-orbit plane is inclined to the Moon plane, so phasing/plane-alignment burns are part of the Moon budget.'; }],
     lcHeatShield: ['The shield that burns away so the crew does not.',
       function () { var p = fuelPlan(); var where = p.dest === 'moon' ? 'Coming home from the Moon you hit air at ~11.0 km/s'
+        : p.marsStage ? 'Select the lunar shield for direct Earth entry. The interplanetary stage separates at 180 km. Shield damage and the parachute limits still apply.'
         : p.dest === 'mars' ? 'The shield matters for coming back to Earth; Mars return guidance is modelled (window wait, escape, corrections, entry, venting, chutes) but no liftable flown trajectory arrives with the fuel to use it, entry heat for a Mars return is not priced yet, and arrival can be faster than a lunar return'
         : p.dest === 'earth' || p.dest === 'manual' ? 'Coming home from Earth orbit you hit air at ~7.8 km/s'
         : 'No return guidance from ' + destinationFor(p.dest).name.replace(/ orbit$/, '') + ' is modelled, so no entry speed is claimed for it; for reference, Earth-orbit entry is ~7.8 km/s and lunar return ~11.0 km/s';
@@ -912,7 +915,7 @@
     moon: { name: 'Moon orbit', arrivalTitle: 'Shield & lunar orbit',
       note: 'Current preset: upper-stage TLI on Falcon Heavy — kit 1,683 kg + 2,562 kg onboard, Reserve 18 t/core, cores expended, stage 2 retained through parking for the MVac Moon burn, elliptical capture (headless; browser/device unproven). Heavy kit instead flies Dragon-alone and is warned short of capture. A low circular orbit is warn-and-allow: on this preset circular-50 is infeasible and guidance captures the best ellipse instead (peri ≈296 km / apo ≈17,752 km measured, splash ≈day 18.3); Dragon-alone capture + return needs ~61,000 kg declared, beyond Heavy lift in this model.' },
     mars: { name: 'Mars orbit', arrivalTitle: 'Shield & Mars capture',
-      note: 'Elliptical Mars capture is proven headless from transfer state. The capture-only price is date-dependent (old static ~5,350 m/s was the closing Dec 2026 window; dated probe 29 Dec 2026 ~9,450 m/s ideal, next window escape ~24 Nov 2028 ~4,529 m/s ideal) and return Δv is not in it (extra ~2,335–3,691 m/s flown headless) — beyond Heavy lift at a liftable declaration; Mars return guidance is modelled (window wait, escape, corrections, entry, venting, chutes) but no flown trajectory arrives with the fuel to use it, and life support, radiation and power are not modelled.' },
+      note: 'For a round trip select the experimental orbital stage and lunar shield. The stage is a separate 240 t vehicle assembled in Earth orbit. Insertion checks the actual trajectory and round-trip fuel. Spacecraft alone uses a capture-only price. The return Δv is not in it. Life support, storage losses and radiation are outside this model.' },
     manual: { name: 'Manual', arrivalTitle: 'Arrival & shield',
       note: 'Manual: guidance will not capture for you — arrival is flown by hand and physics decides. The shield choice still decides whether an Earth entry survives.' }
   };
@@ -938,7 +941,7 @@
   var STEPS = [
     {title:'Spacecraft', ids:['lcSpacecraft']},
     {title:'Rocket', ids:['lcVehicle']},
-    {title:'Destination', ids:['lcMissionDestination']},
+    {title:'Destination', ids:['lcMissionDestination','lcMarsStage']},
     {title:'Return protection',ids:['lcLunarOrbit']},
     {title:'Moon loops',ids:['lcLunarOrbits','lcLunarOrbitsCustom']},
     {title:'Parking orbit height',ids:['lcTargetAlt']},
@@ -978,6 +981,7 @@
     lcVehicle: { falcon9: 'Falcon 9', 'falcon-heavy': 'Falcon Heavy' },
     lcFollowCore: { centre: 'Centre', 'side-left': 'Left', 'side-right': 'Right', dragon: 'Crew Dragon' },
     lcGuidance: { autopilot: 'Autopilot', manual: 'Manual' },
+    lcMarsStage: { stage: 'Round trip · orbital stage', solo: 'Spacecraft alone' },
     lcHeatShield: { leo: 'LEO shield', lunar: 'Lunar shield' },
 
 
@@ -1170,7 +1174,7 @@
 
 
       var totalReq = p.dest === 'moon' ? 4100
-        : p.dest === 'mars'
+        : p.dest === 'mars' && !p.marsStage
           ? marsPrice298(p.epochMs, p.dry, p.fuel).dvNeededMps
           : 0;
       var warn = false;
@@ -1182,7 +1186,8 @@
         : p.dv >= p.req ? ' · departure only — capture total short ⚠'
         : ' · short: declare ≥ ' + fmt(p.reqKg) + ' kg just to depart ⚠';
       if (totalReq > 0 && p.dv < totalReq && !_tliPlan) warn = true;
-      if (!totalReq && p.req > 0) {
+      if (p.marsStage) line += ' · Separate 240 t orbital stage · round trip priced at insertion';
+      if (!p.marsStage && !totalReq && p.req > 0) {
         line += p.dv >= p.req
           ? ' · Earth escape priced (≥ ' + fmt(p.req) + ' m/s from 200 km) — capture at ' + destName.replace(/ orbit$/, '') + ' is not proven or priced ⚠'
           : ' · short of Earth escape: declare ≥ ' + fmt(p.reqKg) + ' kg just to leave ⚠';
@@ -1198,7 +1203,7 @@
         warn = true;
       }
       line += ' · flown ' + fmt(p.flown) + ' kg';
-      if (p.dest === 'mars') { line += ' · ' +
+      if (p.dest === 'mars' && !p.marsStage) { line += ' · ' +
         marsPrice298(p.epochMs, p.dry, p.fuel).label +
         ' — beyond Heavy lift at a liftable declaration ⚠';
         warn = true; }
@@ -1387,7 +1392,8 @@
           (p.dest !== 'earth' && p.dest !== 'manual' && !isFinite(p.req))) {
         line += ' · ⚠ fuel/Δv/flown mass could not be priced — check the entries'; warn = true;
       }
-      if (p.dest === 'earth') line += ' · no departure burn needed';
+      if (p.marsStage) line += ' · 240 t stage in orbit · automatic return';
+    if (p.dest === 'earth') line += ' · no departure burn needed';
       if (p.dest === 'manual') line += ' · manual arrival — guidance will not capture';
       if (p.req > 0 && p.targetAltKm && p.targetAltKm !== 200)
         line += ' · departure priced at the proven 200 km parking orbit, not your ' + fmt(p.targetAltKm) + ' km target';
@@ -1405,6 +1411,7 @@
       (p.onboard ? ' total (' + fmt(p.kit) + ' kit + ' +
         fmt(p.onboard) + ' onboard)' : '') +
       ' → Δv ' + fmt(p.dv) + ' m/s · flown ' + fmt(p.flown) + ' kg';
+    if (p.marsStage) line += ' · 240 t stage in orbit · automatic return';
     if (p.dest === 'earth') line += ' · no departure burn needed';
     if (p.dest === 'manual') line += ' · you fly arrival';
     if (r.warn) line += ' · ⚠ warning — tap i (never blocked)';
@@ -2140,6 +2147,8 @@
       syncRadios();
 
 
+      var marsProfile=$('lcMarsProfile');
+      if(marsProfile) marsProfile.style.display=val('lcMissionDestination')==='mars'?'':'none';
       var lunar = $('lcLunarOrbit'), isMoon = val('lcMissionDestination') === 'moon';
       if (lunar && lunar.closest('label')) lunar.closest('label').style.display = isMoon ? '' : 'none';
 

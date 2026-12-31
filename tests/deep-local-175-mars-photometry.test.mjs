@@ -23,12 +23,12 @@ test('175 Mars photometry numbers: between Lambert and Moon',()=>{
   {w:0.45,strength:0.55,earthshine:0,opposition:0.35});
  /* Centre preserved. */
  assert.ok(Math.abs(E.hapkeFactor173(1,1,0.45,0.55)-1)<1e-12);
- /* Limb mu=0.1 brightness rel centre: Lambert 0.10,
-  * Mars ~0.42, Moon ~0.84 -- dust atmosphere + brighter
-  * regolith sits between, as labelled estimate. */
+ /* Build 242 caps the limb correction at 2.4 before strength mixing. */
+ assert.match(r('universe-env.js'), /f173 = clamp\(f173, 0\.3, 2\.4\)/);
  const mars=0.1*E.hapkeFactor173(0.1,0.1,0.45,0.55);
  const moon=0.1*E.hapkeFactor173(0.1,0.1,0.30,1);
- assert.ok(mars>0.35&&mars<0.50,'Mars limb '+mars);
+ assert.ok(Math.abs(mars-0.177)<1e-12,'Mars limb '+mars);
+ assert.ok(Math.abs(moon-0.24)<1e-12,'Moon limb '+moon);
  assert.ok(mars<moon,'Mars less flat than Moon');
  /* Opposition surge at g=0: 1.35x, vs Moon 2.6x. */
  const surge=b0=>1+b0/(1+0/0.07);
