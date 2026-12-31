@@ -160,3 +160,50 @@ test('stage hardware and tile lifetime use bounded geometry and one outstanding 
 });
 
 test('cancelled asynchronous plan leaves flight state untouched',async()=>{const at=ephemeris(Date.parse('2026-12-30')),s=launch(Date.parse('2026-12-30'),at),original=structuredClone(s);await assert.rejects(M.planAsync(s,at,undefined,()=>false),/superseded/);assert.deepEqual(s,original);});
+
+test('stage plume consumes only live burn state and preserves geometry and framing',async()=>{
+ const T=await import('../lib/three-r180/build/three.module.js');
+ const stage=M.stageMesh(T),jet=stage.children[0],g=jet.geometry,p=g.attributes.position;
+ const low=M.stageEmission({burning:true,actualThrustN:1e6}),high=M.stageEmission({burning:true,actualThrustN:5e6});
+ assert.ok(low.visible&&high.lengthM>low.lengthM&&high.opacity>low.opacity);
+ assert.equal(M.stageEmission({burning:false,actualThrustN:5e6}).visible,false);
+ assert.equal(M.stageEmission({burning:true,actualThrustN:Infinity}).visible,false);
+ assert.equal(M.stageEmission({burning:true,actualThrustN:6e6}).throttle,1);
+ stage.userData.updateStageEmission({burning:true,actualThrustN:1e6});
+ assert.equal(jet.visible,true);
+ assert.ok(p.array.every(Number.isFinite));
+ const a=p.array.slice(0,72),min=Math.min(...Array.from(p.array).filter((_,i)=>i%3===1));
+ stage.userData.updateStageEmission({burning:true,actualThrustN:5e6});
+ assert.equal(jet.geometry,g);assert.equal(g.attributes.position,p);
+ assert.deepEqual(a,p.array.slice(0,72));
+ assert.ok(Math.min(...Array.from(p.array).filter((_,i)=>i%3===1))<min);
+ stage.userData.updateStageEmission({burning:false,actualThrustN:5e6});
+ assert.equal(jet.visible,false);assert.equal(jet.material.opacity,0);
+ assert.ok(M.stageFrameDistance(60,.58).distanceM>M.stageFrameDistance(60,1.77).distanceM);
+ assert.equal(M.stageFrameDistance(60,.58).centerY,M.stageFrameDistance(60,1.77).centerY);
+ let disposals=0;for(const resource of [stage.geometry,stage.material,jet.geometry,jet.material])resource.addEventListener('dispose',()=>disposals++);
+ stage.userData.disposeStage();assert.equal(disposals,4);
+});
+
+test('full-thrust stage is inside the default portrait and landscape camera frustum',async()=>{
+ const T=await import('../lib/three-r180/build/three.module.js');
+ const stage=M.stageMesh(T);stage.userData.updateStageEmission({burning:true,actualThrustN:M.STAGE.thrustN});
+ const c=new T.PerspectiveCamera(60,1,.15,1000),v=new T.Vector3();
+ for(const aspect of [375/640,16/9,1]){
+  const fit=M.stageFrameDistance(60,aspect),center=new T.Vector3(0,fit.centerY,0);
+  for(const direction of [[1,.35,.12],[0,1,1],[-1,-.25,0],[0,.01,-1]]){
+   c.aspect=aspect;c.position.copy(center).addScaledVector(new T.Vector3(...direction).normalize(),fit.distanceM);
+   c.lookAt(center);c.updateProjectionMatrix();c.updateMatrixWorld(true);
+   for(const mesh of [stage,stage.children[0]]){
+    const p=mesh.geometry.attributes.position;
+    for(let i=0;i<p.count;i++){
+     v.fromBufferAttribute(p,i).project(c);
+     assert.ok(Math.abs(v.x)<1&&Math.abs(v.y)<1&&Math.abs(v.z)<1,'Default camera clips stage geometry');
+    }
+   }
+  }
+ }
+ stage.userData.disposeStage();
+ const source=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ assert.match(source,/if\(marsStageVisual\?\.visible\)foreground\.add\(marsStageVisual\)/);
+});

@@ -7,6 +7,24 @@ const P=root.UniversePhysics;
 const {norm,add,sub,mul,unit,cross,dot,bodies,keplerPropagate,lambertTransfer}=P;
 const DAY=86400,SUN=bodies.sun[1],TAU=2*Math.PI;
 const STAGE=Object.freeze({dryKg:34000,fuelKg:206000,ispS:900,reserveKg:3000,thrustN:5e6,accelLimitMps2:18});
+
+
+const STAGE_VISUAL=Object.freeze({noseM:4,tailM:49.6,plumeMaxM:36,radiusM:6.5,engines:3});
+function stageEmission(stage){
+ const f=stage?.burning&&Number.isFinite(stage.actualThrustN)?Math.max(0,Math.min(1,stage.actualThrustN/STAGE.thrustN)):0;
+ return {visible:f>0,throttle:f,lengthM:STAGE_VISUAL.plumeMaxM*Math.sqrt(f),opacity:.52*Math.pow(f,.65)};
+}
+function stageFrameDistance(fovDeg,aspect){
+
+
+
+ const centerY=(STAGE_VISUAL.noseM-STAGE_VISUAL.tailM-STAGE_VISUAL.plumeMaxM)/2;
+ const halfLength=STAGE_VISUAL.noseM-centerY;
+ const radius=Math.hypot(halfLength,STAGE_VISUAL.radiusM+6);
+ const halfV=Math.max(8,Math.min(60,fovDeg/2))*Math.PI/180;
+ const halfH=Math.atan(Math.tan(halfV)*Math.max(.15,aspect||1));
+ return {centerY,distanceM:1.08*radius/Math.sin(Math.min(halfV,halfH))};
+}
 const SOI={earth:924e6,mars:577e6};
 const axis=(a,b)=>unit(cross(a,b));
 const project=(a,n)=>unit(sub(a,mul(n,dot(a,n))));
@@ -514,7 +532,57 @@ function stageMesh(T){
  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
  g.setIndex(indices);g.computeVertexNormals();g.computeBoundingSphere();
  const m=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.65,metalness:.23}));
- m.name='Mars orbital stage';return m;
+ m.name='Mars orbital stage';
+
+
+
+
+ const ep=[],ec=[],ei=[],local=[],rings=12,sectors=24;
+ for(let engine=0;engine<STAGE_VISUAL.engines;engine++){
+  const a=engine*TAU/STAGE_VISUAL.engines,x=2.15*Math.cos(a),z=2.15*Math.sin(a);
+  for(let layer=0;layer<2;layer++){
+   const start=ep.length/3;
+   for(let j=0;j<=rings;j++){
+    const t=j/rings,r0=(layer?1.44:.82),r1=layer?5.2:2.3;
+    const radius=r0+(r1-r0)*Math.pow(t,.75);
+    const alpha=(layer?.38:.66)*Math.exp(-3.2*t)*(1-t)**2;
+    const tint=new T.Color(layer?0x9bb9dc:0xe7efff);
+    for(let k=0;k<sectors;k++){
+     const ang=k*TAU/sectors,dx=radius*Math.cos(ang),dz=radius*Math.sin(ang);
+     ep.push(x+dx,-STAGE_VISUAL.tailM-t*STAGE_VISUAL.plumeMaxM,z+dz);
+     ec.push(tint.r,tint.g,tint.b,alpha);
+     local.push(t,x,z,dx,dz);
+     if(j){const b=start+j*sectors+k,c=start+j*sectors+(k+1)%sectors;ei.push(b-sectors,c-sectors,b,b,c-sectors,c);}
+    }
+   }
+  }
+ }
+ const eg=new T.BufferGeometry(),position=new T.Float32BufferAttribute(ep,3);
+ position.setUsage(T.DynamicDrawUsage);
+ eg.setAttribute('position',position);eg.setAttribute('color',new T.Float32BufferAttribute(ec,4));eg.setIndex(ei);eg.computeBoundingSphere();
+
+ const em=new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,blending:T.NormalBlending});
+ const exhaust=new T.Mesh(eg,em);exhaust.name='Mars stage commanded vacuum exhaust';exhaust.visible=false;
+ m.add(exhaust);
+ let lastThrottle=-1;
+ m.userData.updateStageEmission=stage=>{
+  const state=stageEmission(stage);exhaust.visible=state.visible;
+  em.opacity=state.opacity;
+  if(state.visible&&state.throttle!==lastThrottle){
+   const p=position.array,spread=.68+.32*Math.sqrt(state.throttle);
+   for(let i=0,j=0;i<p.length;i+=3,j+=5){
+    const t=local[j],f=1+(spread-1)*t;
+    p[i]=local[j+1]+local[j+3]*f;
+    p[i+1]=-STAGE_VISUAL.tailM-t*state.lengthM;
+    p[i+2]=local[j+2]+local[j+4]*f;
+   }
+   position.needsUpdate=true;
+  }
+  lastThrottle=state.throttle;
+  return state;
+ };
+ m.userData.disposeStage=()=>{eg.dispose();em.dispose();g.dispose();m.material.dispose();};
+ return m;
 }
-root.UniverseMars={STAGE,plan,planAsync,advance,createTiles,stageMesh};
+root.UniverseMars={STAGE,STAGE_VISUAL,plan,planAsync,advance,createTiles,stageMesh,stageEmission,stageFrameDistance};
 })(typeof window==='undefined'?globalThis:window);

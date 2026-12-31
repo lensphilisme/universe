@@ -6,7 +6,7 @@ const snap=Falcon.runMission({vehicle:'falcon-heavy',dragonMassKg:14732,stage1Re
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME||undefined,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
  try{
-  const page=await browser.newPage({viewport:{width:750,height:520}});let errors=0;
+  const page=await browser.newPage({viewport:{width:750,height:520}});let errors=0;page.setDefaultTimeout(120000);
   page.on('pageerror',err=>{if(errors++<4)console.log(err.stack.slice(0,550))});
   page.on('console',m=>{if(m.type()==='error'&&m.text().includes('Shader Error')){errors++;console.log(m.text().slice(0,450))}});
   await page.goto((process.env.URL||'http://127.0.0.1:8539')+'/simulation.html?destinationqa=1',{waitUntil:'domcontentloaded'});
@@ -44,8 +44,23 @@ const snap=Falcon.runMission({vehicle:'falcon-heavy',dragonMassKg:14732,stage1Re
   assert.ok(burn.phase==='mars-injection-burn'&&burn.thrustN>0&&burn.thrustN<=5e6&&burn.fuel<burn.before&&burn.flow>0&&burn.load<1.84);
   assert.ok(burn.cruises.every(c=>c.missM<1&&c.errorEstimateM<=250&&c.gravityIds.length===12));
   if(process.env.STAGE_RENDER){
-   const r=await page.evaluate(async()=>{await UniverseMarsStageCaptureQA();return UniverseDestinationCapture(1600,900)});
+   const r=await page.evaluate(async()=>{await UniverseMarsStageCaptureQA();const capture=UniverseDestinationCapture(1600,900);return {png:capture.png,audit:UniverseMarsVisualAuditQA()};});
+   console.log('Stage render audit',r.audit);
+   assert.ok(r.audit.visible&&r.audit.nearPass&&r.audit.stageDraws>0&&r.audit.plumeVisible&&r.audit.plumeDraws>0&&r.audit.thrustN>0&&r.audit.passes.includes('near-vehicle'));
    fs.writeFileSync(process.env.STAGE_RENDER,Buffer.from(r.png.split(',')[1],'base64'));
+   if(process.env.STAGE_PORTRAIT){
+    const p=await page.evaluate(()=>{const c=UniverseDestinationCapture(750,1280);return {png:c.png,audit:UniverseMarsVisualAuditQA()}});
+    assert.ok(p.audit.stageDraws>r.audit.stageDraws&&p.audit.plumeDraws>r.audit.plumeDraws);
+    fs.writeFileSync(process.env.STAGE_PORTRAIT,Buffer.from(p.png.split(',')[1],'base64'));
+   }
+   const cutoff=await page.evaluate(()=>{
+    const f=UniverseState.current.flight.physicalTransfer,b=f.marsStage.legs.find(l=>l.event==='TMI');
+    if(f.state.elapsed<b.end)UniversePhysicalAdvance(b.end-f.state.elapsed);
+    UniverseDestinationCapture(640,360);
+    return UniverseMarsVisualAuditQA();
+   });
+   console.log('Stage cutoff audit',cutoff);
+   assert.ok(cutoff.visible&&!cutoff.plumeVisible&&cutoff.thrustN===0);
   }
   console.log(await page.evaluate(()=>{
    const f=UniverseState.current.flight.physicalTransfer,phases=new Set();

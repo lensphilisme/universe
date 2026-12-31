@@ -28,7 +28,7 @@
   if (root) root.UniverseBuild = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (root) {
   'use strict';
-  var STAMP = '2026-12-31-deep-local-308-mars-finite';
+  var STAMP = '2026-12-31-deep-local-308-mars-stageviz';
 
   function currentStamp() {
     if (STAMP) return STAMP;
