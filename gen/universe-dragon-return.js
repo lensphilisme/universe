@@ -82,6 +82,14 @@ const surfaceCells=surfaceRows.map(row=>{const cells=[];for(const m of row.match
 function classifySurface(geo,elevationM){
  const source='Natural Earth 1:110m country outlines, buffered 3-degree cells';
  if(!geo||!Number.isFinite(geo.latitudeDeg)||!Number.isFinite(geo.longitudeDeg)||Math.abs(geo.latitudeDeg)>85||!Number.isFinite(elevationM))return {kind:'unknown',source,verified:false};
+
+
+
+
+
+
+
+ if(elevationM<=0)return {kind:'open-water-candidate',source:'DEM elevation at/below sea level; '+source,verified:false};
  const j=Math.min(59,Math.floor((90-geo.latitudeDeg)/3)),i=Math.floor((wrapDeg(geo.longitudeDeg)+180)/3);
  let end=0,cell='U';const cells=surfaceCells[j];
  for(let k=0;k<cells.length;k+=2){end+=cells[k+1];if(i<end){cell=cells[k];break;}}
@@ -387,7 +395,7 @@ function create(initial,opts={}){
  const ispS=Number.isFinite(prop.ispS)&&prop.ispS>0?prop.ispS:300,thrustN=Number.isFinite(prop.thrustN)&&prop.thrustN>=0?prop.thrustN:1600,ve=ispS*G;
  const onboardCap=root.UniverseDraco?.CAPACITY??2562;
  const onboardKg0=Number.isFinite(prop.onboardKg)?Math.max(0,Math.min(onboardCap,prop.onboardKg)):nominal;
- let remainingDv=dv,burnedDv=0,burnEnabled=true,actualThrustN=0,massFlowKgS=0,contact=null,waterSession=null,waterStartT=null,waterDirection=null,waterNorth=null,waterTerminalPhase=null;
+ let remainingDv=dv,burnedDv=0,burnEnabled=true,actualThrustN=0,massFlowKgS=0,contact=null,waterSession=null,waterStartT=null,waterDirection=null,waterNorth=null,waterTerminalPhase=null,contactSession284=false;
  let trunkJettisoned=false;
  const componentHolder={...prop,spacecraft:prop.spacecraft||'crew-dragon',
   dryKg,fuelKg,thrustN,ispS};
@@ -432,17 +440,27 @@ function create(initial,opts={}){
   if(done)return 'Too late to vent — return already complete; entry mass and parachute envelope decided.';
   if(norm(p)-R<=130000)return 'Too late to vent — already in the atmosphere; entry mass and parachute envelope decide.';
   return null;}
- function ventExcess(){
+ function ventExcess(shedResidual=false){
   if(ventBlockedReason())return 0;
   const entryMass=entryMassKg();
-  if(entryMass<=VENT_TRIGGER_KG)return 0;
+
+
+
+
+
+
+
+  if(!shedResidual&&entryMass<=VENT_TRIGGER_KG)return 0;
   const targetFuel=Math.min(1500,Math.max(0,VENT_TRIGGER_KG-Math.min(dryKg,9500)));
   const ventKg=Math.max(0,fuelKg-targetFuel);
   if(!(ventKg>0))return 0;
   fuelKg-=ventKg;ventedKg+=ventKg;ventRateKgS=ventKg/10;ventUntilT=t+10;
   entryMassWarning='Entry mass '+Math.round(entryMass)+
+   (entryMass>VENT_TRIGGER_KG?
    ' kg exceeds the parachute envelope (drogue gate 180 m/s, '+
-   '12 kPa) — vented '+Math.round(ventKg)+
+   '12 kPa) — vented ':
+   ' kg carries excess residual propellant for splashdown — vented ')+
+   Math.round(ventKg)+
    ' kg of propellant to '+Math.round(entryMassKg())+
    ' kg entry mass. Hold venting to fly it heavy: physics decides.';
   emit('propellant-vent');
@@ -550,7 +568,7 @@ function create(initial,opts={}){
    for(const f of debris.fragments)fragments.push({positionM:f.positionM.slice(),velocityMps:f.velocityMps.slice(),massKg:f.massKg,beta:f.beta,phase:f.phase,altitudeM:Math.max(0,norm(f.positionM)-R),speedMps:groundSpeed(f.positionM,f.velocityMps),heatLoadJm2:f.heatLoadJm2,peakHeatWm2:f.peakHeatWm2,glow:f.glow,impactSpeedMps:f.impactSpeedMps});
    debrisSnap={falling:sum.falling,burned:sum.burned,impacted:sum.impacted,total:sum.total,spawnedAt:debris.spawnedAt,fragments};}
   const eventsSnap=[];for(const e of events)eventsSnap.push({...e});
-  return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed,flightPathAngleDeg:Math.asin(clamp(radialSpeed/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{spacecraft:prop.spacecraft||'crew-dragon',jetMode:'aft',dryKg,fuelKg,onboardKg:Math.min(onboardKg0,fuelKg),kitKg:Math.max(0,fuelKg-Math.min(onboardKg0,fuelKg)),ispS,thrustN,availableThrustN,actualThrustN,massFlowKgS,fuelSource,dracoAllocation,ports:dracoAllocation?.ports||Draco?.portSummary(componentHolder)||[]}  ,massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,densityKgM3:m.rho,aoaDeg:contact?0:(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?12:8),orientation:contact?'axial':(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?'shield':'axial'),entryAero:EntryAero?EntryAero.entryState({densityKgM3:m.rho,speedMps:m.speed,heatWm2:m.heat,qPa:m.q,altitudeM:m.h,aoaDeg:contact?0:(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?12:8),orientation:contact?'axial':(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?'shield':'axial'),shieldRemaining}):null,canopy:EntryAero?EntryAero.canopyState({phase:mainAt!==null?'main':drogueAt!==null?'drogue':'capsule',phaseTimeS:mainAt!==null?t-mainAt:drogueAt!==null?t-drogueAt:0,qPa:m.q,speedMps:m.speed,  canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,contact:!!contact,elapsedS:t,destroyed:chuteFailed}):null,  peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure?.includes('breakup')?0:smooth01((t-mainAt)/VEHICLE.mainReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:smooth01((t-drogueAt)/VEHICLE.drogueReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,components:Components?{capsule:Components.summary(capsuleAssembly),trunk:Components.summary(trunkAssembly)}:null  ,chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',deployQueued:commandChute&&mainAt===null&&!chuteFailed&&!done&&!failure,  ventedKg,ventRateKgS:t<=ventUntilT?ventRateKgS:0,ventThrustReaction:'thrustless-unknown',entryMassKg:entryMassKg(),entryMassWarning,trunkJettisoned,separatedTrunk:null  ,failure,failedAt,destroyed,debris:debrisSnap,events:eventsSnap};}
+  return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed,flightPathAngleDeg:Math.asin(clamp(radialSpeed/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{spacecraft:prop.spacecraft||'crew-dragon',jetMode:'aft',dryKg,fuelKg,onboardKg:Math.min(onboardKg0,fuelKg),kitKg:Math.max(0,fuelKg-Math.min(onboardKg0,fuelKg)),ispS,thrustN,availableThrustN,actualThrustN,massFlowKgS,fuelSource,dracoAllocation,ports:dracoAllocation?.ports||Draco?.portSummary(componentHolder)||[]}  ,massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,densityKgM3:m.rho,aoaDeg:contact?0:(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?12:8),orientation:contact?'axial':(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?'shield':'axial'),entryAero:EntryAero?EntryAero.entryState({densityKgM3:m.rho,speedMps:m.speed,heatWm2:m.heat,qPa:m.q,altitudeM:m.h,aoaDeg:contact?0:(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?12:8),orientation:contact?'axial':(m.speed>500&&dot(p,v)<0&&mainAt===null&&drogueAt===null?'shield':'axial'),shieldRemaining}):null,canopy:EntryAero?EntryAero.canopyState({phase:mainAt!==null?'main':drogueAt!==null?'drogue':'capsule',phaseTimeS:mainAt!==null?t-mainAt:drogueAt!==null?t-drogueAt:0,qPa:m.q,speedMps:m.speed,  canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,contact:!!contact,elapsedS:t,destroyed:chuteFailed}):null,  peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure?.includes('breakup')?0:smooth01((t-mainAt)/VEHICLE.mainReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:smooth01((t-drogueAt)/VEHICLE.drogueReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,contactAgeS:capsuleAssembly?.contactAgeS||0,surfaceContact:!!contact,waterContact:!!waterSession&&!!capsuleAssembly?.floating,contactSpeedMps:contact?contact.speedMps:null,components:Components?{capsule:Components.summary(capsuleAssembly),trunk:Components.summary(trunkAssembly)}:null  ,chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',deployQueued:commandChute&&mainAt===null&&!chuteFailed&&!done&&!failure,  ventedKg,ventRateKgS:t<=ventUntilT?ventRateKgS:0,ventThrustReaction:'thrustless-unknown',entryMassKg:entryMassKg(),entryMassWarning,trunkJettisoned,separatedTrunk:null  ,failure,failedAt,destroyed,debris:debrisSnap,events:eventsSnap};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
 
 
@@ -678,11 +696,11 @@ function create(initial,opts={}){
 
 
 
-  if(typeof next.ventHold==='boolean'){ventHold=next.ventHold;if(!ventHold){const blocked=ventBlockedReason();if(blocked)entryMassWarning=blocked;else ventExcess();}}
+  if(typeof next.ventHold==='boolean'){ventHold=next.ventHold;if(!ventHold){const blocked=ventBlockedReason();if(blocked)entryMassWarning=blocked;else ventExcess(true);}}
   if(next.vent===true){
    const blocked=ventBlockedReason();
    if(blocked)entryMassWarning=blocked;
-   else if(!(ventExcess()>0))entryMassWarning='Entry mass inside the parachute envelope — nothing to vent.';
+   else if(!(ventExcess(true)>0))entryMassWarning='Residual propellant at or below the 1,500 kg entry reserve — nothing to vent.';
   }
   return snapshot();
  }
@@ -694,8 +712,11 @@ function create(initial,opts={}){
 
   const degrees=(Math.atan2(p[1],p[0])-W*(t+epoch))*180/Math.PI;
   const longitude=(((degrees+180)%360)+360)%360-180;
-  contact={positionM:p.slice(),velocityMps:v.slice(),downrangeM:(angle-W*(t+epoch))*R,referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,referenceElevationM:datum,contactAltitudeM:site.heightM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
   const surfaceClass=classifySurface(site.geo,site.elevationM);
+
+
+
+  contact={positionM:p.slice(),velocityMps:v.slice(),downrangeM:(angle-W*(t+epoch))*R,referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,referenceElevationM:datum,contactAltitudeM:site.heightM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:surfaceClass.kind==='unknown',target:null};
   contact.surfaceClass=surfaceClass;
   const upS=1/Math.max(1e-12,norm(p));
   const radial=0+(v[0]+W*p[1])*(p[0]*upS)+(v[1]-W*p[0])*(p[1]*upS)+v[2]*(p[2]*upS);
@@ -729,6 +750,14 @@ function create(initial,opts={}){
    waterSession=createWaterEntry(-radial,mass(),{initialEastMps:dot(vr,east),initialNorthMps:dot(vr,north),ocean:opts.ocean,durationS:30,initialTiltEastRad:Math.atan2(dot(axis,east),forward),initialTiltNorthRad:Math.atan2(dot(axis,north),forward)});
    waterStartT=t;waterDirection=east;waterNorth=north;waterTerminalPhase=phase;
    contact.waterEntry=waterSession.report();done=false;phase='water-entry';
+  }else if(mainAt!==null&&!failure&&!destroyed&&speed<=15&&radial<=0){
+
+
+
+
+
+
+   contactSession284=true;done=false;
   }
   stepComponents(.1,true,!!waterSession);
   actualThrustN=0;massFlowKgS=0;dracoAllocation=Draco?.allocate({prop:componentHolder,mode:'off',power:0,dt:.1,ambientPressurePa:101325,debit:false})||null;emit(phase);
@@ -766,9 +795,20 @@ function create(initial,opts={}){
 
 
 
+
+
+
+
   if(!(dt>0&&dt<=5))throw Error('Return step must be 0–5 s');
-  if(dt>.5){let rem=dt,snap=snapshot();while(rem>1e-12&&!done){const h=Math.min(.5,rem);snap=step(h);rem-=h;}return snap;}
+  const _cap277=(drogueAt!==null||mainAt!==null)&&!failure?.includes('breakup')?.1:.5;
+  if(dt>_cap277){let rem=dt,snap=snapshot();while(rem>1e-12&&!done){const h=Math.min(_cap277,rem);snap=step(h);rem-=h;}return snap;}
   if(waterSession)return advanceWater(dt);
+  if(contactSession284){
+   t+=dt;const _spin284=W*dt,_c284=Math.cos(_spin284),_s284=Math.sin(_spin284);
+   p=[_c284*p[0]-_s284*p[1],_s284*p[0]+_c284*p[1],p[2]];v=[-W*p[1],W*p[0],0];angle+=_spin284;lastAngle=Math.atan2(p[1],p[0]);
+   stepComponents(dt,true,false);glow*=Math.exp(-dt/1.8);
+   if((capsuleAssembly?.contactAgeS||0)>=12||t>18000){done=true;contactSession284=false;}
+   return snapshot();}
   if(contact&&debris&&!debris.resolved){advanceDebris(dt);stepComponents(dt,true,!!waterSession);t+=dt;glow*=Math.exp(-dt/1.8);
    if(debris.resolved||t>18000){done=true;emit('debris-resolved');}return snapshot();}
 
@@ -782,7 +822,7 @@ function create(initial,opts={}){
 
 
 
-  if(!ventHold&&m0.h>130000)ventExcess();
+  if(!ventHold&&m0.h>130000)ventExcess(phase!=='deorbit');
 
   if(drogueAt===null&&!failure&&Number.isFinite(bank)&&Number.isFinite(bankCommand))bank+=clamp(bankCommand-bank,-15*dt,15*dt);
 

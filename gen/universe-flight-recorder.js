@@ -83,7 +83,15 @@
 
 
 
-  var KEEP_KEY_227 = /^(phase|warp|warpEffective228|launchT|paused|fps|programs|programsBySource|anticipation|warmup|residency|queue|lod|restore|evictionPending|earthTiles|guidance|mission|camera|heavyWindow|destinationPrecompile|gpuRelease|programAudit)$/;
+
+
+
+
+
+
+
+  var KEEP_KEY_291 = /^(detail291|availDvMps|burning|burnPhase|burnCount|activeBurn|lastBurn|usAttached|usFuelKg|usUsedDvMps|tliIgnitionPlaneDeg|tliIgnitionLeadDeg|directTli|directLeadDeg|directLeadTargetDeg|directFinal|directFinalBurnedMps|directFinalFailedS|tliWaitWarning|parkingPeriAltKm|parkingApoAltKm|earthPeriAltKm|earthApoAltKm|earthPeriodH|moonPeriAltKm|moonApoAltKm|missionPeriBody|predMissKm|predMissStaleKm|predMissAsOfS|predMissAsOfPhase|predCaptureAvailMps|predPeriluneAltKm|phaseAdjustOrbits|phasingSinceS|phasingWarning|corrTotalDvMps|lastCorrDvMps|corrBaseMissKm|capturePeriAltKm|captureApoAltKm|captureIncDeg|captureDvMps|teiNeedMps|teiMarginMps|lunarTarget|lunarCompleted|lunarRemaining|lunarPeriodH|lunarPeriAltKm|lunarApoAltKm|lunarAltKm|lunarSpeedKmh|lunarPeriSpeedKmh|lunarApoSpeedKmh|lunarMaintBurnedMps|lunarCircTargetKm|lunarCircDegraded|lunarCircPeriAltKm|lunarCircApoAltKm|lunarCircMarginMps|lunarCircTeiNeedMps|returnArmedBy|retWaitSinceS|teiArmedS|teiDvMps|teiBurnedMps|retMaintBurnedMps|bestPerigeeKm|reservePerigeeKm|entryGammaDeg|corrBurnedMps|earthAltKm|planeAsOfPhase)$/;
+  var KEEP_KEY_227 = /^(phase|warp|warpEffective228|launchT|paused|fps|programs|programsBySource|anticipation|warmup|residency|queue|lod|restore|evictionPending|earthTiles|guidance|mission|camera|heavyWindow|destinationPrecompile|gpuRelease|programAudit|flight290|governor|viewSwitch)$/;
   function sanitize(value, depth, deep194) {
     depth = depth || 0;
     if (value === null || value === undefined) return null;
@@ -99,10 +107,10 @@
     if (t === 'object') {
       var out = {}, allKeys = Object.keys(value), keys = allKeys.slice(0, 40);
       for (var ki = 40; ki < allKeys.length; ki++)
-        if (KEEP_KEY_194.test(allKeys[ki]) || KEEP_KEY_227.test(allKeys[ki])) keys.push(allKeys[ki]);
+        if (KEEP_KEY_194.test(allKeys[ki]) || KEEP_KEY_227.test(allKeys[ki]) || KEEP_KEY_291.test(allKeys[ki])) keys.push(allKeys[ki]);
       for (var i = 0; i < keys.length; i++) {
         if (SENSITIVE_KEY.test(keys[i])) continue;
-        try { out[keys[i]] = sanitize(value[keys[i]], depth + 1, deep194 || keys[i] === 'residency'); } catch (e) { out[keys[i]] = '[unreadable]'; }
+        try { out[keys[i]] = sanitize(value[keys[i]], depth + 1, deep194 || keys[i] === 'residency' || keys[i] === 'guidance');   } catch (e) { out[keys[i]] = '[unreadable]'; }
       }
       return out;
     }
@@ -136,7 +144,7 @@
     var out = {
       teiDvMps: pick(['teiDvMps', '_teiDv', 'teiDv']),
       availDvMps: pick(['availDvMps', 'availDv', 'availableDvMps']),
-      captureDvMps: pick(['captureDvMps']),
+      captureDvMps: pick(['captureDvMps']) !== null ? pick(['captureDvMps']) : pickNum(g.detail291 || {}, ['captureDvMps']),
       captureIncDeg: pick(['captureIncDeg', '_retIncDeg', 'retIncDeg']),
       bestPerigeeKm: pick(['bestPerigeeKm']),
       reservePerigeeKm: pick(['reservePerigeeKm']),
@@ -173,6 +181,12 @@
     var g = state.guidance || {}, m = state.mission || {}, r = state.residency || {}, c = state.camera || {};
     var out = { phase: state.phase || null, warp: num(state.warp), paused: !!state.paused,
       camera: { mode: c.mode || null, capsuleDistanceM: num(c.capsuleDistanceM), padDistanceM: num(c.padDistanceM),
+        viewDistM: num(c.viewDistM),
+        sep281: (c.sep281 && typeof c.sep281 === 'object') ? { kind: c.sep281.blendKind || null,
+          mult: num(c.sep281.mult), effDistM: num(c.sep281.effDistM), chosenDistM: num(c.sep281.chosenDistM),
+          lagM: num(c.sep281.lagM), residM: num(c.sep281.residM), otherRadius: num(c.sep281.otherRadius) } : null,
+        capsuleNDC281: Array.isArray(c.capsuleNDC281) ? c.capsuleNDC281.slice(0,3).map(num) : null,
+        stageGapM281: num(c.stageGapM281),
 
 
 
@@ -191,6 +205,18 @@
         textures: num(r.textures), geometries: num(r.geometries), jsHeapMiB: num(r.jsHeapMiB),
         drawCalls: num(r.drawCalls) },
       programs: num(state.programs), fps: num(state.fps),
+
+
+      programsTop282: (state.programsBySource && state.programsBySource.programsBySource)
+        ? Object.keys(state.programsBySource.programsBySource)
+            .map(function(k){return [String(k).slice(0,32), num(state.programsBySource.programsBySource[k])];})
+            .filter(function(e){return e[1] !== null;})
+            .sort(function(a,b){return b[1]-a[1];}).slice(0,4) : null,
+      programsLastJump282: (state.programsBySource && state.programsBySource.lastJump)
+        ? { source: String(state.programsBySource.lastJump.source||'').slice(0,32),
+            added: num(state.programsBySource.lastJump.added),
+            removed: num(state.programsBySource.lastJump.removed),
+            total: num(state.programsBySource.lastJump.total) } : null,
       evictionPending: num(state.evictionPending),
       queue: state.queue ? { running: num(state.queue.running), queued: num(state.queue.queued) } : null,
       frame: state.frame || null };
@@ -198,9 +224,52 @@
       elapsedS: num(g.elapsedS),
       fuelKg: num(g.fuelKg), apoAltKm: num(g.apoAltKm), planeDeg: num(g.planeDeg),
       moonDistKm: num(g.moonDistKm), appliedWarp: num(g.appliedWarp), lastBurnAgoS: num(g.lastBurnAgoS) };
+
+
+
+
+    var d291 = (g.detail291 && typeof g.detail291 === 'object') ? g.detail291 : null;
+    if (d291 && out.guidance) {
+      var keep291 = ['availDvMps','planeAsOfPhase','earthAltKm','burning','burnPhase','burnCount',
+        'usAttached','usFuelKg','usUsedDvMps','tliIgnitionPlaneDeg','tliIgnitionLeadDeg','directTli',
+        'directLeadDeg','directLeadTargetDeg','directFinal','directFinalBurnedMps','directFinalFailedS',
+        'tliWaitWarning','parkingPeriAltKm','parkingApoAltKm','earthPeriAltKm','earthApoAltKm',
+        'earthPeriodH','moonPeriAltKm','moonApoAltKm','missionPeriBody','predMissKm','predMissStaleKm',
+        'predMissAsOfS','predMissAsOfPhase','predCaptureAvailMps','predPeriluneAltKm','phaseAdjustOrbits',
+        'phasingSinceS','phasingWarning','corrTotalDvMps','lastCorrDvMps','corrBaseMissKm','capturePeriAltKm',
+        'captureApoAltKm','captureIncDeg','captureDvMps','teiNeedMps','teiMarginMps','lunarTarget',
+        'lunarCompleted','lunarRemaining','lunarPeriodH','lunarPeriAltKm','lunarApoAltKm','lunarAltKm',
+        'lunarSpeedKmh','lunarPeriSpeedKmh','lunarApoSpeedKmh','lunarMaintBurnedMps','returnArmedBy',
+        'retWaitSinceS','teiArmedS','teiDvMps','teiBurnedMps','retMaintBurnedMps','bestPerigeeKm',
+        'reservePerigeeKm','entryGammaDeg','corrBurnedMps'];
+      var det291 = {};
+      keep291.forEach(function (k) {
+        var v = d291[k];
+        if (v === null || v === undefined) return;
+        if (typeof v === 'number') { if (Number.isFinite(v)) det291[k] = num(v); }
+        else if (typeof v === 'boolean') det291[k] = v;
+        else if (typeof v === 'string') det291[k] = v.slice(0, 160);
+      });
+      ['activeBurn','lastBurn'].forEach(function (k) {
+        var b = d291[k];
+        if (!b || typeof b !== 'object') return;
+        var bo = {};
+        ['startS','endS','dvMps','fuelStartKg','fuelEndKg','usFuelStartKg','usFuelEndKg','moonDistKm']
+          .forEach(function (bk) { if (num(b[bk]) !== null) bo[bk] = num(b[bk]); });
+        if (b.phase) bo.phase = String(b.phase).slice(0, 40);
+        if (Object.keys(bo).length) det291[k] = bo;
+      });
+      if (Object.keys(det291).length) out.guidance.detail291 = det291;
+    }
     if (state.mission) {
       out.mission = { t: num(m.t), phase: m.phase || null, periKm: num(m.periKm),
         apoKm: num(m.apoKm), altKm: num(m.altKm),
+        speedMps: num(m.speedMps), sep281: m.sep281 != null ? !!m.sep281 : null,
+        sideSep281: m.sideSep281 != null ? !!m.sideSep281 : null,
+        events281: Array.isArray(m.events281) ? m.events281.slice(-6).map(function(e){return {type:String(e.type||'').slice(0,32),t:num(e.t)};}) : null,
+        escape282: (m.escape282 && typeof m.escape282 === 'object') ? { aborted: !!m.escape282.aborted,
+          phase: m.escape282.phase || null, mode: m.escape282.mode || null, power: num(m.escape282.power),
+          fuelKg: num(m.escape282.fuelKg), elapsedS: num(m.escape282.elapsedS), thrustN: num(m.escape282.thrustN) } : null,
         seco: m.seco != null ? !!m.seco : null };
 
 
@@ -217,7 +286,16 @@
         shieldPct: num(ret229.shieldPct), trunk: ret229.trunk != null ? !!ret229.trunk : null,
         drogueReq: ret229.drogueReq != null ? !!ret229.drogueReq : null,
         mainReq: ret229.mainReq != null ? !!ret229.mainReq : null,
-        chuteFailure: ret229.chuteFailure || null, stop: ret229.stop || null };
+        chuteFailure: ret229.chuteFailure || null, stop: ret229.stop || null,
+        canopyCollapse281: num(ret229.canopyCollapse281), lineSlack281: num(ret229.lineSlack281),
+        sunDotUp281: num(ret229.sunDotUp281), daylight01281: num(ret229.daylight01281),
+        contact281: (ret229.contact281 && typeof ret229.contact281 === 'object') ? {
+          lat: num(ret229.contact281.lat), lon: num(ret229.contact281.lon),
+          heightM: num(ret229.contact281.heightM), terrainM: num(ret229.contact281.terrainM),
+          surfaceClass: ret229.contact281.surfaceClass || null,
+          datum: (ret229.contact281.datum && typeof ret229.contact281.datum === 'object') ? {
+            altitudeM: num(ret229.contact281.datum.altitudeM), buriedM: num(ret229.contact281.datum.buriedM),
+            datumRadiusM: num(ret229.contact281.datum.datumRadiusM), rangeM: num(ret229.contact281.datum.rangeM) } : null } : null };
     }
     var feas = feasibilityFrom(state);
     if (feas) out.feasibility = feas;
@@ -255,13 +333,50 @@
       out.launchT = lt228;
       out.launchWindow = lt228 < -30 ? 'pad-drain' : lt228 <= 120 ? 'ascent' : 'other';
     }
+
+
+
+
+    var f290 = (state.flight290 && typeof state.flight290 === 'object') ? state.flight290 : null;
+    if (f290) {
+      var gov290 = (state.governor && typeof state.governor === 'object') ? state.governor : {};
+      out.f290 = { view: f290.viewChosen || null, eye: f290.eyeStop || null,
+        cabin: f290.cabin ? true : null, cabinMode: f290.cabinMode || null,
+        cutaway: f290.cutaway ? true : null,
+        s1Thr: num(f290.s1Thr), s2Thr: num(f290.s2Thr),
+        boostPhase: f290.boosterPhase || null, boostThr: num(f290.boosterThr),
+        jets: num(f290.activeJets), fireSteps: num(gov290.fireSteps),
+        plume1Vis: f290.plume1Vis != null ? !!f290.plume1Vis : null,
+        plume1Scale: num(f290.plume1Scale),
+        plume2Vis: f290.plume2Vis != null ? !!f290.plume2Vis : null,
+        plume2Scale: num(f290.plume2Scale),
+        sep: f290.sep != null ? !!f290.sep : null,
+        relVelMps: num(f290.relVelMps), warpApplied: num(f290.warpApplied) };
+      Object.keys(out.f290).forEach(function (k) { if (out.f290[k] === null) delete out.f290[k]; });
+      if (!Object.keys(out.f290).length) delete out.f290;
+    }
     if (!out.residency.censusValidity) delete out.residency.censusValidity;
     if (out.guidance && out.guidance.elapsedS === null) delete out.guidance.elapsedS;
     if (out.mission && out.mission.altKm === null) delete out.mission.altKm;
 
 
+
+    if (out.camera) { if (!out.camera.sep281) delete out.camera.sep281;
+      if (!out.camera.capsuleNDC281) delete out.camera.capsuleNDC281;
+      if (out.camera.stageGapM281 === null) delete out.camera.stageGapM281;
+      if (out.camera.viewDistM === null) delete out.camera.viewDistM; }
+    if (out.mission) { if (out.mission.speedMps === null) delete out.mission.speedMps;
+      if (out.mission.sep281 === null) delete out.mission.sep281;
+      if (out.mission.sideSep281 === null) delete out.mission.sideSep281;
+      if (!out.mission.events281) delete out.mission.events281;
+      if (!out.mission.escape282) delete out.mission.escape282;
+      if (out.mission.ret) { var _r281 = out.mission.ret;
+        ['canopyCollapse281','lineSlack281','sunDotUp281','daylight01281'].forEach(function(k){ if (_r281[k] === null) delete _r281[k]; });
+        if (!_r281.contact281) delete _r281.contact281; } }
     if (out.dispose && Object.keys(out.dispose).every(function (k) { return out.dispose[k] === null; })) delete out.dispose;
     if (out.firstUse === null) delete out.firstUse;
+    if (!out.programsTop282 || !out.programsTop282.length) delete out.programsTop282;
+    if (!out.programsLastJump282) delete out.programsLastJump282;
     return out;
   }
 
@@ -289,7 +404,39 @@
         dvJumpCount: 0, dvJumpMaxMps: null, dvResetCount: 0, periJumpCount: 0, periJumpMaxKm: null,
         missionBackCount: 0, lastJump: null },
       stuck: { worstMs: null, worstPhase: null, worstMissionDeltaS: null },
+      flight281: { lastMissionT: null, lastPhase: null, lastSpeedMps: null, lastAltKm: null,
+        camPulseMaxRatio: null, camPulseAtMs: null, camPulseMissionT: null, camPulseKind: null,
+        capsuleOffFrame: 0, capsuleMaxNdc: null, stageGapMaxM: null },
+      flight290: newFlight290(),
+      moon291: newMoon291(),
       prevSample: null, curPhase: null, curPhaseSinceMs: null, curPhaseMissionT: null, paused: false };
+  }
+  function newFlight290() {
+    return { viewsSeen: {}, internalSamples: 0, internalFirstT: null, internalWhileExternal: 0,
+      cutawaySamples: 0, tinyFireSamples: 0, tinyFireFirstT: null, tinyFireMinScale: null,
+      plumeOffWhileBurning: 0, sesIgnitionT: null, boostbackIgnitionT: null,
+      boostPhasesSeen: {}, sepContext: null, gapPrevM: null, gapPrevT: null,
+      gapRateMaxMps: null, gapShrinkSamples: 0, relVelMaxMps: null,
+      censusDeferredMaxAgeMs: null, censusDeferredSamples: 0,
+      warpAppliedLast: null, lastFrameAtMs: null, fireStepsMin: null };
+  }
+  function newMoon291() {
+    return { seen: false, directTli: null, tliPlaneDeg: null, tliLeadDeg: null,
+      usUsedDvMax: null, phaseFirstT: {}, phasingFirstT: null, finalFirstT: null,
+      transferFirstT: null, captureFirstT: null, minMoonDistKm: null, minMoonT: null,
+      predMissLastKm: null, predMissAsOfS: null, predCaptureAvailLast: null,
+      corrTotalMax: null, lunarTarget: null, lunarCompletedMax: null,
+      captureIncDeg: null, teiNeedMps: null, teiMarginMps: null, teiArmedS: null,
+      returnArmedBy: null, burns: [], burnSeen: {}, availLast: null,
+      directFinalFailedS: null, stalePredSamples: 0 };
+  }
+  function ensureMoon291(sd) {
+    if (!sd.moon291 || typeof sd.moon291 !== 'object') sd.moon291 = newMoon291();
+    return sd.moon291;
+  }
+  function ensureFlight290(sd) {
+    if (!sd.flight290 || typeof sd.flight290 !== 'object') sd.flight290 = newFlight290();
+    return sd.flight290;
   }
   function ensureSD229(session) {
     if (!session.selfDebug || typeof session.selfDebug !== 'object') session.selfDebug = newSelfDebug229();
@@ -324,9 +471,172 @@
     var g = state.guidance || {}, m = state.mission || {}, ret = (m.ret && typeof m.ret === 'object') ? m.ret : null;
     var missionT = num(m.t) !== null ? num(m.t) : num(g.elapsedS);
     if (state.mission) sd.missionSeen = true;
+
+
+
+
+    if (!sd.flight281) sd.flight281 = { lastMissionT: null, lastPhase: null, lastSpeedMps: null, lastAltKm: null,
+      camPulseMaxRatio: null, camPulseAtMs: null, camPulseMissionT: null, camPulseKind: null,
+      capsuleOffFrame: 0, capsuleMaxNdc: null, stageGapMaxM: null };
+    if (missionT !== null) { sd.flight281.lastMissionT = missionT;
+      sd.flight281.lastPhase = m.phase || state.phase || null;
+      sd.flight281.lastSpeedMps = num(m.speedMps); sd.flight281.lastAltKm = num(m.altKm); }
+    var _cam281 = state.camera || {}, _sep281 = _cam281.sep281 || null;
+    if (_sep281 && num(_sep281.effDistM) !== null && num(_sep281.chosenDistM) > 0) {
+      var _ratio281 = Math.round((_sep281.effDistM / _sep281.chosenDistM) * 100) / 100;
+      if (sd.flight281.camPulseMaxRatio === null || _ratio281 > sd.flight281.camPulseMaxRatio) {
+        sd.flight281.camPulseMaxRatio = _ratio281; sd.flight281.camPulseAtMs = tMs;
+        sd.flight281.camPulseMissionT = missionT; sd.flight281.camPulseKind = _sep281.kind || null; }
+    }
+    if (Array.isArray(_cam281.capsuleNDC281)) {
+      var _ndc281 = Math.max(Math.abs(num(_cam281.capsuleNDC281[0]) || 0), Math.abs(num(_cam281.capsuleNDC281[1]) || 0));
+      if (sd.flight281.capsuleMaxNdc === null || _ndc281 > sd.flight281.capsuleMaxNdc) sd.flight281.capsuleMaxNdc = Math.round(_ndc281*1000)/1000;
+      if (_ndc281 > 1 && missionT !== null && missionT > 0) sd.flight281.capsuleOffFrame++;
+    }
+    if (m.escape282) { sd.flight281.escapeSeen = true;
+      sd.flight281.escapePhase = m.escape282.phase || sd.flight281.escapePhase || null;
+      if (sd.flight281.escapeAtMissionT === null || sd.flight281.escapeAtMissionT === undefined)
+        sd.flight281.escapeAtMissionT = missionT; }
+    if (num(_cam281.stageGapM281) !== null &&
+        (sd.flight281.stageGapMaxM === null || _cam281.stageGapM281 > sd.flight281.stageGapMaxM))
+      sd.flight281.stageGapMaxM = _cam281.stageGapM281;
+
+
+
+
+    var f290 = ensureFlight290(sd), p290 = (state.flight290 && typeof state.flight290 === 'object') ? state.flight290 : null;
+    var r290 = state.residency || {};
+    if (r290.censusDeferred || censusValidityFrom(r290) === 'deferred') {
+      f290.censusDeferredSamples++;
+      if (num(r290.censusAgeMs) !== null &&
+          (f290.censusDeferredMaxAgeMs === null || r290.censusAgeMs > f290.censusDeferredMaxAgeMs))
+        f290.censusDeferredMaxAgeMs = Math.round(r290.censusAgeMs);
+    }
+    if (state.governor && num(state.governor.fireSteps) !== null &&
+        (f290.fireStepsMin === null || state.governor.fireSteps < f290.fireStepsMin))
+      f290.fireStepsMin = state.governor.fireSteps;
+    if (p290) {
+      var view290 = p290.viewChosen || p290.eyeStop || null;
+      if (view290 && Object.keys(f290.viewsSeen).length < 16) f290.viewsSeen[String(view290).slice(0, 24)] = 1;
+      var internal290 = !!(p290.cabin || p290.cutaway);
+      if (internal290) {
+        f290.internalSamples++;
+        if (f290.internalFirstT === null) f290.internalFirstT = missionT;
+        if (p290.cutaway) f290.cutawaySamples++;
+
+
+        if (view290 && !/cabin|screens|window|cutaway/.test(view290)) f290.internalWhileExternal++;
+      }
+      if (p290.boosterPhase && Object.keys(f290.boostPhasesSeen).length < 16)
+        f290.boostPhasesSeen[String(p290.boosterPhase).slice(0, 24)] = 1;
+      if (f290.sesIgnitionT === null && num(p290.s2Thr) !== null && p290.s2Thr > 0.02)
+        f290.sesIgnitionT = missionT;
+      if (f290.boostbackIgnitionT === null && p290.sep && num(p290.boosterThr) !== null && p290.boosterThr > 0.02)
+        f290.boostbackIgnitionT = missionT;
+
+
+      var burns290 = p290.sep
+        ? [[p290.s2Thr, p290.plume2Vis, p290.plume2Scale], [p290.boosterThr, p290.plume1Vis, p290.plume1Scale]]
+        : [[p290.s1Thr, p290.plume1Vis, p290.plume1Scale]];
+      burns290.forEach(function (b) {
+        if (num(b[0]) === null || b[0] < 0.5) return;
+        if (b[1] === false) f290.plumeOffWhileBurning++;
+        if (b[1] === false || (num(b[2]) !== null && b[2] < 0.25)) {
+          f290.tinyFireSamples++;
+          if (f290.tinyFireFirstT === null) f290.tinyFireFirstT = missionT;
+          if (num(b[2]) !== null && (f290.tinyFireMinScale === null || b[2] < f290.tinyFireMinScale))
+            f290.tinyFireMinScale = Math.round(b[2] * 100) / 100;
+        }
+      });
+      if (num(p290.relVelMps) !== null &&
+          (f290.relVelMaxMps === null || p290.relVelMps > f290.relVelMaxMps))
+        f290.relVelMaxMps = Math.round(p290.relVelMps * 10) / 10;
+      if (num(p290.warpApplied) !== null) f290.warpAppliedLast = p290.warpApplied;
+      if (p290.sep && !f290.sepContext) {
+        var top290 = null, lj290 = state.programsBySource && state.programsBySource.lastJump;
+        if (state.programsBySource && state.programsBySource.programsBySource) {
+          var ks290 = Object.keys(state.programsBySource.programsBySource)
+            .sort(function (a, b) { return state.programsBySource.programsBySource[b] - state.programsBySource.programsBySource[a]; });
+          if (ks290.length) top290 = String(ks290[0]).slice(0, 32) + ':' + state.programsBySource.programsBySource[ks290[0]];
+        }
+        f290.sepContext = { missionT: missionT, view: view290, internal: internal290,
+          programs: num(state.programs), programsTop: top290,
+          lastJump: lj290 ? String(lj290.source || '').slice(0, 32) + '+' + num(lj290.added) : null,
+          draws: num(r290.drawCalls), widerMiB: num(r290.residencyWiderTotalMiBEstimate),
+          censusAgeMs: num(r290.censusAgeMs), censusValidity: censusValidityFrom(r290),
+          gapM: num(_cam281.stageGapM281), relVelMps: num(p290.relVelMps),
+          capsuleDistM: num(_cam281.capsuleDistanceM), fps: num(state.fps) };
+      }
+    }
+
+    var gap290 = num(_cam281.stageGapM281);
+    if (gap290 !== null && missionT !== null) {
+      if (f290.gapPrevM !== null && f290.gapPrevT !== null && missionT > f290.gapPrevT) {
+        var rate290 = Math.round(((gap290 - f290.gapPrevM) / (missionT - f290.gapPrevT)) * 10) / 10;
+        if (f290.gapRateMaxMps === null || Math.abs(rate290) > Math.abs(f290.gapRateMaxMps))
+          f290.gapRateMaxMps = rate290;
+        if (p290 && p290.sep && gap290 < f290.gapPrevM - 1) f290.gapShrinkSamples++;
+      }
+      f290.gapPrevM = gap290; f290.gapPrevT = missionT;
+    }
     sd.paused = !!state.paused;
     trackPhase229(sd, 'state', state.phase, tMs, missionT);
     trackPhase229(sd, 'guidance', g.phase, tMs, missionT);
+
+
+
+    var d291t = (g.detail291 && typeof g.detail291 === 'object') ? g.detail291 : null;
+    if (d291t) {
+      var mo291 = ensureMoon291(sd); mo291.seen = true;
+      var el291 = num(d291t.elapsedS) !== null ? num(d291t.elapsedS) : missionT;
+      if (g.phase && el291 !== null && mo291.phaseFirstT[g.phase] === undefined &&
+          Object.keys(mo291.phaseFirstT).length < 24)
+        mo291.phaseFirstT[String(g.phase).slice(0, 40)] = el291;
+      if (g.phase === 'phasing' && mo291.phasingFirstT === null) mo291.phasingFirstT = el291;
+      if (g.phase === 'final' && mo291.finalFirstT === null) mo291.finalFirstT = el291;
+      if (g.phase === 'transfer' && mo291.transferFirstT === null) mo291.transferFirstT = el291;
+      if ((g.phase === 'lunar-orbit' || g.phase === 'lunar-circularise') && mo291.captureFirstT === null)
+        mo291.captureFirstT = el291;
+      if (d291t.directTli != null) mo291.directTli = !!d291t.directTli;
+      if (num(d291t.tliIgnitionPlaneDeg) !== null) mo291.tliPlaneDeg = num(d291t.tliIgnitionPlaneDeg);
+      if (num(d291t.tliIgnitionLeadDeg) !== null) mo291.tliLeadDeg = num(d291t.tliIgnitionLeadDeg);
+      if (num(d291t.usUsedDvMps) !== null &&
+          (mo291.usUsedDvMax === null || d291t.usUsedDvMps > mo291.usUsedDvMax))
+        mo291.usUsedDvMax = num(d291t.usUsedDvMps);
+      if (num(g.moonDistKm) !== null &&
+          (mo291.minMoonDistKm === null || g.moonDistKm < mo291.minMoonDistKm)) {
+        mo291.minMoonDistKm = num(g.moonDistKm); mo291.minMoonT = el291; }
+      if (num(d291t.predMissKm) !== null) {
+        mo291.predMissLastKm = num(d291t.predMissKm);
+        mo291.predMissAsOfS = num(d291t.predMissAsOfS); }
+      if (num(d291t.predMissStaleKm) !== null) mo291.stalePredSamples++;
+      if (num(d291t.predCaptureAvailMps) !== null)
+        mo291.predCaptureAvailLast = num(d291t.predCaptureAvailMps);
+      if (num(d291t.corrTotalDvMps) !== null &&
+          (mo291.corrTotalMax === null || d291t.corrTotalDvMps > mo291.corrTotalMax))
+        mo291.corrTotalMax = num(d291t.corrTotalDvMps);
+      if (num(d291t.lunarTarget) !== null) mo291.lunarTarget = num(d291t.lunarTarget);
+      if (num(d291t.lunarCompleted) !== null &&
+          (mo291.lunarCompletedMax === null || d291t.lunarCompleted > mo291.lunarCompletedMax))
+        mo291.lunarCompletedMax = num(d291t.lunarCompleted);
+      if (num(d291t.captureIncDeg) !== null) mo291.captureIncDeg = num(d291t.captureIncDeg);
+      if (num(d291t.teiNeedMps) !== null) mo291.teiNeedMps = num(d291t.teiNeedMps);
+      if (num(d291t.teiMarginMps) !== null) mo291.teiMarginMps = num(d291t.teiMarginMps);
+      if (num(d291t.teiArmedS) !== null) mo291.teiArmedS = num(d291t.teiArmedS);
+      if (d291t.returnArmedBy) mo291.returnArmedBy = String(d291t.returnArmedBy).slice(0, 24);
+      if (num(d291t.availDvMps) !== null) mo291.availLast = num(d291t.availDvMps);
+      if (num(d291t.directFinalFailedS) !== null)
+        mo291.directFinalFailedS = num(d291t.directFinalFailedS);
+      var lb291 = d291t.lastBurn;
+      if (lb291 && num(lb291.startS) !== null && !mo291.burnSeen[lb291.startS + ':' + (lb291.phase || '')]) {
+        mo291.burnSeen[lb291.startS + ':' + (lb291.phase || '')] = 1;
+        if (mo291.burns.length < 24) mo291.burns.push({
+          startS: num(lb291.startS), endS: num(lb291.endS),
+          phase: String(lb291.phase || '').slice(0, 32), dvMps: num(lb291.dvMps),
+          fuelStartKg: num(lb291.fuelStartKg), fuelEndKg: num(lb291.fuelEndKg),
+          moonDistKm: num(lb291.moonDistKm) });
+      }
+    }
     trackPhase229(sd, 'mission', m.phase, tMs, missionT);
     if (ret) trackPhase229(sd, 'ret', ret.rvPhase || ret.phase, tMs, missionT);
 
@@ -371,7 +681,15 @@
         floating: !!ret.floating, contactAgeS: num(ret.contactAgeS), failure: ret.failure || null,
         peakG: num(ret.peakG), shieldPct: num(ret.shieldPct), trunk: ret.trunk != null ? !!ret.trunk : null,
         drogueReq: !!ret.drogueReq, mainReq: !!ret.mainReq, chuteFailure: ret.chuteFailure || null,
-        stop: ret.stop || null };
+        canopyCollapse: num(ret.canopyCollapse281), lineSlack: num(ret.lineSlack281),
+        sunDotUp: num(ret.sunDotUp281), daylight01: num(ret.daylight01281),
+        contactLat: ret.contact281 ? num(ret.contact281.lat) : null,
+        contactLon: ret.contact281 ? num(ret.contact281.lon) : null,
+        contactHeightM: ret.contact281 ? num(ret.contact281.heightM) : null,
+        surfaceClass: ret.contact281 ? (ret.contact281.surfaceClass || null) : null,
+        buriedM: (ret.contact281 && ret.contact281.datum) ? num(ret.contact281.datum.buriedM) : null,
+        datumAltitudeM: (ret.contact281 && ret.contact281.datum) ? num(ret.contact281.datum.altitudeM) : null,
+        stop: ret.stop || null, splash302: ret.splash302 || null };
       sd.lastRet = snap;
       if (!snap.surfaceContact && speed === null) sd.preContact = snap;
       if ((snap.surfaceContact || speed !== null) && !sd.contact) {
@@ -534,13 +852,16 @@
       if (c.contactSpeedMps === null) warn('splash-speed-unknown(contact latched, provider carried no contactSpeedMps)');
       else if (c.contactSpeedMps > 15) fail('splash-speed=' + c.contactSpeedMps + 'm/s>15 impact-destruction threshold (nominal ~6.7-7.3)');
       else if (c.contactSpeedMps > 10) warn('splash-speed-high=' + c.contactSpeedMps + 'm/s>10 (nominal ~6.7-7.3)');
-      if (c.altKm !== null && c.altKm > 1) warn('contact-altitude=' + c.altKm + 'km>1km at contact latch');
+      if (c.altKm !== null && c.altKm > 1 && !(c.altM !== null && c.altM <= 100)) warn('contact-altitude=' + c.altKm + 'km>1km at contact latch');
       if (c.altM !== null && c.altM > 100) warn('contact-altitude=' + c.altM + 'm>100m at contact latch');
+      if (c.buriedM !== null && c.buriedM !== undefined && c.buriedM > 2)
+        fail('contact-buried buriedM=' + c.buriedM + ' datumAltitudeM=' + fmt229(c.datumAltitudeM) +
+          ' lat=' + fmt229(c.contactLat) + ' lon=' + fmt229(c.contactLon) + ' surface=' + fmt229(c.surfaceClass));
       if (c.trunk === false) warn('trunk-still-attached-at-contact');
       if (c.failure) fail('return-failure=' + c.failure);
       if (c.chuteFailure) fail('chute-failure=' + c.chuteFailure);
       if (c.shieldPct !== null && c.shieldPct <= 0) fail('shield-exhausted shieldPct=' + c.shieldPct);
-      if (c.peakG !== null && c.peakG > 10) warn('peakG=' + c.peakG + '>10');
+      if (c.peakG !== null && c.peakG > 10) warn('peakG=' + c.peakG + '>10 entryGammaDeg=' + fmt229(c.splash302 && c.splash302.entryGammaDeg) + ' entryBankDeg=' + fmt229(c.splash302 && c.splash302.entryBankDeg) + ' peakBankDeg=' + fmt229(c.splash302 && c.splash302.peakBankDeg) + ' peakLoadAltM=' + fmt229(c.splash302 && c.splash302.peakLoadAltM));
     } else if (lr) {
       lines.push('SPLASH/CONTACT: none yet rvPhase=' + fmt229(lr.rvPhase) +
         ' guidance=' + fmt229(lr.guidancePhase) + ' altKm=' + fmt229(lr.altKm) +
@@ -687,6 +1008,132 @@
       .filter(function (e) { return e.type === 'error'; }).length;
     if (errCount) warn('error-events=' + errCount);
     if (session.dropped) warn('recorder-events-dropped=' + session.dropped + ' (rate cap; log may miss events)');
+
+
+
+
+    var f281 = sd.flight281 || null;
+    if (f281 && f281.lastMissionT !== null) {
+      lines.push('FLIGHT281: lastT=' + f281.lastMissionT + 's phase=' + fmt229(f281.lastPhase) +
+        ' speedMps=' + fmt229(f281.lastSpeedMps) + ' altKm=' + fmt229(f281.lastAltKm) +
+        ' camPulseMaxRatio=' + fmt229(f281.camPulseMaxRatio) +
+        (f281.camPulseMissionT !== null ? '@T+' + f281.camPulseMissionT + 's' : '') +
+        ' camPulseKind=' + fmt229(f281.camPulseKind) +
+        ' capsuleOffFrameSamples=' + f281.capsuleOffFrame + ' capsuleMaxNdc=' + fmt229(f281.capsuleMaxNdc) +
+        ' stageGapMaxM=' + fmt229(f281.stageGapMaxM) +
+        ' returnSeen=' + !!lr + ' contactSeen=' + !!c);
+      if (f281.camPulseMaxRatio !== null && f281.camPulseMaxRatio > 1.5)
+        warn('separation-camera-pulse eff/chosen=' + f281.camPulseMaxRatio + 'x@T+' +
+          fmt229(f281.camPulseMissionT) + 's kind=' + fmt229(f281.camPulseKind) +
+          ' (capsule shrinks/disappears then returns; chosen view must stay exact)');
+      if (f281.escapeSeen)
+        lines.push('ESCAPE282: seen=true phase=' + fmt229(f281.escapePhase) +
+          ' atT=' + fmt229(f281.escapeAtMissionT) + 's capsuleOffFrameSamples=' + f281.capsuleOffFrame +
+          ' camPulseMaxRatio=' + fmt229(f281.camPulseMaxRatio));
+      if (f281.escapeSeen && (f281.capsuleOffFrame > 0 || (f281.camPulseMaxRatio !== null && f281.camPulseMaxRatio > 1.5)))
+        warn('escape-disappear capsuleOffFrame=' + f281.capsuleOffFrame +
+          ' camPulse=' + fmt229(f281.camPulseMaxRatio) + 'x during/after escape (capsule must stay framed)');
+      if (f281.capsuleOffFrame > 0)
+        warn('capsule-off-frame samples=' + f281.capsuleOffFrame + ' maxNdc=' + f281.capsuleMaxNdc);
+      if (!session.cleanExit && !c && f281.lastMissionT > 0)
+        warn('session-ended-mid-flight lastT=' + f281.lastMissionT + 's phase=' + fmt229(f281.lastPhase) +
+          ' returnSeen=' + !!lr + ' (tab kill/crash/power; infer from final residency/frame state)');
+    }
+
+    var f290 = sd.flight290 || null;
+    if (f290 && (Object.keys(f290.viewsSeen || {}).length || f290.sepContext || f290.internalSamples || f290.tinyFireSamples)) {
+      var sc290 = f290.sepContext;
+      var lastFrameAge290 = (f290.lastFrameAtMs !== null && f290.lastFrameAtMs !== undefined && ls.elapsedMs)
+        ? Math.round(ls.elapsedMs - f290.lastFrameAtMs) : null;
+      lines.push('FLIGHT290: views=' + (Object.keys(f290.viewsSeen).join(',') || 'none') +
+        ' internalSamples=' + f290.internalSamples +
+        (f290.internalFirstT !== null ? '@T+' + f290.internalFirstT + 's' : '') +
+        ' cutawaySamples=' + f290.cutawaySamples +
+        ' internalWhileExternal=' + f290.internalWhileExternal +
+        ' tinyFireSamples=' + f290.tinyFireSamples +
+        (f290.tinyFireFirstT !== null ? '@T+' + f290.tinyFireFirstT + 's' : '') +
+        ' tinyFireMinScale=' + fmt229(f290.tinyFireMinScale) +
+        ' plumeOffWhileBurning=' + f290.plumeOffWhileBurning +
+        ' fireStepsMin=' + fmt229(f290.fireStepsMin) +
+        ' sesIgnitionT=' + fmt229(f290.sesIgnitionT, 's') +
+        ' boostbackIgnitionT=' + fmt229(f290.boostbackIgnitionT, 's') +
+        ' boostPhases=' + (Object.keys(f290.boostPhasesSeen || {}).join(',') || 'none') +
+        ' gapRateMaxMps=' + fmt229(f290.gapRateMaxMps) +
+        ' gapShrinkSamples=' + f290.gapShrinkSamples +
+        ' relVelMaxMps=' + fmt229(f290.relVelMaxMps) +
+        ' censusDeferredSamples=' + f290.censusDeferredSamples +
+        ' censusDeferredMaxAgeMs=' + fmt229(f290.censusDeferredMaxAgeMs) +
+        ' warpAppliedLast=' + fmt229(f290.warpAppliedLast) +
+        ' lastFrameAgeAtSnapshotMs=' + fmt229(lastFrameAge290) +
+        (sc290 ? ' sepCtx[T+' + fmt229(sc290.missionT) + 's view=' + fmt229(sc290.view) +
+          ' internal=' + sc290.internal + ' programs=' + fmt229(sc290.programs) +
+          ' top=' + fmt229(sc290.programsTop) + ' lastJump=' + fmt229(sc290.lastJump) +
+          ' draws=' + fmt229(sc290.draws) + ' widerMiB=' + fmt229(sc290.widerMiB) +
+          ' censusAgeMs=' + fmt229(sc290.censusAgeMs) + ' census=' + fmt229(sc290.censusValidity) +
+          ' gapM=' + fmt229(sc290.gapM) + ' relVelMps=' + fmt229(sc290.relVelMps) +
+          ' capsuleDistM=' + fmt229(sc290.capsuleDistM) + ' fps=' + fmt229(sc290.fps) +
+          ' contextLost=' + (pk.contextLost || 0) + ']' : ' sepCtx=none'));
+      if (f290.internalWhileExternal > 0)
+        warn('internal-view-while-external-chosen samples=' + f290.internalWhileExternal +
+          ' first@T+' + fmt229(f290.internalFirstT) + 's views=' + Object.keys(f290.viewsSeen).join(',') +
+          ' (cabin/cutaway effective while chosen view external)');
+      if (f290.tinyFireSamples > 0)
+        warn('tiny-fire samples=' + f290.tinyFireSamples + ' first@T+' + fmt229(f290.tinyFireFirstT) +
+          's minPlumeScale=' + fmt229(f290.tinyFireMinScale) + ' plumeOffWhileBurning=' + f290.plumeOffWhileBurning +
+          ' fireStepsMin=' + fmt229(f290.fireStepsMin) + ' (throttle>=0.5 but plume off/scale<0.25)');
+      if (f290.gapShrinkSamples >= 2)
+        warn('stage-gap-shrinking-after-sep samples=' + f290.gapShrinkSamples + ' gapRateMaxMps=' + f290.gapRateMaxMps);
+      if (f290.censusDeferredMaxAgeMs !== null && f290.censusDeferredMaxAgeMs > 30000)
+        warn('census-deferred-age=' + f290.censusDeferredMaxAgeMs + 'ms>30s samples=' + f290.censusDeferredSamples +
+          ' (residency at sep/end is stale, not live)');
+      if (!session.cleanExit && lastFrameAge290 !== null && lastFrameAge290 > 1000)
+        warn('last-frame-stale ageAtLastSnapshot=' + lastFrameAge290 + 'ms>1s (render loop already stalled before session end)');
+      if (sc290 && sc290.censusValidity === 'deferred')
+        warn('sep-context-census-deferred ageMs=' + fmt229(sc290.censusAgeMs) + ' programs=' + fmt229(sc290.programs) +
+          ' top=' + fmt229(sc290.programsTop) + ' draws=' + fmt229(sc290.draws));
+    }
+
+
+
+    var mo291 = sd.moon291 || null;
+    if (mo291 && mo291.seen) {
+      var phasingDur291 = (mo291.phasingFirstT !== null)
+        ? ((mo291.finalFirstT !== null ? mo291.finalFirstT :
+            (mo291.transferFirstT !== null ? mo291.transferFirstT :
+             (sd.prevSample ? sd.prevSample.missionT : null))) - mo291.phasingFirstT) : null;
+      lines.push('MOON291: directTli=' + fmt229(mo291.directTli) +
+        ' tliPlaneDeg=' + fmt229(mo291.tliPlaneDeg) +
+        ' tliLeadDeg=' + fmt229(mo291.tliLeadDeg) +
+        ' usUsedDvMps=' + fmt229(mo291.usUsedDvMax) +
+        ' phasingFirstT=' + fmt229(mo291.phasingFirstT, 's') +
+        ' phasingDurS=' + fmt229(phasingDur291 !== null && phasingDur291 >= 0 ? Math.round(phasingDur291) : null) +
+        ' finalFirstT=' + fmt229(mo291.finalFirstT, 's') +
+        ' transferFirstT=' + fmt229(mo291.transferFirstT, 's') +
+        ' captureFirstT=' + fmt229(mo291.captureFirstT, 's') +
+        ' minMoonDistKm=' + fmt229(mo291.minMoonDistKm) +
+        (mo291.minMoonT !== null ? '@T+' + mo291.minMoonT + 's' : '') +
+        ' predMissKm=' + fmt229(mo291.predMissLastKm) +
+        ' predMissAsOfS=' + fmt229(mo291.predMissAsOfS) +
+        ' predCaptureAvailMps=' + fmt229(mo291.predCaptureAvailLast) +
+        ' corrTotalDvMps=' + fmt229(mo291.corrTotalMax) +
+        ' lunar=' + fmt229(mo291.lunarCompletedMax) + '/' + fmt229(mo291.lunarTarget) +
+        ' captureIncDeg=' + fmt229(mo291.captureIncDeg) +
+        ' teiNeedMps=' + fmt229(mo291.teiNeedMps) +
+        ' teiMarginMps=' + fmt229(mo291.teiMarginMps) +
+        ' teiArmedS=' + fmt229(mo291.teiArmedS) +
+        ' returnArmedBy=' + fmt229(mo291.returnArmedBy) +
+        ' availDvMps=' + fmt229(mo291.availLast) +
+        ' burns=' + (mo291.burns.length ? mo291.burns.map(function (b) {
+            return b.phase + '@' + b.startS + '-' + b.endS + 's:' + fmt229(b.dvMps, 'm/s'); }).join(',') : 'none'));
+      if (phasingDur291 !== null && phasingDur291 > 7 * 86400)
+        warn('moon-phasing-loop phasingDur=' + Math.round(phasingDur291 / 864) / 100 +
+          'd>7d (direct departure did not fly; plane/lead/fuel gate — see MOON291)');
+      if (mo291.directFinalFailedS !== null)
+        warn('direct-final-failed@T+' + mo291.directFinalFailedS +
+          's (fell back to phasing; transfer energy not reached outbound)');
+      if (mo291.teiMarginMps !== null && mo291.teiMarginMps < 0)
+        warn('capture-tei-margin-negative margin=' + mo291.teiMarginMps + 'm/s');
+    }
     lines.push(verdicts.length
       ? 'SELF-DEBUG: ' + verdicts.join('; ').slice(0, 900)
       : 'SELF-DEBUG: OK no anomaly flagged (splash/stall/resume/separation/phase-stuck/warp/fuel/programs/draws/fps/census/residency checked)');
@@ -1263,6 +1710,7 @@
 
         if (!session || !(dtMs > 0) || !Number.isFinite(dtMs)) return;
         var sd229 = ensureSD229(session), t229 = Math.round(nowFn() - startedAt);
+        ensureFlight290(sd229).lastFrameAtMs = t229;
         sd229.stall.frames++;
         var resumeFrame229 = sd229.resume.pendingFirstFrameAtMs !== null;
         if (resumeFrame229) {
@@ -1362,7 +1810,7 @@
     var lines = String(text || '').split('\n');
     var header = [], summary = [], events = [], seen = {}, peak = 0, lastSnap = '';
     var keep = /^(UNIVERSE|Mode:|Build:|Started:|Ended|Device:)/;
-    var summ = /^(DV BY PHASE:|PERIAPSIS MIN:|TEI\/CAPTURE:|RESIDENCY PEAK:|UNIT FRAME:|CENSUS:|SPLASH\/CONTACT:|GEOMETRY\/TEXTURE PEAK:|STALL:|RESUME:|SEPARATION:|PHASE TIMING:|WARP\/FUEL:|SELF-DEBUG:)/;
+    var summ = /^(DV BY PHASE:|PERIAPSIS MIN:|TEI\/CAPTURE:|RESIDENCY PEAK:|UNIT FRAME:|CENSUS:|SPLASH\/CONTACT:|GEOMETRY\/TEXTURE PEAK:|STALL:|RESUME:|SEPARATION:|PHASE TIMING:|WARP\/FUEL:|FLIGHT281:|ESCAPE282:|FLIGHT290:|MOON291:|SELF-DEBUG:)/;
     var key = /phase \{|launch-plan|launch-window|handoff|separation|SECO|dragon|departure|guidance|feasibility|residency-peak|error|Error|context|freeze|stuck|clock-gap|visibility|resume|interruption|stall|splash|contact|gate \{"state":"(ready|error)|anticipation|destination-precompile|capsule-compile|warmup/i;
     for (var i = 0; i < lines.length; i++) {
       var l = lines[i];

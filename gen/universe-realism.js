@@ -309,6 +309,126 @@ function sampleGlobalDem(dem,lat,lon){
 
 
 
+
+
+
+
+
+
+
+
+
+function surfaceClass(dem,lat,lon){
+ if(!dem||!dem.heights||!Number.isFinite(lat)||!Number.isFinite(lon))
+  return {kind:'unknown',water:false,verified:false,
+   elevationM:null,nodeElevationM:null,source:null};
+ const w=dem.width,h=dem.height,spacing=dem.spacingDegrees;
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<2||h<2||
+    dem.heights.length<w*h)
+  return {kind:'unknown',water:false,verified:false,
+   elevationM:null,nodeElevationM:null,source:dem.source||null};
+ const elevationM=sampleGlobalDem(dem,lat,lon);
+ const survey=localSurveyCoverage(dem,lat,lon);
+ if(survey&&survey.weight>=0.5&&Number.isFinite(survey.heightM)){
+  const water=survey.heightM<=0;
+  return {kind:water?'water':'land',water,verified:false,
+   elevationM,nodeElevationM:survey.heightM,
+   source:survey.source||dem.source||null,cellDegrees:spacing||null};}
+ const cellCentred=spacing>0&&Math.abs(h*spacing-180)<1e-6;
+ const clat=Math.max(-90,Math.min(90,lat));
+ const u=((lon+180)%360+360)%360/360*w-(cellCentred?0.5:0);
+ const v=cellCentred?(90-clat)/spacing-0.5:(90-clat)/180*(h-1);
+ const ni=((Math.round(u)%w)+w)%w;
+ const nj=Math.max(0,Math.min(h-1,Math.round(v)));
+ const nodeElevationM=dem.heights[nj*w+ni];
+ if(!Number.isFinite(nodeElevationM))
+  return {kind:'unknown',water:false,verified:false,
+   elevationM,nodeElevationM:null,source:dem.source||null};
+ const water=nodeElevationM<=0;
+ return {kind:water?'water':'land',water,verified:false,
+  elevationM,nodeElevationM,source:dem.source||null,
+  cellDegrees:spacing||null};
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+function ellipsoidRadiusM(bodyId,lat,dir){
+ const b=ownBody(bodyId);if(!b||!(b.radiusKm>0))return null;
+ const eq=(Number.isFinite(b.equatorialRadiusKm)&&b.equatorialRadiusKm>0?
+  b.equatorialRadiusKm:b.radiusKm)*1000;
+ const pol=(Number.isFinite(b.polarRadiusKm)&&b.polarRadiusKm>0?
+  b.polarRadiusKm:b.radiusKm)*1000;
+ let ux,uy,uz;
+ if(Array.isArray(dir)&&dir.length>=3&&dir.slice(0,3).every(Number.isFinite)){
+  const n=Math.hypot(dir[0],dir[1],dir[2]);if(!(n>0))return null;
+  ux=dir[0]/n;uy=dir[1]/n;uz=dir[2]/n;
+ }else{
+  if(!Number.isFinite(lat))return null;
+  const a=Math.max(-90,Math.min(90,lat))*Math.PI/180;
+  ux=Math.cos(a);uy=Math.sin(a);uz=0;
+ }
+ const axes=Array.isArray(b.axesKm)&&b.axesKm.length>=3&&
+  b.axesKm.slice(0,3).every(v=>Number.isFinite(v)&&v>0)?b.axesKm:null;
+ const r=axes?1/Math.sqrt((ux/(axes[0]*1000))**2+(uy/(axes[2]*1000))**2+
+   (uz/(axes[1]*1000))**2)
+  :1/Math.sqrt((ux*ux+uz*uz)/(eq*eq)+uy*uy/(pol*pol));
+ return Number.isFinite(r)&&r>0?r:null;
+}
+function contactDatum(dem,lat,lon,bodyId,rangeM){
+ bodyId=bodyId||'earth';
+ const b=ownBody(bodyId);
+ if(!b||!Number.isFinite(lat)||!Number.isFinite(lon))return null;
+ const ellipsoidM=ellipsoidRadiusM(bodyId,lat);
+ if(ellipsoidM==null)return null;
+ const cls=bodyId==='earth'?surfaceClass(dem,lat,lon):null;
+ const raw=sampleGlobalDem(dem,lat,lon);
+
+
+
+
+
+
+ const terrainM=Number.isFinite(raw)?(bodyId==='earth'?Math.max(0,raw):raw):null;
+ const datumRadiusM=ellipsoidM+(terrainM??0);
+ const meanRadiusM=b.radiusKm*1000;
+ const out={bodyId,lat,lon,kind:cls?cls.kind:'unknown',
+  water:cls?cls.water:false,verified:false,
+  terrainM,nodeElevationM:cls?cls.nodeElevationM:null,
+  ellipsoidRadiusM:ellipsoidM,datumRadiusM,
+  surfaceRadiusKm:datumRadiusM/1000,meanRadiusM,
+  meanOffsetM:datumRadiusM-meanRadiusM,
+  source:cls?cls.source:(dem?.source||null)};
+ if(Number.isFinite(rangeM)){
+  out.rangeM=rangeM;
+  out.altitudeM=rangeM-datumRadiusM;
+  out.meanAltitudeM=rangeM-meanRadiusM;
+  out.buriedM=Math.max(0,-out.altitudeM);
+ }
+ return out;
+}
+
+
+
 function surfaceGeo(bodyId,lat,lon,x,z){
  const radiusM=ownBody(bodyId)?.radiusKm*1000;
  if(!(radiusM>0)||![lat,lon,x,z].every(Number.isFinite))return null;
@@ -335,7 +455,16 @@ function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
   if(sampled==null)return null;
   heights[j*n+i]=sampled-base;
  }
- return{lat:lat,lon:lon,spanM:spanM,n:n,bodyId,radiusM,baseElevationM:base,heights:heights,
+
+
+
+
+
+ const datum=contactDatum(dem,lat,lon,bodyId);
+ return{lat:lat,lon:lon,spanM:spanM,n:n,bodyId,radiusM,baseElevationM:base,
+  datumRadiusM:datum?datum.datumRadiusM:null,
+  ellipsoidRadiusM:datum?datum.ellipsoidRadiusM:null,
+  meanOffsetM:datum?datum.meanOffsetM:null,heights:heights,
   sample:function(x,z){
    if(!Number.isFinite(x)||!Number.isFinite(z))return NaN;
    const u=Math.max(0,Math.min(n-1,(x/spanM+0.5)*(n-1))),v=Math.max(0,Math.min(n-1,(z/spanM+0.5)*(n-1)));
@@ -350,7 +479,7 @@ const api={BODIES:BODIES,AU_KM:AU_KM,destinations:destinations,
  illuminatedFraction:illuminatedFraction,
  maxRadiusKm:maxRadiusKm,orbitBounds:orbitBounds,orbitState:orbitState,
  clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,
- sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,
+ sampleGlobalDem:sampleGlobalDem,surfaceClass:surfaceClass,ellipsoidRadiusM:ellipsoidRadiusM,contactDatum:contactDatum,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,
 
 
 
